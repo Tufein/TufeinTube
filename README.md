@@ -1,3 +1,5 @@
+> **TufeinTube-fork:** zie [TUFEIN-README.md](TUFEIN-README.md) voor bouwen op je Mac.
+
 # SmartTube
 
 A native Swift/SwiftUI YouTube client for **iPhone**, **iPad**, **macOS**, and **Apple TV**.  

@@ -21,6 +21,10 @@ public struct RootView: View {
     #endif
     @State private var cardDownloadAlertItem: DownloadAlertItem?
     @State private var isLandscapeLayout = false
+    #if os(iOS)
+    @State private var showIntro = true
+    @State private var introScale: CGFloat = 0.8
+    #endif
 
     public init() {}
 
@@ -45,7 +49,12 @@ public struct RootView: View {
         .environment(\.isLandscapeLayout, isLandscapeLayout)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscapeLayout = $0 }
         .tint(store.settings.accentColor.color)
+        #if os(iOS)
+        .preferredColorScheme(.dark)
+        .overlay { introOverlay }
+        #else
         .preferredColorScheme(store.settings.themeName.colorScheme)
+        #endif
         #if !os(tvOS) && ENABLE_DOWNLOADS
         .onChange(of: cardDownloadService.state) { _, newState in
             switch newState {
@@ -94,6 +103,37 @@ public struct RootView: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    /// Geanimeerde intro bij het opstarten: splashlogo schaalt met een zachte
+    /// veer in en fade daarna weg naar de donkere app (tikken = overslaan).
+    private var introOverlay: some View {
+        Group {
+            if showIntro {
+                ZStack {
+                    Color(red: 0.024, green: 0.031, blue: 0.051)
+                        .ignoresSafeArea()
+                    Image("SplashLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 180, height: 180)
+                        .scaleEffect(introScale)
+                }
+                .transition(.opacity)
+                .onTapGesture {
+                    withAnimation(.easeOut(duration: 0.3)) { showIntro = false }
+                }
+                .task {
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.75)) {
+                        introScale = 1
+                    }
+                    try? await Task.sleep(nanoseconds: 1_150_000_000)
+                    withAnimation(.easeOut(duration: 0.4)) { showIntro = false }
+                }
+            }
+        }
+    }
+    #endif
 
     private var requiresAuth: Bool { false }  // guest browsing is allowed
 }
@@ -214,6 +254,7 @@ struct MainTabView: View {
         #if os(iOS)
         .background(TabBarLiquidGlassConfigurator(disableLiquidGlass: store.settings.disableLiquidGlass))
         #endif
+        .animation(.easeInOut(duration: 0.25), value: selectedTab)
         .environment(searchVM)
         .onReceive(NotificationCenter.default.publisher(for: .navigateToSearch)) { _ in
             selectedTab = .search

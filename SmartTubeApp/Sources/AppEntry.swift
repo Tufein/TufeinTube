@@ -248,6 +248,9 @@ struct AppEntry: App {
                     .environment(browseViewModel)
                     .environment(settingsStore)
                     .environment(\.innerTubeAPI, api)
+                    .preferredColorScheme(.dark)
+                    .tint(settingsStore.settings.accentColor.color)
+                    .background(Color(red: 0.024, green: 0.031, blue: 0.051))
                     #if ENABLE_DOWNLOADS
                     .environment(cardDownloadService)
                     #endif

@@ -280,7 +280,8 @@ public struct AppSettings: Codable {
         hideMostRelevantSection = false
         hideWatchedThreshold = 0.9
         disableLiquidGlass = false
-        disableAnalytics = false
+        // TufeinTube: analytics/crash reporting standaard uit, zodat de app zonder Firebase-plist start.
+        disableAnalytics = true
         settingsPINHash = nil
         hideShorts = false
         hideLiveShorts = false
