@@ -168,6 +168,7 @@ public final class TOSPlayerStateStore {
         // Stop and release any previous session.
         if let existingVM = vm {
             existingVM.pause()
+            existingVM.cancel()
             existingVM.saveProgress()
         }
 

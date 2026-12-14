@@ -46,14 +46,20 @@ struct TOSMiniPlayerView: View {
                         // the full-screen player, so the embedded YouTube <video> stays
                         // attached to the window (visibilityState remains 'visible') and
                         // playback continues. See TOSMiniPlayerLayerView below.
-                        TOSMiniPlayerLayerView(webView: webView)
-                            .frame(width: 80, height: 46)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-                            )
-                            .accessibilityHidden(true)
+                        // The video artwork is drawn on top of the live web view: YouTube's
+                        // own embedded play/pause controls would otherwise show through next
+                        // to our native button (a double play/pause control).
+                        ZStack {
+                            TOSMiniPlayerLayerView(webView: webView)
+                            miniPlayerArtwork()
+                        }
+                        .frame(width: 80, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                        )
+                        .accessibilityHidden(true)
                     } else if let thumb = tosState.currentVideo?.thumbnailURL {
                         AsyncImage(url: thumb) { phase in
                             switch phase {
@@ -119,6 +125,24 @@ struct TOSMiniPlayerView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tosPlayer.miniPlayerBar")
     }
+
+    /// Static video artwork drawn over the live web view in the mini player.
+    /// Keeps YouTube's embedded controls (and its play/pause button) hidden.
+    @ViewBuilder
+    private func miniPlayerArtwork() -> some View {
+        if let thumb = tosState.currentVideo?.thumbnailURL {
+            AsyncImage(url: thumb) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    Color.black
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Color.black
+        }
+    }
 }
 
 // MARK: - TOSMiniPlayerLayerView
@@ -141,6 +165,17 @@ private struct TOSMiniPlayerLayerView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        // Detach a previous vm's WKWebView if the mini-player is reused for a
+        // different video — otherwise the old embed stays in the hierarchy and
+        // its audio keeps playing alongside the current one.
+        for subview in uiView.subviews {
+            guard let stale = subview as? WKWebView, stale !== webView else { continue }
+            stale.stopLoading()
+            stale.removeFromSuperview()
+            Task { @MainActor in
+                await stale.pauseAllMediaPlayback()
+            }
+        }
         if webView.superview !== uiView {
             attach(to: uiView)
         }

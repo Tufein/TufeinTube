@@ -1076,6 +1076,18 @@ private struct YouTubeWebPlayerView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        // A new video replaces tosState.vm while this container keeps its identity
+        // (swipe navigation, "Up next", tapping another video). Detach any previous
+        // WKWebView first: leaving it in the hierarchy keeps the old embed alive
+        // (its media and message handler) so its audio keeps playing under the new video.
+        for subview in uiView.subviews {
+            guard let stale = subview as? WKWebView, stale !== webView else { continue }
+            stale.stopLoading()
+            stale.removeFromSuperview()
+            Task { @MainActor in
+                await stale.pauseAllMediaPlayback()
+            }
+        }
         if webView.superview !== uiView {
             attach(to: uiView)
         }
