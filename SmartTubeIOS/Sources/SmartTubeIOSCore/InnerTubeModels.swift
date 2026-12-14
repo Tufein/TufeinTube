@@ -25,6 +25,31 @@ public struct NextInfo: Sendable, Codable {
     public let relatedVideos: [Video]
     public let likeStatus: LikeStatus
     public let chapters: [Chapter]
+    /// Authoritative view-count text from `videoPrimaryInfoRenderer`
+    /// (e.g. "1.8B views") — the TOS player never calls `/player`, so this is
+    /// the only reliable source for the currently playing video's view count.
+    public let viewCountText: String?
+    public let shortDescription: String?
+    public let publishedTimeText: String?
+    public let ownerAvatarURL: URL?
+
+    public init(
+        relatedVideos: [Video],
+        likeStatus: LikeStatus,
+        chapters: [Chapter],
+        viewCountText: String? = nil,
+        shortDescription: String? = nil,
+        publishedTimeText: String? = nil,
+        ownerAvatarURL: URL? = nil
+    ) {
+        self.relatedVideos = relatedVideos
+        self.likeStatus = likeStatus
+        self.chapters = chapters
+        self.viewCountText = viewCountText
+        self.shortDescription = shortDescription
+        self.publishedTimeText = publishedTimeText
+        self.ownerAvatarURL = ownerAvatarURL
+    }
 }
 
 // MARK: - Comment

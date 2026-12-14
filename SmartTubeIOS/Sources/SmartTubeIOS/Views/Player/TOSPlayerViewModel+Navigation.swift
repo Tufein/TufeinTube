@@ -118,6 +118,7 @@ extension TOSPlayerViewModel {
             let isStale = cached.staleFields.contains(.nextInfo)
             relatedVideos = filter(cachedNextInfo.relatedVideos, videoId: videoId)
             chapters = cachedNextInfo.chapters
+            applyWatchMetadata(cachedNextInfo)
             tosLog.notice(
                 "[navigation] cache \(isStale ? "STALE" : "HIT") — \(self.relatedVideos.count) related video(s), \(self.chapters.count) chapter(s) for \(videoId)"
             )
@@ -132,6 +133,7 @@ extension TOSPlayerViewModel {
                     tosLog.notice("[navigation] revalidated — \(updated.count) related video(s) for \(videoId)")
                     if !updated.isEmpty { self.relatedVideos = updated }
                     self.chapters = fresh.chapters
+                    self.applyWatchMetadata(fresh)
                 }
             }
             return
@@ -145,6 +147,7 @@ extension TOSPlayerViewModel {
         await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
         relatedVideos = filter(fresh.relatedVideos, videoId: videoId)
         chapters = fresh.chapters
+        applyWatchMetadata(fresh)
         tosLog.notice(
             "[navigation] cache MISS — fetched \(self.relatedVideos.count) related video(s), \(self.chapters.count) chapter(s) for \(videoId)"
         )
@@ -161,6 +164,15 @@ extension TOSPlayerViewModel {
         guard !videos.isEmpty else { return }
         relatedVideos = Array(videos.prefix(25))
         tosLog.notice("[navigation] search fallback — \(self.relatedVideos.count) video(s)")
+    }
+
+    /// Copies the authoritative `/next` metadata into the vm. Only fills gaps:
+    /// a value supplied by the originating Video wins over the rendered text.
+    private func applyWatchMetadata(_ info: NextInfo) {
+        if viewCount == nil { resolvedViewCountText = info.viewCountText }
+        if publishedTimeText == nil { resolvedPublishedTimeText = info.publishedTimeText }
+        if videoDescription == nil { resolvedDescription = info.shortDescription }
+        if let url = info.ownerAvatarURL { resolvedOwnerAvatarURL = url }
     }
 
     /// Removes the current video and any already-seen videos from a candidate list.

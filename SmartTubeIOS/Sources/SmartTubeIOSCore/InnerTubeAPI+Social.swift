@@ -185,22 +185,42 @@ extension InnerTubeAPI {
             let videos = parseRelatedVideos(from: webData)  // WEB client has compactVideoRenderer; TV client does not
             let status = parseLikeStatus(from: tvData)
             let chapters = parseChapters(from: webData)
+            let meta = parseWatchMetadata(from: webData)
             tubeLog.notice(
                 "fetchNextInfo (auth) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
             )
-            return NextInfo(relatedVideos: videos, likeStatus: status, chapters: chapters)
+            return NextInfo(
+                relatedVideos: videos, likeStatus: status, chapters: chapters,
+                viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
+                publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL
+            )
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
             let videos = parseRelatedVideos(from: data)
             let chapters = parseChapters(from: data)
+            let meta = parseWatchMetadata(from: data)
             tubeLog.notice(
                 "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
             )
-            return NextInfo(relatedVideos: videos, likeStatus: .none, chapters: chapters)
+            return NextInfo(
+                relatedVideos: videos, likeStatus: .none, chapters: chapters,
+                viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
+                publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL
+            )
         }
     }
 
     // MARK: - Comments
+
+    // MARK: - Watch metadata value
+
+    /// Verified fields from the live `/next` response (see parseWatchMetadata).
+    private struct WatchMetadata {
+        var viewCountText: String?
+        var shortDescription: String?
+        var publishedTimeText: String?
+        var ownerAvatarURL: URL?
+    }
 
     /// Fetches the first page of top-level comments for a video.
     /// Uses the WEB client: calls `/next` with the videoId to extract the
@@ -220,6 +240,63 @@ extension InnerTubeAPI {
         tubeLog.notice(
             "fetchComments videoId=\(videoId, privacy: .public) → \(comments.count, privacy: .public) comments")
         return comments
+    }
+
+    // MARK: - Watch metadata (real `/next` response)
+
+    /// Authoritative metadata for the CURRENT video from the WEB `/next` response.
+    /// Verified against a live 2026 response: `videoPrimaryInfoRenderer.viewCount.
+    /// videoViewCountRenderer.{shortViewCount,viewCount}`, `dateText`,
+    /// `videoSecondaryInfoRenderer.{description,owner...}`.
+    private func parseWatchMetadata(from json: [String: Any]) -> WatchMetadata {
+        var result = WatchMetadata()
+        func walk(_ obj: Any, depth: Int = 0) {
+            guard depth < 50 else { return }
+            if let dict = obj as? [String: Any] {
+                if result.viewCountText == nil,
+                    let vc = dict["videoViewCountRenderer"] as? [String: Any]
+                {
+                    let short = (vc["shortViewCount"] as? [String: Any]).flatMap { extractText($0) }
+                    let full = (vc["viewCount"] as? [String: Any]).flatMap { extractText($0) }
+                    result.viewCountText = [short, full].compactMap { $0 }.first { !$0.isEmpty }
+                }
+                if result.publishedTimeText == nil,
+                    let primary = dict["videoPrimaryInfoRenderer"] as? [String: Any]
+                {
+                    // Verified on a live 2026 response: relativeDateText.simpleText
+                    // = "17 years ago", dateText.simpleText = "Oct 24, 2009".
+                    let relative = (primary["relativeDateText"] as? [String: Any])
+                        .flatMap { extractText($0) }
+                    let absolute = (primary["dateText"] as? [String: Any])
+                        .flatMap { extractText($0) }
+                    result.publishedTimeText = [relative, absolute]
+                        .compactMap { $0 }
+                        .first { !$0.isEmpty }
+                }
+                if let secondary = dict["videoSecondaryInfoRenderer"] as? [String: Any] {
+                    if result.shortDescription == nil {
+                        let desc = (secondary["description"] as? [String: Any]).flatMap { extractText($0) }
+                        let attributed = (secondary["attributedDescription"] as? [String: Any])?["content"]
+                            as? String
+                        result.shortDescription = [desc, attributed].compactMap { $0 }.first { !$0.isEmpty }
+                    }
+                    if result.ownerAvatarURL == nil,
+                        let owner = (secondary["owner"] as? [String: Any])?["videoOwnerRenderer"]
+                            as? [String: Any],
+                        let thumbs = (owner["thumbnail"] as? [String: Any])?["thumbnails"]
+                            as? [[String: Any]],
+                        let raw = thumbs.last?["url"] as? String
+                    {
+                        result.ownerAvatarURL = URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
+                    }
+                }
+                for child in dict.values { walk(child, depth: depth + 1) }
+            } else if let array = obj as? [Any] {
+                for child in array { walk(child, depth: depth + 1) }
+            }
+        }
+        walk(json)
+        return result
     }
 
     // MARK: - Private social parsers

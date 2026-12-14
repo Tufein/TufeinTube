@@ -49,21 +49,27 @@ struct TOSWatchPageView: View {
 
     private var metaViewCount: String? {
         if let count = vm?.viewCount { return "\(Video.compactCount(count)) views" }
+        // Authoritative text from the WEB /next response (e.g. "1.8B views").
+        if let resolved = vm?.resolvedViewCountText, !resolved.isEmpty { return resolved }
         let fallback = currentVideo.formattedViewCount
         return fallback.isEmpty ? nil : fallback
     }
 
     private var metaDateText: String? {
-        Video.relativeUploadLabel(
+        let publishedText = vm?.publishedTimeText
+            ?? vm?.resolvedPublishedTimeText
+            ?? currentVideo.publishedTimeText
+        if let publishedText, !publishedText.isEmpty { return publishedText }
+        return Video.relativeUploadLabel(
             publishedAt: vm?.publishedAt ?? currentVideo.publishedAt,
-            publishedTimeText: vm?.publishedTimeText ?? currentVideo.publishedTimeText,
+            publishedTimeText: publishedText,
             isLive: currentVideo.isLive,
             isUpcoming: currentVideo.isUpcoming
         )
     }
 
     private var metaDescription: String {
-        vm?.videoDescription ?? currentVideo.description ?? ""
+        vm?.videoDescription ?? vm?.resolvedDescription ?? currentVideo.description ?? ""
     }
 
     private let pageBackground = Color(red: 0.024, green: 0.031, blue: 0.051)
@@ -355,7 +361,8 @@ private extension TOSWatchPageView {
     /// Real channel avatar when the API supplied one, monogram fallback otherwise.
     func channelAvatar(size: CGFloat) -> some View {
         let name = vm?.channelTitle ?? currentVideo.channelTitle
-        return AsyncImage(url: currentVideo.channelAvatarURL) { phase in
+        let avatarURL = currentVideo.channelAvatarURL ?? vm?.resolvedOwnerAvatarURL
+        return AsyncImage(url: avatarURL) { phase in
             switch phase {
             case .success(let image):
                 image.resizable().scaledToFill()

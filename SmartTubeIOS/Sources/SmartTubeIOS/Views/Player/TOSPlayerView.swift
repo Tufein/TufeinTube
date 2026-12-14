@@ -10,6 +10,28 @@ import AVFoundation
 
 private let tosViewLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayer")
 
+// MARK: - Player sizing (watch page vs. immersive landscape)
+
+private extension View {
+    /// In portrait (watch page) the player is a 16:9 strip at the top; in
+    /// landscape it fills the entire GeometryReader. NEVER use
+    /// `.aspectRatio(nil, contentMode: .fit)` here: with a nil ratio SwiftUI
+    /// constrains the view to its *ideal* size, which shrinks the video to a
+    /// small floating frame on rotation. Follows PlayerView+Lifecycle's
+    /// full-bleed GeometryReader/ZStack pattern instead.
+    @ViewBuilder
+    func playerSizing(watchPage: Bool) -> some View {
+        if watchPage {
+            self
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+        } else {
+            self
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
 // MARK: - TOSPlayerView
 //
 // YouTube IFrame embed player (macOS + iOS). Renders YouTube's own player
@@ -369,8 +391,7 @@ public struct TOSPlayerView: View {
                             .animation(.easeOut(duration: 0.2), value: showChaptersSheet)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .aspectRatio(watchPageLayout ? 16.0 / 9.0 : nil, contentMode: .fit)
+                .playerSizing(watchPage: watchPageLayout)
                 #if os(iOS)
                 if watchPageLayout {
                     TOSWatchPageView(video: currentVideo)

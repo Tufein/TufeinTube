@@ -180,6 +180,13 @@ final class TOSPlayerViewModel: NSObject {
     let publishedTimeText: String?
     let publishedAt: Date?
     let videoDescription: String?
+    /// Authoritative metadata resolved from the WEB `/next` response by
+    /// fetchRelatedVideos(). The feed Video often has no view count, so these
+    /// are the watch page's real source for "views · date · description".
+    var resolvedViewCountText: String?
+    var resolvedPublishedTimeText: String?
+    var resolvedDescription: String?
+    var resolvedOwnerAvatarURL: URL?
     /// Playlist context passed from `Video.playlistId`/`playlistIndex`. Non-nil
     /// when the video was opened from the CurrentQueue or a YouTube playlist.
     let playlistId: String?
