@@ -62,7 +62,21 @@ public struct TOSPlayerView: View {
     /// below and passes the unwrapped vm to all helper view-builders, so
     /// there is no force-unwrap anywhere in this file.
     @Environment(TOSPlayerStateStore.self) private var tosState
+    /// Drives `watchPageLayout` (watch page below the player in portrait) and is
+    /// only compiled on iOS.
+    @Environment(\.verticalSizeClass) var verticalSizeClass
     #endif
+
+    /// Current video for share/watch-page actions: on iOS the vm can be replaced
+    /// by swipe navigation while this view stays mounted, so prefer the store's
+    /// current video over the initially presented `video`.
+    private var currentVideo: Video {
+        #if os(iOS)
+        tosState.currentVideo ?? video
+        #else
+        video
+        #endif
+    }
 
     /// Drives `commentsOverlay` (see moreButton's Comments row). Plain view state —
     /// mirrors PlayerView.showCommentsSheet, but doesn't need to survive
@@ -163,7 +177,9 @@ public struct TOSPlayerView: View {
         _vm = State(
             initialValue: TOSPlayerViewModel(
                 videoId: video.id, title: video.title, channelId: video.channelId, channelTitle: video.channelTitle,
-                thumbnailURL: video.thumbnailURL, startTime: 0, api: api))
+                thumbnailURL: video.thumbnailURL, startTime: 0,
+                viewCount: video.viewCount, publishedTimeText: video.publishedTimeText,
+                publishedAt: video.publishedAt, videoDescription: video.description, api: api))
         #endif
         // On iOS, TOSPlayerStateStore.play(video:api:) already created the vm
         // before presenting this view. Nothing to do here.
@@ -215,6 +231,14 @@ public struct TOSPlayerView: View {
         #endif
         return AnyView(
             GeometryReader { geo in
+                let watchPageLayout: Bool = {
+                    #if os(iOS)
+                    geo.size.width <= geo.size.height && verticalSizeClass != .compact
+                    #else
+                    false
+                    #endif
+                }()
+                VStack(spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     // Full-bleed black background. `.ignoresSafeArea()` is applied to
                     // this layer (and to the WKWebView layer below) individually —
@@ -289,7 +313,10 @@ public struct TOSPlayerView: View {
                             // matches the mini-player's ✕ (tosState.stop()), fully
                             // ending playback rather than continuing it in the background.
                             tosState.stop()
-                        }
+                        },
+                        verticalActivationHeight: watchPageLayout
+                            ? geo.safeAreaInsets.top + geo.size.width * 9.0 / 16.0
+                            : nil
                     )
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
@@ -318,7 +345,7 @@ public struct TOSPlayerView: View {
                         .allowsHitTesting(controlsVisible)
                     #endif
 
-                    // MARK: SponsorBlock skip toast (bottom-centre)
+                    // MARK: SponsorBlock skip toast (bottom-left)
                     if let seg = vm.currentToastSegment {
                         sponsorToast(for: seg, vm: vm)
                     }
@@ -342,6 +369,17 @@ public struct TOSPlayerView: View {
                             .animation(.easeOut(duration: 0.2), value: showChaptersSheet)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .aspectRatio(watchPageLayout ? 16.0 / 9.0 : nil, contentMode: .fit)
+                #if os(iOS)
+                if watchPageLayout {
+                    TOSWatchPageView(video: currentVideo)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                }
+                #endif
+                }
+                .animation(.easeInOut(duration: 0.28), value: watchPageLayout)
             }
             // Invisible AX label exposing player state for UI tests.
             // Mirrors player.titleLabel / player.probeStreamResult on PlayerView.
@@ -458,8 +496,8 @@ public struct TOSPlayerView: View {
             // Restore saved watch position asynchronously.
             // We seek once the player reports .playing or .paused (i.e. after onReady fires)
             // so the IFrame API is ready to accept seekTo() calls.
-            .task {
-                let saved = await VideoStateStore.shared.state(for: video.id)?.position ?? 0
+            .task(id: vm.videoId) {
+                let saved = await VideoStateStore.shared.state(for: vm.videoId)?.position ?? 0
                 guard saved > 1 else { return }
                 // Poll briefly for player readiness before seeking.
                 for _ in 0..<20 {
@@ -539,24 +577,22 @@ public struct TOSPlayerView: View {
     // "back button is too low and doesn't work" regression reported on-device.
     private func backButton(vm: TOSPlayerViewModel) -> some View {
         VStack {
-            // Tighter spacing/padding than usual (4pt gaps, 9pt circle padding) —
-            // with 4 items in this row (back, speed, more, lock) the wider defaults
-            // pushed far enough right to crowd into the IFrame's own native
-            // top-right icons (volume/CC/settings gear), especially on narrower
-            // screens. This keeps the whole cluster more compact so there's a
-            // visible gap before YouTube's own controls start.
-            HStack(spacing: 4) {
+            // Back stays top-left; speed/more/lock sit together on the right after a
+            // Spacer so they clear YouTube's own top-left title and stay compact
+            // enough not to crowd the IFrame's native top-right icons.
+            HStack(spacing: 8) {
                 Button {
                     tosState.minimize()
                 } label: {
                     Image(systemName: AppSymbol.chevronLeft)
-                        .font(.title2)
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(9)
-                        .background(.black.opacity(0.4))
-                        .clipShape(Circle())
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: Circle())
                 }
                 .accessibilityIdentifier("tosPlayer.backButton")
+
+                Spacer()
 
                 // Playback speed pill + more menu — placed here (rather than top-right)
                 // so they don't overlap the IFrame's own video-title/channel row, which
@@ -573,69 +609,18 @@ public struct TOSPlayerView: View {
                     isLandscapeLocked.toggle()
                 } label: {
                     Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
-                        .font(.title2)
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(9)
-                        .background(.black.opacity(0.4))
-                        .clipShape(Circle())
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: Circle())
                 }
                 .accessibilityIdentifier("tosPlayer.landscapeLockButton")
-
-                Spacer()
             }
             .padding(.top, 8)
-            .padding(.leading, 16)
-
-            // Skip ±seconds + prev/next — a second row rather than crowding them into
-            // the row above (already at 4 items, see its own comment), and kept in the
-            // upper portion of the screen so it can never overlap YouTube's own bottom
-            // scrubber/controls (#140, #141). The underlying seek/navigation logic
-            // already existed (double-tap-seek via the standard player's seekRelative
-            // pattern, and playNext()/playPrevious() already backing the swipe gesture
-            // below) — these are just a discoverable, tappable equivalent.
-            HStack(spacing: 24) {
-                secondaryControlButton(symbol: "gobackward.\(store.settings.seekBackSeconds)") {
-                    vm.seekRelative(-Double(store.settings.seekBackSeconds))
-                }
-                .accessibilityIdentifier("tosPlayer.seekBackButton")
-
-                secondaryControlButton(symbol: "backward.end.fill", isEnabled: vm.hasPrevious) {
-                    vm.playPrevious()
-                }
-                .accessibilityIdentifier("tosPlayer.previousButton")
-
-                secondaryControlButton(symbol: "forward.end.fill", isEnabled: vm.hasNext) {
-                    vm.playNext()
-                }
-                .accessibilityIdentifier("tosPlayer.nextButton")
-
-                secondaryControlButton(symbol: "goforward.\(store.settings.seekForwardSeconds)") {
-                    vm.seekRelative(Double(store.settings.seekForwardSeconds))
-                }
-                .accessibilityIdentifier("tosPlayer.seekForwardButton")
-
-                Spacer()
-            }
-            .padding(.top, 12)
-            .padding(.leading, 16)
+            .padding(.horizontal, 16)
 
             Spacer()
         }
-    }
-
-    private func secondaryControlButton(
-        symbol: String, isEnabled: Bool = true, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.title2)
-                .foregroundStyle(.white)
-                .padding(9)
-                .background(.black.opacity(0.4))
-                .clipShape(Circle())
-        }
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.4)
     }
     #endif
 
@@ -683,10 +668,10 @@ public struct TOSPlayerView: View {
             }
         } label: {
             Text(speedLabel(for: store.settings.playbackSpeed))
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
         }
         .menuStyle(.borderlessButton)
@@ -762,7 +747,7 @@ public struct TOSPlayerView: View {
             }
             .accessibilityIdentifier("tosPlayer.moreMenu.sleepTimerRow")
 
-            if let url = video.shareURL {
+            if let url = currentVideo.shareURL {
                 ShareLink(item: url) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -798,9 +783,9 @@ public struct TOSPlayerView: View {
             .accessibilityIdentifier("tosPlayer.moreMenu.loopRow")
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(9)
+                .padding(8)
                 .background(.ultraThinMaterial, in: Circle())
         }
         .menuStyle(.borderlessButton)
@@ -853,7 +838,6 @@ public struct TOSPlayerView: View {
         VStack {
             Spacer()
             HStack(spacing: 8) {
-                Spacer()
                 reportSegmentButton(segment, vm: vm)
                 Button {
                     vm.seekTo(segment.end)
@@ -862,14 +846,15 @@ public struct TOSPlayerView: View {
                     Label(skipLabel(for: segment.category), systemImage: "forward.fill")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.thinMaterial, in: Capsule())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.ultraThinMaterial, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                Spacer(minLength: 0)
             }
-            .padding(.trailing, 20)
-            .padding(.bottom, 60)
+            .padding(.leading, 16)
+            .padding(.bottom, 16)
         }
         .accessibilityIdentifier("tosPlayer.skipToast")
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -883,7 +868,6 @@ public struct TOSPlayerView: View {
         VStack {
             Spacer()
             HStack(spacing: 8) {
-                Spacer()
                 reportSegmentButton(segment, vm: vm)
                 Button {
                     vm.undoAutoSkip()
@@ -891,14 +875,15 @@ public struct TOSPlayerView: View {
                     Label("\(skippedLabel(for: segment.category)) — Undo", systemImage: "arrow.uturn.backward")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.thinMaterial, in: Capsule())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.ultraThinMaterial, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                Spacer(minLength: 0)
             }
-            .padding(.trailing, 20)
-            .padding(.bottom, 60)
+            .padding(.leading, 16)
+            .padding(.bottom, 16)
         }
         .accessibilityIdentifier("tosPlayer.undoAutoSkipToast")
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -914,7 +899,7 @@ public struct TOSPlayerView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(8)
-                .background(.thinMaterial, in: Circle())
+                .background(.ultraThinMaterial, in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Report Incorrect Segment", bundle: .module))

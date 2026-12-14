@@ -17,7 +17,6 @@ public struct HomeView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -77,9 +76,14 @@ public struct HomeView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
+            #if !os(tvOS)
+            tufeinTopBar
+            #endif
             chipBar
             #if !os(tvOS)
-            Divider()
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 0.75)
             #endif
             contentArea
                 #if !os(iOS)
@@ -166,7 +170,129 @@ public struct HomeView: View {
         }
     }
 
-    // MARK: - Chip bar
+    // MARK: - TufeinTube Top Bar & Chip bar (YouTube 2026 + Liquid Glass)
+
+    #if !os(tvOS)
+    private var tufeinTopBar: some View {
+        HStack(spacing: 10) {
+            // Brand mark: red YouTube play capsule with mint orbit dot + TufeinTube wordmark
+            HStack(spacing: 8) {
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 1.0, green: 0.04, blue: 0.24),
+                                    Color(red: 0.86, green: 0.0, blue: 0.18),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 30, height: 21)
+                        .overlay {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        .shadow(color: Color.red.opacity(0.45), radius: 6, y: 2)
+                    Circle()
+                        .fill(Color(red: 0.37, green: 0.92, blue: 0.83))
+                        .frame(width: 6, height: 6)
+                        .offset(x: 2, y: -2)
+                }
+
+                Text("TufeinTube")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
+
+                Text("AD-FREE")
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color(red: 0.37, green: 0.92, blue: 0.83).opacity(0.45), lineWidth: 0.75)
+                    )
+            }
+
+            Spacer(minLength: 8)
+
+            // Liquid Glass Search Pill
+            Button {
+                NotificationCenter.default.post(name: .navigateToSearch, object: nil)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: AppSymbol.search)
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Search")
+                        .font(.caption.weight(.medium))
+                }
+                .foregroundStyle(.primary.opacity(0.9))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                )
+            }
+            .buttonStyle(.plain)
+
+            // Account Avatar / Sign-In glass button
+            Button {
+                if auth.isSignedIn {
+                    if selectedSection.type == .home {
+                        homeVM.load()
+                    } else {
+                        sectionVM.loadContent(refresh: true)
+                    }
+                } else {
+                    showSignIn = true
+                }
+            } label: {
+                if auth.isSignedIn {
+                    AsyncImage(url: auth.accountAvatarURL) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Circle()
+                                .fill(Color.white.opacity(0.12))
+                                .overlay(
+                                    Image(systemName: "person.fill")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+                                )
+                        }
+                    }
+                    .frame(width: 31, height: 31)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color(red: 0.37, green: 0.92, blue: 0.83).opacity(0.7), lineWidth: 1.2)
+                    )
+                } else {
+                    Image(systemName: "person.crop.circle.badge.plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+                        .frame(width: 32, height: 32)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                        )
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .background(.ultraThinMaterial)
+    }
+    #endif
 
     private var chipBar: some View {
         #if os(tvOS)
@@ -191,8 +317,9 @@ public struct HomeView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.vertical, 9)
             }
+            .background(.ultraThinMaterial)
             // Keep the selected chip in view when the section changes by swipe (#159) or
             // App Intent, not by tapping the chip.
             .onChange(of: selectedSection) { _, section in
@@ -245,21 +372,44 @@ public struct HomeView: View {
         #else
         return Button(action: action) {
             Text(section.title)
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    isSelected ? Color.primary : Color.secondary.opacity(0.15),
-                    in: Capsule()
-                )
+                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                .padding(.horizontal, 15)
+                .padding(.vertical, 7.5)
+                .background {
+                    if isSelected {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white,
+                                        Color(red: 0.86, green: 0.97, blue: 0.95),
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .shadow(color: Color(red: 0.37, green: 0.92, blue: 0.83).opacity(0.38), radius: 8, y: 2)
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(
+                                Capsule()
+                                    .fill(Color.white.opacity(0.05))
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8)
+                            )
+                    }
+                }
                 .foregroundStyle(
                     isSelected
-                        ? Color(white: colorScheme == .dark ? 0 : 1)
-                        : Color.primary
+                        ? Color(red: 0.03, green: 0.05, blue: 0.09)
+                        : Color.primary.opacity(0.92)
                 )
         }
         .buttonStyle(.plain)
-        .animation(.easeInOut(duration: 0.15), value: selectedSection)
+        .animation(.easeInOut(duration: 0.18), value: selectedSection)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         #endif
     }

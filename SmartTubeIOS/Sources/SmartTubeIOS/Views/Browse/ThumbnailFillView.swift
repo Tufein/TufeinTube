@@ -25,24 +25,17 @@ struct ThumbnailFillView: View {
 
     var body: some View {
         GeometryReader { geo in
-            AsyncImage(url: activeURL) { phase in
-                switch phase {
-                case .success(let img):
-                    img.resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                case .failure:
+            CachedAsyncImage(
+                url: activeURL,
+                onFailure: {
                     let next = fallbackIndex < 0 ? 0 : fallbackIndex + 1
-                    Color.secondary.opacity(0.15)
-                        .onAppear {
-                            if next < fallbackURLs.count { fallbackIndex = next }
-                        }
-                default:
-                    Color.secondary.opacity(0.15)
-                        .overlay { ProgressView().tint(.white) }
+                    if next < fallbackURLs.count { fallbackIndex = next }
                 }
+            ) {
+                Color.secondary.opacity(0.15)
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
         // Reset fallback chain when the primary URL changes (new video reused in cell).
         .task(id: primaryURL) { fallbackIndex = -1 }

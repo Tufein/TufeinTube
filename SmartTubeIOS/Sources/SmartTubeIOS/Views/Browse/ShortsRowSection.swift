@@ -24,8 +24,8 @@ struct ShortsRowSection: View {
     #if os(tvOS)
     private let cardWidth: CGFloat = 200
     #else
-    /// Card width on iOS/iPadOS: ~120 pt gives roughly 3 cards on an iPhone screen.
-    private let cardWidth: CGFloat = 120
+    /// Card width on iOS/iPadOS: ~132 pt gives a modern YouTube Shorts shelf feel.
+    private let cardWidth: CGFloat = 132
     #endif
 
     /// Maximum cards shown on tvOS in horizontal mode. A 1920-pt screen holds

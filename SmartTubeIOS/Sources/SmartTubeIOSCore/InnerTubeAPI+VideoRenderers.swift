@@ -751,6 +751,7 @@ extension InnerTubeAPI {
                         guard let text = (item["lineItemRenderer"] as? [String: Any])?["text"] as? [String: Any],
                             let str = extractText(text)
                         else { continue }
+                        if parseRelativeDate(str) != nil { continue }
                         if let count = extractNumber(str) { return count }
                     }
                 }
@@ -789,6 +790,50 @@ extension InnerTubeAPI {
 
     // MARK: – WEB lockupViewModel parser (Android LockupItem methodology)
     // Mirrors: LockupItem.getVideoId(), getTitle(), getThumbnails() in CommonHelper.kt
+    /// Eerste `thumbnailOverlayTimeStatusRenderer.text` in een renderer-dict (lockup-duration).
+    private func findOverlayDuration(in value: Any, depth: Int = 0) -> TimeInterval? {
+        guard depth < 12 else { return nil }
+        if let dict = value as? [String: Any] {
+            if let overlay = dict["thumbnailOverlayTimeStatusRenderer"] as? [String: Any],
+                let text = overlay["text"] as? [String: Any],
+                let str = extractText(text),
+                let duration = parseDuration(str)
+            {
+                return duration
+            }
+            for child in dict.values {
+                if let found = findOverlayDuration(in: child, depth: depth + 1) { return found }
+            }
+        } else if let array = value as? [Any] {
+            for child in array {
+                if let found = findOverlayDuration(in: child, depth: depth + 1) { return found }
+            }
+        }
+        return nil
+    }
+
+    /// True als ergens een LIVE-badge in het renderer-dict zit (lockup-livestreams).
+    private func containsLiveBadge(in value: Any, depth: Int = 0) -> Bool {
+        guard depth < 12 else { return false }
+        if let dict = value as? [String: Any] {
+            if let badge = dict["metadataBadgeRenderer"] as? [String: Any],
+                (badge["style"] as? String) == "BADGE_STYLE_TYPE_LIVE_NOW"
+            {
+                return true
+            }
+            if let overlay = dict["thumbnailOverlayTimeStatusRenderer"] as? [String: Any],
+                (overlay["style"] as? String) == "LIVE"
+            {
+                return true
+            }
+            return dict.values.contains { containsLiveBadge(in: $0, depth: depth + 1) }
+        }
+        if let array = value as? [Any] {
+            return array.contains { containsLiveBadge(in: $0, depth: depth + 1) }
+        }
+        return false
+    }
+
     private func parseLockupViewModel(_ lockup: [String: Any]) -> Video? {
         // videoId: rendererContext.commandContext.onTap.innertubeCommand.{watchEndpoint|reelWatchEndpoint}.videoId
         // Shorts use reelWatchEndpoint; regular videos use watchEndpoint.
@@ -858,6 +903,18 @@ extension InnerTubeAPI {
         let thumbnails = (thumbVM?["image"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
         let thumbURL = thumbnails?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
 
+        // channelAvatarURL: metadata.lockupMetadataViewModel.image.decoratedAvatarViewModel.avatar.avatarViewModel.image.sources
+        let channelAvatarURL: URL? = {
+            let imageDict = lockupMeta?["image"] as? [String: Any]
+            let decorated = imageDict?["decoratedAvatarViewModel"] as? [String: Any]
+            let avatarDict = (decorated?["avatar"] as? [String: Any]) ?? (imageDict?["avatarViewModel"] as? [String: Any])
+            let avatarVM = (avatarDict?["avatarViewModel"] as? [String: Any]) ?? avatarDict
+            let sources = ((avatarVM?["image"] as? [String: Any])?["sources"] as? [[String: Any]])
+                ?? ((avatarVM?["image"] as? [String: Any])?["thumbnails"] as? [[String: Any]])
+            guard let raw = sources?.last?["url"] as? String else { return nil }
+            return URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
+        }()
+
         // isShort: only one signal currently (reelWatchEndpoint) — unlike parseVideoRenderer's
         // four signals. GitHub #41 ("Hide Shorts" still leaking through in Home/Subscriptions,
         // confirmed on 4.7) is suspected to be Shorts arriving here via a regular watchEndpoint
@@ -889,22 +946,25 @@ extension InnerTubeAPI {
             }
         }
 
-        let publishedAt: Date? = {
+        let publishedMeta: (date: Date, text: String)? = {
             for row in metaRows.dropFirst() {
                 guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
                 for part in parts {
                     guard let text = part["text"] as? [String: Any],
                         let str = text["content"] as? String ?? extractText(text)
                     else { continue }
-                    if let date = parseRelativeDate(str) { return date }
+                    if let date = parseRelativeDate(str) { return (date, str) }
                 }
             }
             return nil
         }()
+        let publishedAt = publishedMeta?.date
+        let publishedTimeText = publishedMeta?.text
 
         return Video(
             id: videoId, title: title, channelTitle: channelTitle, channelId: channelId,
-            thumbnailURL: thumbURL, duration: nil,
+            channelAvatarURL: channelAvatarURL,
+            thumbnailURL: thumbURL, duration: findOverlayDuration(in: lockup),
             viewCount: {
                 // BUG-011 fix: extract viewCount from contentMetadataViewModel metadataRows.
                 // Row index 1 (second row) often contains "N views" or compact count.
@@ -914,13 +974,15 @@ extension InnerTubeAPI {
                         guard let text = part["text"] as? [String: Any],
                             let str = text["content"] as? String ?? extractText(text)
                         else { continue }
+                        if parseRelativeDate(str) != nil { continue }
                         if let count = extractNumber(str) { return count }
                     }
                 }
                 return nil
             }(),
             publishedAt: publishedAt,
-            isLive: false, isShort: isShort, badges: []
+            publishedTimeText: publishedTimeText,
+            isLive: containsLiveBadge(in: lockup), isShort: isShort, badges: []
         )
     }
 
@@ -1000,6 +1062,17 @@ extension InnerTubeAPI {
 
         let thumbnails = (r["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
         let thumbURL = thumbnails?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+
+        let channelAvatarURL: URL? = {
+            let supported = r["channelThumbnailSupportedRenderers"] as? [String: Any]
+            let renderer = (supported?["channelThumbnailWithLinkRenderer"] as? [String: Any])
+                ?? (supported?["channelThumbnailRenderer"] as? [String: Any])
+                ?? (r["channelThumbnail"] as? [String: Any])
+            let thumbs = ((renderer?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])
+                ?? (renderer?["thumbnails"] as? [[String: Any]])
+            guard let raw = thumbs?.last?["url"] as? String else { return nil }
+            return URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
+        }()
 
         // duration: lengthText (videoRenderer) or thumbnailOverlays[N].thumbnailOverlayTimeStatusRenderer.text (gridVideoRenderer)
         let lengthText: String? =
@@ -1119,6 +1192,7 @@ extension InnerTubeAPI {
             title: title,
             channelTitle: channelTitle,
             channelId: channelId,
+            channelAvatarURL: channelAvatarURL,
             thumbnailURL: thumbURL,
             duration: duration,
             viewCount: viewCount,

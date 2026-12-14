@@ -119,15 +119,30 @@ public struct LibraryView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("library.chipBar")
             #else
-            Picker("Library Section", selection: $selectedSection) {
-                ForEach(LibrarySection.allCases) { sec in
-                    Text(sec.rawValue).tag(sec)
-                        .accessibilityIdentifier("library.picker.\(sec.rawValue.lowercased())")
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Library")
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                    Spacer()
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                Picker("Library Section", selection: $selectedSection) {
+                    ForEach(LibrarySection.allCases) { sec in
+                        Text(sec.rawValue).tag(sec)
+                            .accessibilityIdentifier("library.picker.\(sec.rawValue.lowercased())")
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("library.sectionPicker")
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("library.sectionPicker")
-            .padding()
+            .background(.ultraThinMaterial)
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 0.75)
             #endif
 
             Group {

@@ -55,7 +55,7 @@ enum TOSPlayerError: Equatable {
 
 // MARK: - TOSPlayerViewModel
 
-/// State owner for the macOS TOS-compliant YouTube embed player.
+/// State owner for the iOS/macOS TOS-compliant YouTube embed player.
 ///
 /// Architecture: loads `https://www.youtube.com/embed/{videoId}` directly in WKWebView
 /// (not via the IFrame API in our own HTML), then injects `stateDetectionJS` to poll
@@ -174,6 +174,12 @@ final class TOSPlayerViewModel: NSObject {
     /// TOSPlayerViewModel+NowPlaying.swift.
     let channelTitle: String
     let thumbnailURL: URL?
+    /// Video metadata carried from the originating `Video` so the watch page
+    /// can show the current video's details after a swipe replaces the vm.
+    let viewCount: Int?
+    let publishedTimeText: String?
+    let publishedAt: Date?
+    let videoDescription: String?
     /// Playlist context passed from `Video.playlistId`/`playlistIndex`. Non-nil
     /// when the video was opened from the CurrentQueue or a YouTube playlist.
     let playlistId: String?
@@ -275,13 +281,18 @@ final class TOSPlayerViewModel: NSObject {
     init(
         videoId: String, title: String = "", channelId: String? = nil, channelTitle: String = "",
         thumbnailURL: URL? = nil, playlistId: String? = nil, playlistIndex: Int? = nil, startTime: Double = 0,
-        isIncognito: Bool = false, api: InnerTubeAPI
+        isIncognito: Bool = false, viewCount: Int? = nil, publishedTimeText: String? = nil,
+        publishedAt: Date? = nil, videoDescription: String? = nil, api: InnerTubeAPI
     ) {
         self.videoId = videoId
         self.videoTitle = title
         self.channelId = channelId
         self.channelTitle = channelTitle
         self.thumbnailURL = thumbnailURL
+        self.viewCount = viewCount
+        self.publishedTimeText = publishedTimeText
+        self.publishedAt = publishedAt
+        self.videoDescription = videoDescription
         self.playlistId = playlistId
         self.playlistIndex = playlistIndex
         self.startTime = startTime

@@ -116,10 +116,17 @@ public struct SearchView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("search.filterButton")
         }
-        .padding(10)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.9)
+        )
+        .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial)
     }
 
     // MARK: - Active filter chips
@@ -230,15 +237,16 @@ public struct SearchView: View {
                                     .foregroundStyle(.primary)
                                 Spacer()
                                 #if os(iOS)
-                                Button {
-                                    vm.removeHistoryEntry(entry.query)
-                                } label: {
-                                    Image(systemName: AppSymbol.xmark)
-                                        .foregroundStyle(.secondary)
-                                        .font(.caption)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove \(entry.query) from history")
+                                Image(systemName: AppSymbol.xmark)
+                                    .foregroundStyle(.secondary)
+                                    .font(.caption)
+                                    .frame(width: 36, height: 36)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        vm.removeHistoryEntry(entry.query)
+                                    }
+                                    .accessibilityLabel("Remove \(entry.query) from history")
+                                    .accessibilityAddTraits(.isButton)
                                 #endif
                             }
                             .contentShape(Rectangle())
@@ -272,14 +280,15 @@ public struct SearchView: View {
                             Text(suggestion)
                                 .foregroundStyle(.primary)
                             Spacer()
-                            Button {
-                                vm.query = suggestion
-                            } label: {
-                                Image(systemName: "arrow.up.left")
-                                    .foregroundStyle(.secondary)
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.plain)
+                            Image(systemName: "arrow.up.left")
+                                .foregroundStyle(.secondary)
+                                .font(.caption)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    vm.query = suggestion
+                                }
+                                .accessibilityAddTraits(.isButton)
                         }
                         .contentShape(Rectangle())
                     }
@@ -295,20 +304,6 @@ public struct SearchView: View {
         // .contentShape(Rectangle()) makes the transparent empty space tappable.
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
-    }
-
-    private var placeholderView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: AppSymbol.search)
-                .font(.system(size: 60))
-                .foregroundStyle(.secondary)
-            Text("Search for videos, channels & playlists")
-                .font(.headline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 
     private var noResultsView: some View {

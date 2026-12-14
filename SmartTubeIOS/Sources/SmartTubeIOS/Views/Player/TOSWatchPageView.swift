@@ -1,0 +1,720 @@
+#if os(iOS)
+import Foundation
+import SmartTubeIOSCore
+import SwiftUI
+import UIKit
+
+// MARK: - TOSWatchPageView
+//
+// YouTube-style watch page shown below the player in iOS portrait:
+//   title · views/date · SponsorBlock badge · channel row · action pills ·
+//   description (with tappable timestamps) · chapters · comments ·
+//   "Up next" related videos.
+// Replaces the old full-screen-only player experience; landscape keeps the
+// immersive full-screen player (see TOSPlayerView.watchPageLayout).
+//
+// Row builders and pure helpers live in the `private extension` below so the
+// type body stays within the lint thresholds.
+
+/// Formats seconds as `m:ss` or `h:mm:ss`.
+fileprivate func tosFormatTime(_ seconds: Double) -> String {
+    let total = max(0, Int(seconds))
+    let hours = total / 3600
+    let minutes = (total % 3600) / 60
+    let secs = total % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, minutes, secs)
+    }
+    return String(format: "%d:%02d", minutes, secs)
+}
+
+struct TOSWatchPageView: View {
+    let video: Video
+
+    @Environment(TOSPlayerStateStore.self) private var tosState
+    @Environment(AuthService.self) private var authService
+    @Environment(SettingsStore.self) private var store
+    @Environment(\.innerTubeAPI) private var api
+    @Environment(\.openURL) private var openURL
+
+    @State private var showFullDescription = false
+    @State private var didSaveToWatchLater = false
+    @State private var playlistPickerMode: PlaylistPickerSheet.Mode?
+    @State private var showAllComments = false
+
+    private var vm: TOSPlayerViewModel? { tosState.vm }
+    /// Tracks the current video across swipes: `video` is the initially presented
+    /// search result, while `tosState.currentVideo` changes when the vm is replaced.
+    private var currentVideo: Video { tosState.currentVideo ?? video }
+
+    private var metaViewCount: String? {
+        if let count = vm?.viewCount { return "\(Video.compactCount(count)) views" }
+        let fallback = currentVideo.formattedViewCount
+        return fallback.isEmpty ? nil : fallback
+    }
+
+    private var metaDateText: String? {
+        Video.relativeUploadLabel(
+            publishedAt: vm?.publishedAt ?? currentVideo.publishedAt,
+            publishedTimeText: vm?.publishedTimeText ?? currentVideo.publishedTimeText,
+            isLive: currentVideo.isLive,
+            isUpcoming: currentVideo.isUpcoming
+        )
+    }
+
+    private var metaDescription: String {
+        vm?.videoDescription ?? currentVideo.description ?? ""
+    }
+
+    private let pageBackground = Color(red: 0.024, green: 0.031, blue: 0.051)
+    private let mint = Color(red: 0.369, green: 0.918, blue: 0.831)
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                titleBlock
+                channelRow
+                if store.settings.watchPageShowActions { actionRow }
+                descriptionBlock
+                sponsorTimelineSection
+                if store.settings.watchPageShowChapters { chaptersSection }
+                if store.settings.watchPageShowComments { commentsSection }
+                if store.settings.watchPageShowRelated { relatedSection }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 110)
+        }
+        .scrollIndicators(.hidden)
+        .background(pageBackground)
+        .refreshable {
+            await vm?.fetchRelatedVideos()
+        }
+        .task(id: vm?.videoId) {
+            guard store.settings.watchPageShowComments else { return }
+            vm?.loadComments()
+        }
+        .sheet(item: $playlistPickerMode) { mode in
+            PlaylistPickerSheet(
+                mode: mode, video: currentVideo, sourcePlaylistId: currentVideo.playlistId, api: api,
+                onFinished: { _ in }
+            )
+        }
+    }
+
+    // MARK: - Title
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(vm?.videoTitle ?? currentVideo.title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 5) {
+                if let views = metaViewCount { Text(views) }
+                if let date = metaDateText {
+                    Text("\u{00B7}")
+                    Text(date)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Channel
+
+    private var channelRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                openChannel()
+            } label: {
+                channelAvatar(size: 36)
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(vm?.channelTitle ?? currentVideo.channelTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text("Channel")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                openChannel()
+            } label: {
+                Text("Channel")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Actions
+
+    private var actionRow: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                likeDislikeGroup
+                TOSShareMenu(video: currentVideo, vm: vm)
+                saveButton
+                queueMenu
+                playlistButton
+                openInYouTubeButton
+            }
+            .padding(.vertical, 1)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    // MARK: - Description
+
+    /// Non-empty description lines, trimmed.
+    private var descriptionLines: [String] {
+        let raw = metaDescription
+        return raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var visibleDescriptionLines: [String] {
+        showFullDescription ? descriptionLines : Array(descriptionLines.prefix(3))
+    }
+
+    private var descriptionBlock: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if descriptionLines.isEmpty {
+                Text("No description")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(visibleDescriptionLines.enumerated()), id: \.offset) { item in
+                    descriptionLine(item.element)
+                }
+                if descriptionLines.count > 3 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { showFullDescription.toggle() }
+                    } label: {
+                        Text(showFullDescription ? "less" : "more")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.8)
+        )
+    }
+
+    // MARK: - SponsorBlock timeline
+
+    /// SponsorBlock timeline above the chapters. Gating lives here (settings flag,
+    /// non-empty segments, known duration); the playhead itself is only read inside
+    /// `TOSSponsorTimeline`, so playback ticks do not re-render the whole page.
+    @ViewBuilder private var sponsorTimelineSection: some View {
+        if store.settings.watchPageShowSponsorInfo,
+            let vm, !vm.sponsorSegments.isEmpty, vm.duration > 0
+        {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(mint)
+                    Text("SponsorBlock")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text("\u{00B7} \(vm.sponsorSegments.count) segments")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                TOSSponsorTimeline(vm: vm)
+            }
+        }
+    }
+
+    // MARK: - Chapters
+
+    @ViewBuilder private var chaptersSection: some View {
+        if let vm, !vm.chapters.isEmpty {
+            TOSChaptersSection(vm: vm, mint: mint)
+        }
+    }
+
+    // MARK: - Comments
+
+    private var commentsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Text("Comments")
+                    .font(.headline)
+                if let loaded = vm?.comments.comments, !loaded.isEmpty {
+                    Text("\(loaded.count)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if vm?.comments.isLoading == true {
+                    ProgressView().controlSize(.small)
+                }
+                Spacer()
+            }
+
+            if let vm {
+                if vm.comments.comments.isEmpty {
+                    if vm.comments.isLoading {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Button {
+                            vm.loadComments()
+                        } label: {
+                            Label("Load comments", systemImage: "bubble.left.and.bubble.right")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(mint)
+                    }
+                } else {
+                    let loadedComments = vm.comments.comments
+                    ForEach(showAllComments ? loadedComments : Array(loadedComments.prefix(4))) { comment in
+                        CommentRowView(comment: comment)
+                            .transition(.opacity)
+                    }
+                    if loadedComments.count > 4 {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { showAllComments.toggle() }
+                        } label: {
+                            Text(showAllComments ? "Show less" : "Show all \(loadedComments.count) comments")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(mint)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Rectangle()
+                .fill(Color.white.opacity(0.07))
+                .frame(height: 0.75)
+        }
+        .animation(.easeInOut(duration: 0.25), value: showAllComments)
+    }
+
+    // MARK: - Up next
+
+    private var relatedSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Up next")
+                    .font(.headline)
+                Spacer()
+            }
+
+            if let vm {
+                ForEach(vm.relatedVideos.prefix(8)) { related in
+                    Button {
+                        vm.onPlayNext?(related)
+                    } label: {
+                        relatedRow(related)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if vm.relatedVideos.isEmpty {
+                    Text("No related videos yet")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: vm?.relatedVideos.count)
+    }
+}
+
+// MARK: - Row builders & helpers
+
+private extension TOSWatchPageView {
+    // MARK: Channel helpers
+
+    /// Real channel avatar when the API supplied one, monogram fallback otherwise.
+    func channelAvatar(size: CGFloat) -> some View {
+        let name = vm?.channelTitle ?? currentVideo.channelTitle
+        return AsyncImage(url: currentVideo.channelAvatarURL) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().scaledToFill()
+            default:
+                ChannelMonogramView(name: name, size: size)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+
+    func openChannel() {
+        guard let channelId = vm?.channelId ?? currentVideo.channelId, !channelId.isEmpty else { return }
+        tosState.minimize()
+        NotificationCenter.default.post(
+            name: .openChannel,
+            object: nil,
+            userInfo: [
+                "channelId": channelId, "channelTitle": vm?.channelTitle ?? currentVideo.channelTitle
+            ]
+        )
+    }
+
+    // MARK: Action pills
+
+    var likeDislikeGroup: some View {
+        HStack(spacing: 0) {
+            Button {
+                vm?.like()
+                haptic()
+            } label: {
+                Image(systemName: vm?.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(vm?.likeStatus == .like ? mint : Color.primary)
+                    .frame(width: 46, height: 36)
+            }
+            .buttonStyle(.plain)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 0.8, height: 18)
+
+            Button {
+                vm?.dislike()
+                haptic()
+            } label: {
+                Image(systemName: vm?.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(vm?.likeStatus == .dislike ? mint : Color.primary)
+                    .frame(width: 46, height: 36)
+            }
+            .buttonStyle(.plain)
+        }
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+    }
+
+    var saveButton: some View {
+        Button {
+            guard authService.isSignedIn else { return }
+            Task {
+                do {
+                    _ = try await api.addToWatchLater(videoId: currentVideo.id)
+                    didSaveToWatchLater = true
+                    try? await Task.sleep(for: .seconds(1.5))
+                    didSaveToWatchLater = false
+                } catch {
+                    didSaveToWatchLater = false
+                }
+            }
+        } label: {
+            if didSaveToWatchLater {
+                actionPill(icon: "checkmark", label: "Saved")
+            } else {
+                actionPill(icon: "bookmark", label: "Save")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    var queueMenu: some View {
+        Menu {
+            Button {
+                Task { await CurrentQueueStore.shared.append(currentVideo) }
+            } label: {
+                Label("Add to Queue", systemImage: "text.badge.plus")
+            }
+            Button {
+                Task {
+                    let count = await CurrentQueueStore.shared.videos.count
+                    await CurrentQueueStore.shared.insertNext(currentVideo, afterIndex: count - 1)
+                }
+            } label: {
+                Label("Play Next", systemImage: "text.insert")
+            }
+        } label: {
+            actionPill(icon: "list.bullet", label: "Queue")
+        }
+    }
+
+    var playlistButton: some View {
+        Button {
+            playlistPickerMode = .copy
+        } label: {
+            actionPill(icon: "rectangle.stack.badge.plus", label: "Playlist")
+        }
+        .buttonStyle(.plain)
+    }
+
+    var openInYouTubeButton: some View {
+        Button {
+            if let url = currentVideo.shareURL {
+                openURL(url)
+            }
+        } label: {
+            actionPill(icon: "play.rectangle", label: "YouTube")
+        }
+        .buttonStyle(.plain)
+    }
+
+    func actionPill(icon: String, label: String?) -> some View {
+        tosActionPill(icon: icon, label: label)
+    }
+
+    func haptic() {
+        guard store.settings.hapticsEnabled else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    // MARK: Description helpers
+
+    /// A line that starts with a timestamp token becomes a seek button; the rest is plain text.
+    @ViewBuilder
+    func descriptionLine(_ line: String) -> some View {
+        if let seconds = timestampSeconds(in: line) {
+            Button {
+                vm?.seekTo(seconds)
+            } label: {
+                Text(line)
+                    .font(.footnote)
+                    .foregroundStyle(mint)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text(line)
+                .font(.footnote)
+                .foregroundStyle(.primary.opacity(0.9))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Parses a leading `m:ss` / `h:mm:ss` token (no regex) into seconds; `nil` when the
+    /// line doesn't start with one.
+    func timestampSeconds(in line: String) -> Double? {
+        guard let token = line.split(separator: " ").first else { return nil }
+        if token.lowercased().hasPrefix("http") { return nil }
+        let parts = token.split(separator: ":")
+        guard parts.count >= 2, parts.count <= 3 else { return nil }
+        var total = 0
+        for part in parts {
+            guard let value = Int(part) else { return nil }
+            total = total * 60 + value
+        }
+        return Double(total)
+    }
+
+    // MARK: Related row
+
+    func relatedRow(_ related: Video) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            AsyncImage(url: related.thumbnailURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                default:
+                    Rectangle().fill(Color.white.opacity(0.06))
+                }
+            }
+            .frame(width: 148, height: 83)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.8)
+            )
+            .overlay(alignment: .bottomTrailing) {
+                let dur = related.formattedDuration
+                if !dur.isEmpty {
+                    Text(dur)
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.black.opacity(0.7), in: Capsule())
+                        .foregroundStyle(.white)
+                        .padding(5)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(related.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(related.channelTitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                let metadata = [related.formattedViewCount, related.relativeUploadLabel ?? ""]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " \u{00B7} ")
+                if !metadata.isEmpty {
+                    Text(metadata)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Isolated time-dependent subviews
+
+fileprivate func tosActionPill(icon: String, label: String?) -> some View {
+    HStack(spacing: 5) {
+        Image(systemName: icon)
+            .font(.system(size: 14, weight: .semibold))
+        if let label {
+            Text(label).font(.caption.weight(.semibold))
+        }
+    }
+    .foregroundStyle(.primary)
+    .padding(.horizontal, label == nil ? 12 : 13)
+    .padding(.vertical, 9)
+    .background(.ultraThinMaterial, in: Capsule())
+    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+}
+
+/// Chapters list; isolated so only this view observes `vm.currentTime` for
+/// chapter highlighting, keeping playback ticks off the whole page.
+private struct TOSChaptersSection: View {
+    let vm: TOSPlayerViewModel
+    let mint: Color
+
+    private var chapters: [Chapter] { vm.chapters }
+
+    /// The chapter playing right now: the last one that already started.
+    private var currentChapterId: UUID? {
+        let time = vm.currentTime
+        return chapters.last(where: { $0.startTime <= time })?.id
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Chapters")
+                .font(.headline)
+            ForEach(chapters) { chapter in
+                Button {
+                    vm.seekTo(chapter.startTime)
+                } label: {
+                    chapterRow(chapter)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func chapterRow(_ chapter: Chapter) -> some View {
+        let isCurrent = chapter.id == currentChapterId
+        return HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(isCurrent ? mint : Color.white.opacity(0.18))
+                .frame(width: 3, height: 26)
+            Text(tosFormatTime(chapter.startTime))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(isCurrent ? mint : Color.secondary)
+            Text(chapter.title)
+                .font(.subheadline)
+                .foregroundStyle(isCurrent ? mint : Color.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// SponsorBlock timeline bar; the only timeline view that observes
+/// `vm.currentTime`, so playback ticks re-render just this bar. A tap seeks to
+/// the tapped position, or to the start of the tapped segment.
+private struct TOSSponsorTimeline: View {
+    let vm: TOSPlayerViewModel
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let duration = vm.duration
+            let safeDuration = duration > 0 ? duration : 1
+            let progress = duration > 0 ? min(max(vm.currentTime / duration, 0), 1) : 0
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.10))
+                    .frame(width: width, height: 6)
+                ForEach(vm.sponsorSegments) { segment in
+                    Capsule()
+                        .fill(segment.category.color)
+                        .frame(
+                            width: max(2, (segment.end - segment.start) / safeDuration * width),
+                            height: 6
+                        )
+                        .offset(x: segment.start / safeDuration * width)
+                }
+                Rectangle()
+                    .fill(Color.white)
+                    .frame(width: 2, height: 12)
+                    .offset(x: max(0, min(width - 2, progress * width)))
+            }
+            .frame(width: width, height: 12)
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                guard duration > 0, width > 0 else { return }
+                let tappedTime = location.x / width * duration
+                let segment = vm.sponsorSegments.first {
+                    tappedTime >= $0.start && tappedTime <= $0.end
+                }
+                if let segment {
+                    vm.seekTo(segment.start)
+                } else {
+                    vm.seekTo(tappedTime)
+                }
+            }
+        }
+        .frame(height: 12)
+    }
+}
+
+/// Share pill; isolated so the "Share at mm:ss" label only re-renders itself.
+private struct TOSShareMenu: View {
+    let video: Video
+    let vm: TOSPlayerViewModel?
+
+    var body: some View {
+        Menu {
+            if let shareURL = video.shareURL {
+                ShareLink(item: shareURL) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+            if let timedURL = URL(string: "https://youtu.be/\(video.id)?t=\(Int(vm?.currentTime ?? 0))") {
+                ShareLink(item: timedURL) {
+                    Label("Share at \(tosFormatTime(vm?.currentTime ?? 0))", systemImage: "clock")
+                }
+            }
+        } label: {
+            tosActionPill(icon: "square.and.arrow.up", label: "Share")
+        }
+    }
+}
+#endif

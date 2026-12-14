@@ -30,7 +30,18 @@ struct VideoModelTests {
 
     @Test func formattedViewCountMillions() {
         let video = Video(id: "v", title: "T", channelTitle: "C", viewCount: 2_000_000)
-        #expect(video.formattedViewCount == "2.0M views")
+        #expect(video.formattedViewCount == "2M views")
+    }
+
+    @Test func compactCountFormatsSuffixes() {
+        #expect(Video.compactCount(999) == "999")
+        #expect(Video.compactCount(1_250) == "1.2K")
+        #expect(Video.compactCount(12_500) == "12K")
+        #expect(Video.compactCount(123_000) == "123K")
+        #expect(Video.compactCount(1_250_000) == "1.2M")
+        #expect(Video.compactCount(12_000_000) == "12M")
+        #expect(Video.compactCount(2_000_000) == "2M")
+        #expect(Video.compactCount(1_250_000_000) == "1.2B")
     }
 
     @Test func highQualityThumbnailURL() {

@@ -47,8 +47,12 @@ struct TOSMiniPlayerView: View {
                         // attached to the window (visibilityState remains 'visible') and
                         // playback continues. See TOSMiniPlayerLayerView below.
                         TOSMiniPlayerLayerView(webView: webView)
-                            .frame(width: 46, height: 46)
-                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .frame(width: 80, height: 46)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                            )
                             .accessibilityHidden(true)
                     } else if let thumb = tosState.currentVideo?.thumbnailURL {
                         AsyncImage(url: thumb) { phase in
@@ -59,18 +63,26 @@ struct TOSMiniPlayerView: View {
                                 Color.gray.opacity(0.3)
                             }
                         }
-                        .frame(width: 46, height: 46)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .frame(width: 80, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Color.gray.opacity(0.3))
-                            .frame(width: 46, height: 46)
+                            .frame(width: 80, height: 46)
                     }
 
-                    Text(tosState.currentVideo?.title ?? "")
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .foregroundStyle(.primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tosState.currentVideo?.title ?? "")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(.primary)
+                        if let channel = tosState.currentVideo?.channelTitle, !channel.isEmpty {
+                            Text(channel)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
 
                     Spacer()
                 }
@@ -88,9 +100,16 @@ struct TOSMiniPlayerView: View {
             }
             .accessibilityIdentifier("tosPlayer.miniPlayer.closeButton")
         }
-        .padding(.leading, 4)
-        .frame(height: 62)
-        .background(.regularMaterial)
+        .padding(.horizontal, 6)
+        .frame(height: 64)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
         // Without this, SwiftUI flattens this HStack's accessibility tree so each
         // child Button (play/pause, expand, close) inherits THIS container's
         // identifier ("tosPlayer.miniPlayerBar") instead of its own — e.g.

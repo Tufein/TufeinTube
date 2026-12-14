@@ -34,7 +34,7 @@ let videoGridColumns = [
 ]
 let videoGridRowSpacing: CGFloat = 40
 #else
-let videoGridRowSpacing: CGFloat = 12
+let videoGridRowSpacing: CGFloat = 20
 
 /// Fixed (not adaptive) columns avoid the rotation hit-test mismatch of issue #82.
 func videoGridColumns(_ settings: AppSettings, landscape: Bool) -> [GridItem] {

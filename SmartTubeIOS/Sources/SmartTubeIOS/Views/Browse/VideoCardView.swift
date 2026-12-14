@@ -153,170 +153,7 @@ public struct VideoCardView: View {
             #endif
         }
         .contextMenu {
-            #if !os(tvOS)
-            if let shareURL = video.shareURL {
-                ShareLink(item: shareURL) {
-                    Label("Share", systemImage: AppSymbol.share)
-                }
-            }
-            #endif
-            if let channelId = video.channelId, !channelId.isEmpty {
-                Button {
-                    NotificationCenter.default.post(
-                        name: .openChannel,
-                        object: nil,
-                        userInfo: ["channelId": channelId, "channelTitle": video.channelTitle]
-                    )
-                } label: {
-                    Label("Open Channel", systemImage: AppSymbol.personRectangle)
-                }
-            }
-            if authService.isSignedIn {
-                if effectivePlaylistId == "WL" {
-                    Button(role: .destructive) {
-                        // Removal is keyed by setVideoId (the playlist-entry token), not the
-                        // video ID — see InnerTubeAPI+Social.swift's removeFromWatchLater (#122).
-                        // It's only populated when this card came from browsing the WL playlist
-                        // itself, which is the only place this button is shown.
-                        // A video saved this session may be listed before YouTube indexed it,
-                        // without its own token; use the one returned when it was saved.
-                        guard
-                            let setVideoId = video.setVideoId
-                                ?? WatchLaterMembershipStore.shared.setVideoId(for: video.id)
-                        else {
-                            watchLaterAlert = DownloadAlertItem(
-                                title: String(localized: "Could Not Remove", bundle: .module),
-                                message: String(
-                                    localized: "Missing playlist entry information for \"\(video.title)\".",
-                                    bundle: .module)
-                            )
-                            return
-                        }
-                        Task {
-                            do {
-                                try await api.removeFromWatchLater(setVideoId: setVideoId)
-                                WatchLaterMembershipStore.shared.markRemoved(video.id)
-                                watchLaterAlert = DownloadAlertItem(
-                                    title: String(localized: "Removed from Watch Later", bundle: .module),
-                                    message: String(
-                                        localized: "\"\(video.title)\" was removed from your Watch Later playlist.",
-                                        bundle: .module)
-                                )
-                            } catch {
-                                watchLaterAlert = DownloadAlertItem(
-                                    title: String(localized: "Could Not Remove", bundle: .module),
-                                    message: error.localizedDescription
-                                )
-                            }
-                        }
-                    } label: {
-                        Label("Remove from Watch Later", systemImage: AppSymbol.watchLater)
-                    }
-                } else {
-                    Button {
-                        Task {
-                            do {
-                                let setVideoId = try await api.addToWatchLater(videoId: video.id)
-                                WatchLaterMembershipStore.shared.markSaved(video, setVideoId: setVideoId)
-                                watchLaterAlert = DownloadAlertItem(
-                                    title: String(localized: "Saved to Watch Later", bundle: .module),
-                                    message: String(
-                                        localized: "\"\(video.title)\" was added to your Watch Later playlist.",
-                                        bundle: .module)
-                                )
-                            } catch {
-                                watchLaterAlert = DownloadAlertItem(
-                                    title: String(localized: "Could Not Save", bundle: .module),
-                                    message: error.localizedDescription
-                                )
-                            }
-                        }
-                    } label: {
-                        Label("Save to Watch Later", systemImage: AppSymbol.watchLater)
-                    }
-                }
-                Button {
-                    playlistPickerMode = .copy
-                } label: {
-                    Label("Copy to Playlist", systemImage: "rectangle.stack.badge.plus")
-                }
-                if effectivePlaylistId != nil {
-                    Button {
-                        playlistPickerMode = .move
-                    } label: {
-                        Label("Move to Playlist", systemImage: "arrow.right.circle")
-                    }
-                }
-            }
-            Button {
-                Task { await CurrentQueueStore.shared.append(video) }
-            } label: {
-                Label("Add to Queue", systemImage: "text.badge.plus")
-            }
-            Button {
-                Task {
-                    let count = await CurrentQueueStore.shared.videos.count
-                    await CurrentQueueStore.shared.insertNext(video, afterIndex: count - 1)
-                }
-            } label: {
-                Label("Play Next", systemImage: "text.insert")
-            }
-            #if os(iOS)
-            Button {
-                playerRouter.open(video: video, api: api, incognito: true)
-            } label: {
-                Label("Play Incognito", systemImage: "eyeglasses")
-            }
-            #endif
-            if authService.isSignedIn {
-                Button(role: .destructive) {
-                    Task {
-                        if let token = video.notInterestedToken {
-                            try? await api.sendFeedback(token: token)
-                        } else {
-                            try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "NOT_INTERESTED")
-                        }
-                        NotificationCenter.default.post(
-                            name: .hideVideoFromFeed,
-                            object: nil,
-                            userInfo: ["videoId": video.id]
-                        )
-                    }
-                } label: {
-                    Label("Not Interested", systemImage: "hand.raised")
-                }
-                if let channelId = video.channelId, !channelId.isEmpty {
-                    Button(role: .destructive) {
-                        Task {
-                            if let token = video.hideChannelToken {
-                                try? await api.sendFeedback(token: token)
-                            } else {
-                                try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "BLOCK_CHANNEL")
-                            }
-                            store.settings.blockedChannels[channelId] = video.channelTitle
-                            NotificationCenter.default.post(
-                                name: .hideChannelFromFeed,
-                                object: nil,
-                                userInfo: ["channelId": channelId]
-                            )
-                        }
-                    } label: {
-                        Label("Don't Recommend Channel", systemImage: "person.slash")
-                    }
-                }
-            }
-            #if !os(tvOS) && ENABLE_DOWNLOADS
-            Button {
-                downloadService.download(video: video)
-            } label: {
-                if downloadService.state.isActive {
-                    Label("Downloading…", systemImage: AppSymbol.download)
-                } else {
-                    Label("Download to Gallery", systemImage: AppSymbol.download)
-                }
-            }
-            .disabled(downloadService.state.isActive)
-            #endif
+            cardMenuItems
         } preview: {
             Group {
                 if compact {
@@ -329,12 +166,6 @@ public struct VideoCardView: View {
             .frame(width: 300)
             .background(.background)
         }
-        #if !os(tvOS)
-        // Download state is observed at app-root level (RootView) so the alert
-        // survives context menu dismiss animations that would otherwise reset
-        // the card-level @State. Only the button label/disabled state is read here.
-        .padding(0)  // zero-effect modifier to keep the view chain well-typed
-        #endif
     }
 
     // MARK: - Body
@@ -418,10 +249,174 @@ public struct VideoCardView: View {
         }
     }
 
-    // MARK: Grid layout (default)
+    // MARK: - Menu items (shared between long-press contextMenu and 3-dot button)
+
+    @ViewBuilder
+    private var cardMenuItems: some View {
+        #if !os(tvOS)
+        if let shareURL = video.shareURL {
+            ShareLink(item: shareURL) {
+                Label("Share", systemImage: AppSymbol.share)
+            }
+        }
+        #endif
+        if let channelId = video.channelId, !channelId.isEmpty {
+            Button {
+                NotificationCenter.default.post(
+                    name: .openChannel,
+                    object: nil,
+                    userInfo: ["channelId": channelId, "channelTitle": video.channelTitle]
+                )
+            } label: {
+                Label("Open Channel", systemImage: AppSymbol.personRectangle)
+            }
+        }
+        if authService.isSignedIn {
+            if effectivePlaylistId == "WL" {
+                Button(role: .destructive) {
+                    guard
+                        let setVideoId = video.setVideoId
+                            ?? WatchLaterMembershipStore.shared.setVideoId(for: video.id)
+                    else {
+                        watchLaterAlert = DownloadAlertItem(
+                            title: String(localized: "Could Not Remove", bundle: .module),
+                            message: String(
+                                localized: "Missing playlist entry information for \"\(video.title)\".",
+                                bundle: .module)
+                        )
+                        return
+                    }
+                    Task {
+                        do {
+                            try await api.removeFromWatchLater(setVideoId: setVideoId)
+                            WatchLaterMembershipStore.shared.markRemoved(video.id)
+                            watchLaterAlert = DownloadAlertItem(
+                                title: String(localized: "Removed from Watch Later", bundle: .module),
+                                message: String(
+                                    localized: "\"\(video.title)\" was removed from your Watch Later playlist.",
+                                    bundle: .module)
+                            )
+                        } catch {
+                            watchLaterAlert = DownloadAlertItem(
+                                title: String(localized: "Could Not Remove", bundle: .module),
+                                message: error.localizedDescription
+                            )
+                        }
+                    }
+                } label: {
+                    Label("Remove from Watch Later", systemImage: AppSymbol.watchLater)
+                }
+            } else {
+                Button {
+                    Task {
+                        do {
+                            let setVideoId = try await api.addToWatchLater(videoId: video.id)
+                            WatchLaterMembershipStore.shared.markSaved(video, setVideoId: setVideoId)
+                            watchLaterAlert = DownloadAlertItem(
+                                title: String(localized: "Saved to Watch Later", bundle: .module),
+                                message: String(
+                                    localized: "\"\(video.title)\" was added to your Watch Later playlist.",
+                                    bundle: .module)
+                            )
+                        } catch {
+                            watchLaterAlert = DownloadAlertItem(
+                                title: String(localized: "Could Not Save", bundle: .module),
+                                message: error.localizedDescription
+                            )
+                        }
+                    }
+                } label: {
+                    Label("Save to Watch Later", systemImage: AppSymbol.watchLater)
+                }
+            }
+            Button {
+                playlistPickerMode = .copy
+            } label: {
+                Label("Copy to Playlist", systemImage: "rectangle.stack.badge.plus")
+            }
+            if effectivePlaylistId != nil {
+                Button {
+                    playlistPickerMode = .move
+                } label: {
+                    Label("Move to Playlist", systemImage: "arrow.right.circle")
+                }
+            }
+        }
+        Button {
+            Task { await CurrentQueueStore.shared.append(video) }
+        } label: {
+            Label("Add to Queue", systemImage: "text.badge.plus")
+        }
+        Button {
+            Task {
+                let count = await CurrentQueueStore.shared.videos.count
+                await CurrentQueueStore.shared.insertNext(video, afterIndex: count - 1)
+            }
+        } label: {
+            Label("Play Next", systemImage: "text.insert")
+        }
+        #if os(iOS)
+        Button {
+            playerRouter.open(video: video, api: api, incognito: true)
+        } label: {
+            Label("Play Incognito", systemImage: "eyeglasses")
+        }
+        #endif
+        if authService.isSignedIn {
+            Button(role: .destructive) {
+                Task {
+                    if let token = video.notInterestedToken {
+                        try? await api.sendFeedback(token: token)
+                    } else {
+                        try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "NOT_INTERESTED")
+                    }
+                    NotificationCenter.default.post(
+                        name: .hideVideoFromFeed,
+                        object: nil,
+                        userInfo: ["videoId": video.id]
+                    )
+                }
+            } label: {
+                Label("Not Interested", systemImage: "hand.raised")
+            }
+            if let channelId = video.channelId, !channelId.isEmpty {
+                Button(role: .destructive) {
+                    Task {
+                        if let token = video.hideChannelToken {
+                            try? await api.sendFeedback(token: token)
+                        } else {
+                            try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "BLOCK_CHANNEL")
+                        }
+                        store.settings.blockedChannels[channelId] = video.channelTitle
+                        NotificationCenter.default.post(
+                            name: .hideChannelFromFeed,
+                            object: nil,
+                            userInfo: ["channelId": channelId]
+                        )
+                    }
+                } label: {
+                    Label("Don't Recommend Channel", systemImage: "person.slash")
+                }
+            }
+        }
+        #if !os(tvOS) && ENABLE_DOWNLOADS
+        Button {
+            downloadService.download(video: video)
+        } label: {
+            if downloadService.state.isActive {
+                Label("Downloading…", systemImage: AppSymbol.download)
+            } else {
+                Label("Download to Gallery", systemImage: AppSymbol.download)
+            }
+        }
+        .disabled(downloadService.state.isActive)
+        #endif
+    }
+
+    // MARK: Grid layout (YouTube 2026 + Liquid Glass)
 
     private var gridLayout: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 11) {
             Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay(thumbnailView.clipped())
@@ -430,14 +425,15 @@ public struct VideoCardView: View {
                         watchProgressBar(progress)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.42), radius: 12, x: 0, y: 6)
                 .overlay(alignment: .bottomTrailing) {
                     let dur = video.formattedDuration
                     if !dur.isEmpty { durationBadge(dur) }
-                }
-                .overlay(alignment: .bottomLeading) {
-                    if let label = uploadDateLabel { durationBadge(label) }
                 }
                 .overlay(alignment: .topLeading) {
                     if video.isLive { liveBadge }
@@ -446,38 +442,62 @@ public struct VideoCardView: View {
                     if WatchLaterMembershipStore.shared.contains(video.id) { watchLaterSavedBadge }
                 }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(displayTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2, reservesSpace: true)
-                    .accessibilityIdentifier("video.card.title")
-                Text(video.channelTitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .onTapGesture {
-                        guard let channelId = video.channelId, !channelId.isEmpty else { return }
-                        NotificationCenter.default.post(
-                            name: .openChannel,
-                            object: nil,
-                            userInfo: ["channelId": channelId, "channelTitle": video.channelTitle]
-                        )
-                    }
-                    .accessibilityIdentifier("video.card.channelName")
-                HStack(spacing: 4) {
-                    let vc = video.formattedViewCount
-                    if !vc.isEmpty { Text(vc) }
+            HStack(alignment: .top, spacing: 12) {
+                #if !os(tvOS)
+                if !video.channelTitle.isEmpty {
+                    channelAvatarView(size: 38)
+                        .onTapGesture { openChannelIfAvailable() }
                 }
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                #endif
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(displayTitle)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("video.card.title")
+
+                    HStack(spacing: 4) {
+                        if !video.channelTitle.isEmpty {
+                            Text(video.channelTitle)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .onTapGesture { openChannelIfAvailable() }
+                                .accessibilityIdentifier("video.card.channelName")
+                        }
+                        if !secondaryMetadataLine.isEmpty {
+                            if !video.channelTitle.isEmpty {
+                                Text("·")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(secondaryMetadataLine)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                #if !os(tvOS)
+                Menu {
+                    cardMenuItems
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .rotationEffect(.degrees(90))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #endif
             }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 4)
         }
-        // #153: without an explicit content shape, SwiftUI's default hit-test area for this
-        // compound view can leave gaps (the VStack spacing, padding) untappable — invisible on
-        // iOS/tvOS where touches are more forgiving, but very noticeable with a precise mouse
-        // pointer on macOS. The caller (VideoGridSection) attaches its whole-card tap gesture
-        // externally, so it needs this view's own hit-test region to cover its full frame.
         .contentShape(Rectangle())
     }
 
@@ -486,50 +506,100 @@ public struct VideoCardView: View {
     private var compactLayout: some View {
         HStack(alignment: .top, spacing: 12) {
             thumbnailView
-                .frame(width: 120, height: 68)
+                .frame(width: 148, height: 83)
                 .overlay(alignment: .bottom) {
                     if let progress = effectiveProgress, progress > 0 {
                         watchProgressBar(progress)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
+                )
                 .overlay(alignment: .bottomTrailing) {
                     let dur = video.formattedDuration
                     if !dur.isEmpty { durationBadge(dur) }
                 }
-                .overlay(alignment: .bottomLeading) {
-                    if let label = uploadDateLabel { durationBadge(label) }
-                }
                 .overlay(alignment: .topTrailing) {
                     if WatchLaterMembershipStore.shared.contains(video.id) { watchLaterSavedBadge }
                 }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(displayTitle)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(2)
                     .accessibilityIdentifier("video.card.title")
                 Text(video.channelTitle)
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .onTapGesture {
-                        guard let channelId = video.channelId, !channelId.isEmpty else { return }
-                        NotificationCenter.default.post(
-                            name: .openChannel,
-                            object: nil,
-                            userInfo: ["channelId": channelId, "channelTitle": video.channelTitle]
-                        )
-                    }
+                    .lineLimit(1)
+                    .onTapGesture { openChannelIfAvailable() }
                     .accessibilityIdentifier("video.card.channelName")
-                let vc = video.formattedViewCount
-                if !vc.isEmpty {
-                    Text(vc)
+                if !secondaryMetadataLine.isEmpty {
+                    Text(secondaryMetadataLine)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
+            #if !os(tvOS)
+            Menu {
+                cardMenuItems
+            } label: {
+                Image(systemName: "ellipsis")
+                    .rotationEffect(.degrees(90))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            #endif
         }
-        .contentShape(Rectangle())  // #153: see gridLayout's doc comment
+        .contentShape(Rectangle())
+    }
+
+    private func openChannelIfAvailable() {
+        guard let channelId = video.channelId, !channelId.isEmpty else { return }
+        NotificationCenter.default.post(
+            name: .openChannel,
+            object: nil,
+            userInfo: ["channelId": channelId, "channelTitle": video.channelTitle]
+        )
+    }
+
+    private var secondaryMetadataLine: String {
+        var parts: [String] = []
+        let vc = video.formattedViewCount
+        if !vc.isEmpty { parts.append(vc) }
+        if let dateLabel = video.relativeUploadLabel, !dateLabel.isEmpty { parts.append(dateLabel) }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func channelAvatarView(size: CGFloat) -> some View {
+        let fallbackMonogram = ChannelMonogramView(name: video.channelTitle, size: size)
+
+        Group {
+            if let avatarURL = video.channelAvatarURL {
+                AsyncImage(url: avatarURL) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    } else {
+                        fallbackMonogram
+                    }
+                }
+            } else {
+                fallbackMonogram
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(
+            Circle()
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+        )
     }
 
     // MARK: Shared
@@ -550,7 +620,9 @@ public struct VideoCardView: View {
 
     @ViewBuilder
     private var thumbnailView: some View {
-        if video.thumbnailURL == nil, video.id == "WL" || video.id == "LL" {
+        if video.thumbnailURL == nil,
+            video.id == "WL" || video.id == "LL" || video.playlistId == video.id
+        {
             systemPlaylistThumbnail
         } else {
             // Walk a fallback chain on each successive failure:
@@ -571,26 +643,21 @@ public struct VideoCardView: View {
                 thumbnailFallbackIndex < 0
                 ? (deArrowThumbnailURL ?? (highRes ? video.maxResThumbnailURL : video.thumbnailURL) ?? fallbacks.first)
                 : (thumbnailFallbackIndex < fallbacks.count ? fallbacks[thumbnailFallbackIndex] : nil)
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let img):
-                    img.resizable().scaledToFill()
-                case .failure:
+            CachedAsyncImage(
+                url: url,
+                onFailure: {
                     let nextIndex = thumbnailFallbackIndex + 1
                     if nextIndex < fallbacks.count {
-                        placeholderThumbnail
-                            .onAppear { thumbnailFallbackIndex = nextIndex }
-                    } else {
-                        placeholderThumbnail
+                        thumbnailFallbackIndex = nextIndex
                     }
-                default:
-                    placeholderThumbnail.overlay(ProgressView())
                 }
+            ) {
+                placeholderThumbnail
             }
             .task(id: video.id) {
                 // Reset so a reused card slot always tries the primary URL for the new video.
                 thumbnailFallbackIndex = -1
-                #if canImport(WebKit)
+                #if canImport(WebKit) && !os(iOS)
                 await BotGuardWebViewRunner.shared.prepare()
                 #if !os(iOS)
                 if !video.isShort {
@@ -608,7 +675,12 @@ public struct VideoCardView: View {
     }
 
     private var systemPlaylistThumbnail: some View {
-        let icon = video.id == "WL" ? "clock.fill" : "hand.thumbsup.fill"
+        let icon: String
+        switch video.id {
+        case "WL": icon = "clock.fill"
+        case "LL": icon = "hand.thumbsup.fill"
+        default: icon = "rectangle.stack.fill"
+        }
         return ZStack {
             Rectangle().fill(Color.secondary.opacity(0.15))
             Image(systemName: icon)
@@ -625,83 +697,58 @@ public struct VideoCardView: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Rectangle()
-                    .fill(Color.black.opacity(0.3))
+                    .fill(Color.black.opacity(0.45))
                 Rectangle()
-                    .fill(Color.red)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.0, blue: 0.22),
+                                Color(red: 0.37, green: 0.92, blue: 0.83),
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
                     .frame(width: geo.size.width * fraction)
             }
         }
-        .frame(height: 3)
+        .frame(height: 3.5)
     }
 
     private func durationBadge(_ text: String) -> some View {
         Text(text)
-            .font(.caption2)
+            .font(.caption2.monospacedDigit())
             .fontWeight(.semibold)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(.black.opacity(0.75))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
+            .background(.ultraThinMaterial, in: Capsule())
+            .background(Color.black.opacity(0.55), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
+            )
             .foregroundStyle(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-            .padding(4)
-    }
-
-    private var uploadDateLabel: String? {
-        guard !video.isLive else { return nil }
-        // Upcoming/scheduled: show when the stream starts instead of an upload date.
-        if video.isUpcoming {
-            guard let date = video.publishedAt else { return nil }
-            let cal = Calendar.current
-            let timeFmt = DateFormatter()
-            timeFmt.locale = .autoupdatingCurrent
-            timeFmt.timeStyle = .short
-            if cal.isDateInToday(date) {
-                return "Scheduled: Today, \(timeFmt.string(from: date))"
-            }
-            if cal.isDateInTomorrow(date) {
-                return "Scheduled: Tomorrow, \(timeFmt.string(from: date))"
-            }
-            let dateFmt = DateFormatter()
-            dateFmt.locale = .autoupdatingCurrent
-            dateFmt.dateStyle = .medium
-            dateFmt.timeStyle = .short
-            return "Scheduled: \(dateFmt.string(from: date))"
-        }
-        guard let date = video.publishedAt else { return nil }
-        let now = Date()
-        let elapsed = now.timeIntervalSince(date)
-        if elapsed < 86_400 { return "Today" }
-        let days = Int(elapsed / 86_400)
-        // For recent videos (<7 days) always compute fresh relative label — avoids
-        // showing a stale "2 hours ago" from a cached `publishedTimeText`.
-        if days < 7 { return days == 1 ? "1 day ago" : "\(days) days ago" }
-        // For older videos, prefer the raw API text (e.g. "2 years ago", "3 months ago").
-        // Formatting an approximate publishedAt as "May 12" looks precise but can be weeks off.
-        if let raw = video.publishedTimeText, !raw.isEmpty {
-            let cleaned = raw.replacingOccurrences(
-                of: #"^(Streamed|Premiered|Started)\s+"#,
-                with: "",
-                options: .regularExpression
-            ).trimmingCharacters(in: .whitespaces)
-            if !cleaned.isEmpty { return cleaned }
-        }
-        // Fallback: format the computed Date (exact for RSS feed videos, approximate for others).
-        let sameYear = Calendar.current.component(.year, from: date) == Calendar.current.component(.year, from: now)
-        return sameYear
-            ? date.formatted(.dateTime.month(.abbreviated).day())
-            : date.formatted(.dateTime.month(.abbreviated).year())
+            .padding(8)
     }
 
     private var liveBadge: some View {
-        Text("LIVE")
-            .font(.caption2)
-            .fontWeight(.bold)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(.red)
-            .foregroundStyle(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-            .padding(4)
+        HStack(spacing: 4) {
+            Circle()
+                .fill(.white)
+                .frame(width: 5, height: 5)
+            Text("LIVE")
+                .font(.caption2.weight(.heavy))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3.5)
+        .background(Color(red: 1.0, green: 0.0, blue: 0.2), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.75)
+        )
+        .foregroundStyle(.white)
+        .shadow(color: Color.red.opacity(0.5), radius: 6, y: 2)
+        .padding(8)
     }
 
     /// #39: shown when this video was saved to Watch Later via this app. See
@@ -710,11 +757,15 @@ public struct VideoCardView: View {
     private var watchLaterSavedBadge: some View {
         Image(systemName: "bookmark.fill")
             .font(.caption2)
-            .padding(5)
-            .background(.black.opacity(0.75))
-            .foregroundStyle(.white)
-            .clipShape(Circle())
-            .padding(4)
+            .padding(6)
+            .background(.ultraThinMaterial, in: Circle())
+            .background(Color.black.opacity(0.55), in: Circle())
+            .overlay(
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+            )
+            .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+            .padding(8)
             .accessibilityLabel(Text("Saved to Watch Later", bundle: .module))
     }
 }

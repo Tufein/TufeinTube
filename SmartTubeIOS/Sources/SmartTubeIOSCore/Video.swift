@@ -8,6 +8,7 @@ public struct Video: Identifiable, Hashable, Codable, Sendable {
     public var title: String
     public var channelTitle: String
     public var channelId: String?
+    public var channelAvatarURL: URL?
     public var description: String?
     public var thumbnailURL: URL?
     public var duration: TimeInterval?  // seconds
@@ -51,7 +52,7 @@ public struct Video: Identifiable, Hashable, Codable, Sendable {
     public var isDownloaded: Bool { localFileURL != nil }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, channelTitle, channelId, description, thumbnailURL, duration
+        case id, title, channelTitle, channelId, channelAvatarURL, description, thumbnailURL, duration
         case viewCount, publishedAt, publishedTimeText, isLive, isUpcoming, isShort, hasPortraitThumbnail
         case watchProgress, playlistId, playlistIndex, setVideoId, badges
         case notInterestedToken, dontLikeToken, hideChannelToken
@@ -64,6 +65,7 @@ public struct Video: Identifiable, Hashable, Codable, Sendable {
         title: String,
         channelTitle: String,
         channelId: String? = nil,
+        channelAvatarURL: URL? = nil,
         description: String? = nil,
         thumbnailURL: URL? = nil,
         duration: TimeInterval? = nil,
@@ -88,6 +90,7 @@ public struct Video: Identifiable, Hashable, Codable, Sendable {
         self.title = title
         self.channelTitle = channelTitle
         self.channelId = channelId
+        self.channelAvatarURL = channelAvatarURL
         self.description = description
         self.thumbnailURL = thumbnailURL
         self.duration = duration
@@ -136,11 +139,81 @@ public extension Video {
 
     var formattedViewCount: String {
         guard let viewCount else { return "" }
-        switch viewCount {
-        case 0..<1_000: return "\(viewCount) views"
-        case 1_000..<1_000_000: return String(format: "%.1fK views", Double(viewCount) / 1_000)
-        default: return String(format: "%.1fM views", Double(viewCount) / 1_000_000)
+        return "\(Self.compactCount(viewCount)) views"
+    }
+
+    /// 999 -> "999", 1_250 -> "1.2K", 12_500 -> "12K", 1_250_000 -> "1.2M"
+    static func compactCount(_ value: Int) -> String {
+        let absolute = abs(value)
+        let divisor: Double
+        let suffix: String
+        switch absolute {
+        case ..<1_000: return "\(value)"
+        case ..<1_000_000: divisor = 1_000; suffix = "K"
+        case ..<1_000_000_000: divisor = 1_000_000; suffix = "M"
+        default: divisor = 1_000_000_000; suffix = "B"
         }
+        let scaled = Double(value) / divisor
+        let text = scaled < 10 ? String(format: "%.1f", scaled) : String(format: "%.0f", scaled)
+        return text.hasSuffix(".0") ? String(text.dropLast(2)) + suffix : text + suffix
+    }
+
+    /// Leesbare uploaddatum voor lijsten en de watch page.
+    var relativeUploadLabel: String? {
+        Self.relativeUploadLabel(
+            publishedAt: publishedAt, publishedTimeText: publishedTimeText,
+            isLive: isLive, isUpcoming: isUpcoming)
+    }
+
+    static func relativeUploadLabel(
+        publishedAt: Date?,
+        publishedTimeText: String?,
+        isLive: Bool = false,
+        isUpcoming: Bool = false,
+        now: Date = Date()
+    ) -> String? {
+        guard !isLive else { return nil }
+        // Upcoming/scheduled: show when the stream starts instead of an upload date.
+        if isUpcoming {
+            guard let date = publishedAt else { return nil }
+            let cal = Calendar.current
+            let timeFmt = DateFormatter()
+            timeFmt.locale = .autoupdatingCurrent
+            timeFmt.timeStyle = .short
+            if cal.isDateInToday(date) {
+                return "Scheduled: Today, \(timeFmt.string(from: date))"
+            }
+            if cal.isDateInTomorrow(date) {
+                return "Scheduled: Tomorrow, \(timeFmt.string(from: date))"
+            }
+            let dateFmt = DateFormatter()
+            dateFmt.locale = .autoupdatingCurrent
+            dateFmt.dateStyle = .medium
+            dateFmt.timeStyle = .short
+            return "Scheduled: \(dateFmt.string(from: date))"
+        }
+        guard let date = publishedAt else { return nil }
+        let elapsed = now.timeIntervalSince(date)
+        if elapsed < 86_400 { return "Today" }
+        let days = Int(elapsed / 86_400)
+        // For recent videos (<7 days) always compute fresh relative label — avoids
+        // showing a stale "2 hours ago" from a cached `publishedTimeText`.
+        if days < 7 { return days == 1 ? "1 day ago" : "\(days) days ago" }
+        // For older videos, prefer the raw API text (e.g. "2 years ago", "3 months ago").
+        // Formatting an approximate publishedAt as "May 12" looks precise but can be weeks off.
+        if let raw = publishedTimeText, !raw.isEmpty {
+            let cleaned = raw.replacingOccurrences(
+                of: #"^(Streamed|Premiered|Started)\s+"#,
+                with: "",
+                options: .regularExpression
+            ).trimmingCharacters(in: .whitespaces)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        // Fallback: format the computed Date (exact for RSS feed videos, approximate for others).
+        let sameYear = Calendar.current.component(.year, from: date) == Calendar.current.component(.year, from: now)
+        return sameYear
+            ? date.formatted(.dateTime.month(.abbreviated).day())
+            : date.formatted(.dateTime.month(.abbreviated).year())
     }
 
     /// High-quality thumbnail URL using YouTube's image CDN (480×360, always available).

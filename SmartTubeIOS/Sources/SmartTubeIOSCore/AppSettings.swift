@@ -87,6 +87,18 @@ public struct AppSettings: Codable {
     /// Ordered list of section types visible in the sidebar/tab bar.
     /// When empty, all default sections are shown.
     public var enabledSections: [BrowseSection.SectionType]
+    /// When `true` (default), shows the action buttons below the player on the watch page.
+    public var watchPageShowActions: Bool
+    /// When `true` (default), shows chapters on the watch page.
+    public var watchPageShowChapters: Bool
+    /// When `true` (default), shows comments on the watch page.
+    public var watchPageShowComments: Bool
+    /// When `true` (default), shows related videos on the watch page.
+    public var watchPageShowRelated: Bool
+    /// When `true` (default), shows the SponsorBlock badge on the watch page.
+    public var watchPageShowSponsorInfo: Bool
+    /// When `true` (default), action buttons and chapter selections provide haptic feedback.
+    public var hapticsEnabled: Bool
 
     // MARK: General
 
@@ -275,7 +287,7 @@ public struct AppSettings: Codable {
         queueShuffleEnabled = false
         defaultSection = BrowseSection.SectionType.home.rawValue
         compactThumbnails = false
-        highResThumbnails = false
+        highResThumbnails = true
         hideWatchedVideos = false
         hideMostRelevantSection = false
         hideWatchedThreshold = 0.9
@@ -287,11 +299,17 @@ public struct AppSettings: Codable {
         hideLiveShorts = false
         hideVideoPremieres = false
         perDeviceRecommendationsEnabled = true
-        themeName = .system
+        themeName = .dark
         accentColor = .system
-        gridColumnsPortrait = 2
-        gridColumnsLandscape = 3
+        gridColumnsPortrait = 1
+        gridColumnsLandscape = 2
         enabledSections = BrowseSection.defaultSections.map(\.type)
+        watchPageShowActions = true
+        watchPageShowChapters = true
+        watchPageShowComments = true
+        watchPageShowRelated = true
+        watchPageShowSponsorInfo = true
+        hapticsEnabled = true
         historyState = .enabled
         sponsorBlockEnabled = true
         // Default actions mirror Android's SponsorBlockData defaults:
@@ -322,7 +340,7 @@ public struct AppSettings: Codable {
         #else
         useTOSPlayerOnMac = false
         #endif
-        settingsVersion = 1
+        settingsVersion = 2
     }
 }
 
@@ -382,6 +400,12 @@ extension AppSettings {
         case gridColumnsPortrait
         case gridColumnsLandscape
         case enabledSections
+        case watchPageShowActions
+        case watchPageShowChapters
+        case watchPageShowComments
+        case watchPageShowRelated
+        case watchPageShowSponsorInfo
+        case hapticsEnabled
         case historyState
         case sponsorBlockEnabled
         case sponsorBlockActions
@@ -401,7 +425,8 @@ extension AppSettings {
     public init(from decoder: Decoder) throws {
         let d = AppSettings()  // defaults for any missing/mismatched field
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        settingsVersion = c.safeDecode(Int.self, forKey: .settingsVersion, default: 0)
+        let decodedVersion = c.safeDecode(Int.self, forKey: .settingsVersion, default: 0)
+        settingsVersion = 2
         preferredQuality = c.safeDecode(VideoQuality.self, forKey: .preferredQuality, default: d.preferredQuality)
         playbackSpeed = c.safeDecode(Double.self, forKey: .playbackSpeed, default: d.playbackSpeed)
         autoplayEnabled = c.safeDecode(Bool.self, forKey: .autoplayEnabled, default: d.autoplayEnabled)
@@ -437,14 +462,34 @@ extension AppSettings {
         themeName = c.safeDecode(ThemeName.self, forKey: .themeName, default: d.themeName)
         accentColor = c.safeDecode(AccentColorChoice.self, forKey: .accentColor, default: d.accentColor)
         let columns = Self.availableGridColumnCounts
-        gridColumnsPortrait = min(
+        let rawPortrait = min(
             max(c.safeDecode(Int.self, forKey: .gridColumnsPortrait, default: d.gridColumnsPortrait), columns.lowerBound),
             columns.upperBound)
-        gridColumnsLandscape = min(
+        let rawLandscape = min(
             max(c.safeDecode(Int.self, forKey: .gridColumnsLandscape, default: d.gridColumnsLandscape), columns.lowerBound),
             columns.upperBound)
+        // Migrate legacy v1 SmartTube 2-column cramped phone grid to 1-column YouTube layout
+        if decodedVersion < 2 && rawPortrait == 2 {
+            gridColumnsPortrait = 1
+            gridColumnsLandscape = 2
+            highResThumbnails = true
+        } else {
+            gridColumnsPortrait = rawPortrait
+            gridColumnsLandscape = rawLandscape
+        }
         enabledSections = c.safeDecode(
             [BrowseSection.SectionType].self, forKey: .enabledSections, default: d.enabledSections)
+        watchPageShowActions = c.safeDecode(
+            Bool.self, forKey: .watchPageShowActions, default: d.watchPageShowActions)
+        watchPageShowChapters = c.safeDecode(
+            Bool.self, forKey: .watchPageShowChapters, default: d.watchPageShowChapters)
+        watchPageShowComments = c.safeDecode(
+            Bool.self, forKey: .watchPageShowComments, default: d.watchPageShowComments)
+        watchPageShowRelated = c.safeDecode(
+            Bool.self, forKey: .watchPageShowRelated, default: d.watchPageShowRelated)
+        watchPageShowSponsorInfo = c.safeDecode(
+            Bool.self, forKey: .watchPageShowSponsorInfo, default: d.watchPageShowSponsorInfo)
+        hapticsEnabled = c.safeDecode(Bool.self, forKey: .hapticsEnabled, default: d.hapticsEnabled)
         historyState = c.safeDecode(HistoryState.self, forKey: .historyState, default: d.historyState)
         sponsorBlockEnabled = c.safeDecode(Bool.self, forKey: .sponsorBlockEnabled, default: d.sponsorBlockEnabled)
         sponsorBlockActions = c.safeDecode(

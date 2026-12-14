@@ -48,6 +48,11 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
     /// Width of the left-edge strip (in points) that activates `onEdgeSwipeExit`
     /// instead of `onSwipeRight` for a rightward swipe.
     var edgeSwipeActivationWidth: CGFloat = 24
+    /// Absolute bovengrens (in window-coördinaten, vanaf de bovenkant) waarboven
+    /// gebaren geaccepteerd worden. In de watch page is dat het speler-vlak, zodat
+    /// scrollen in de comments geen volume/helderheid meer triggert. nil = oude
+    /// gedrag (verticalActivationFraction van de schermhoogte).
+    var verticalActivationHeight: CGFloat? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -103,7 +108,8 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
             guard let window else { return true }
             let y = touch.location(in: window).y
             let fraction = parent.verticalActivationFraction
-            let accept = y <= window.bounds.height * fraction
+            let limit = parent.verticalActivationHeight ?? window.bounds.height * fraction
+            let accept = y <= limit
             swipeLog.debug(
                 "[shouldReceive] y=\(Int(y)) height=\(Int(window.bounds.height)) fraction=\(fraction, format: .fixed(precision: 2)) → \(accept ? "accept" : "reject")"
             )

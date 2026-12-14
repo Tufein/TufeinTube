@@ -86,6 +86,19 @@ uitgangspunt.
   app, `…shareextension` / `…safariextension` / `…downloadwidget` voor de
   extensies, `…uitests` voor de tests) en het upstream-team is leeggemaakt —
   je hoeft alleen in Xcode je eigen Team te kiezen.
+- **Watch page (iOS, portret):** onder de speler staan nu titel, weergaven/datum,
+  kanaalrij, Like/Dislike, Share, Save, de beschrijving, comments en "Up next"
+  related video's, net als in de YouTube-app. Liggend blijft de speler fullscreen.
+- **Watch page extra's:** klikbare hoofdstukken en timestamps, wachtrij
+  (toevoegen/volgende), opslaan in playlists, delen op het huidige tijdstip,
+  SponsorBlock-indicator, echte kanaalavatar, Watch Later met bevestiging en
+  haptics bij Like/Dislike.
+- **SponsorBlock-tijdlijn & About-branding:** op de watch page staat een
+  gekleurde SponsorBlock-tijdlijn boven de hoofdstukken (kleur per categorie,
+  tikken springt naar dat punt of naar het segment; te verbergen via
+  Instellingen > Watch Page > Show SponsorBlock Info). De About-sectie in
+  Instellingen opent met het TufeinTube-logo, links naar deze fork op GitHub
+  én upstream SmartTubeIOS, plus de GPL-3.0-licentievermelding.
 
 ## Vereisten
 

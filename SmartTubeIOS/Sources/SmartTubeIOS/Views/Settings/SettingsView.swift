@@ -44,6 +44,7 @@ public struct SettingsView: View {
             playerSection
             generalSection
             uiSection
+            watchPageSection
             sponsorBlockSection
             deArrowSection
             parentalControlsSection
@@ -353,6 +354,24 @@ public struct SettingsView: View {
         }
     }
 
+    // MARK: - Watch Page
+
+    private var watchPageSection: some View {
+        @Bindable var store = store
+        return Section {
+            Toggle("Show Action Buttons", isOn: $store.settings.watchPageShowActions)
+            Toggle("Show Chapters", isOn: $store.settings.watchPageShowChapters)
+            Toggle("Show Comments", isOn: $store.settings.watchPageShowComments)
+            Toggle("Show Up Next", isOn: $store.settings.watchPageShowRelated)
+            Toggle("Show SponsorBlock Info", isOn: $store.settings.watchPageShowSponsorInfo)
+            Toggle("Haptics", isOn: $store.settings.hapticsEnabled)
+        } header: {
+            Text("Watch Page")
+        } footer: {
+            Text("Controls what the YouTube-style video page shows below the player in portrait.")
+        }
+    }
+
     // MARK: - SponsorBlock
 
     private var sponsorBlockSection: some View {
@@ -440,7 +459,15 @@ public struct SettingsView: View {
     private var aboutSection: some View {
         @Bindable var store = store
         return Section {
+            HStack {
+                Image(systemName: "play.rectangle.fill")
+                    .foregroundStyle(Color(red: 1.0, green: 0.0, blue: 0.2))
+                Text("TufeinTube").font(.headline)
+                Spacer()
+                Text("Native YouTube client").font(.caption).foregroundStyle(.secondary)
+            }
             LabeledContent("Version", value: appVersion)
+            LabeledContent("License", value: "GPL-3.0")
             Toggle("Disable Analytics & Crash Reporting", isOn: $store.settings.disableAnalytics)
                 .accessibilityIdentifier("settings.disableAnalyticsToggle")
             Text("Restart the app for this to take effect.")
@@ -453,10 +480,15 @@ public struct SettingsView: View {
                 Label("View on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
             }
             #else
+            Link(destination: URL(string: "https://github.com/Tufein/TufeinTube")!) {
+                Label("TufeinTube on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+            }
             Link(destination: URL(string: "https://github.com/milika/SmartTubeIOS")!) {
-                Label("View on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                Label("SmartTubeIOS (upstream)", systemImage: "arrow.up.forward.square")
             }
             #endif
+            Text("Based on SmartTubeIOS by milika · SponsorBlock data by sponsor.ajay.app")
+                .font(.caption).foregroundStyle(.secondary)
             Button {
                 CrashlyticsLogger.sendDiagnosticReport()
                 reportSent = true

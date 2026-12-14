@@ -1,6 +1,5 @@
 #if os(iOS)
 import SwiftUI
-import AVFoundation
 import UIKit
 import SmartTubeIOSCore
 
@@ -14,21 +13,25 @@ struct MiniPlayerView: View {
     @Environment(PlayerStateStore.self) private var playerState
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             // Live video thumbnail (same AVPlayerLayer, transplanted here)
             MiniPlayerLayerView(hostView: playerState.playerHostView)
-                .frame(width: 96, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .frame(width: 88, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                )
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(playerState.playingVideo?.title ?? "")
-                    .font(.caption.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .foregroundStyle(.primary)
                     .accessibilityIdentifier("miniPlayer.titleLabel")
                 Text(playerState.playingVideo?.channelTitle ?? "")
-                    .font(.caption2)
+                    .font(.caption)
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
             }
@@ -39,9 +42,10 @@ struct MiniPlayerView: View {
                 playerState.vm.togglePlayPause()
             } label: {
                 Image(systemName: playerState.vm.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 18))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .padding(12)
+                    .frame(width: 38, height: 38)
+                    .background(Color.white.opacity(0.10), in: Circle())
             }
             .buttonStyle(.plain)
             .contentShape(Rectangle())
@@ -51,18 +55,25 @@ struct MiniPlayerView: View {
                 playerState.stop()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.secondary)
-                    .padding(12)
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.06), in: Circle())
             }
             .buttonStyle(.plain)
             .contentShape(Rectangle())
             .accessibilityIdentifier("miniPlayer.closeButton")
         }
-        .padding(.leading, 4)
-        .padding(.trailing, 4)
-        .frame(height: 62)
-        .background(.regularMaterial)
+        .padding(.horizontal, 10)
+        .frame(height: 64)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
         .contentShape(Rectangle())
         .onTapGesture { playerState.expand() }
         // Ensure child buttons remain individually discoverable by XCTest even though
@@ -70,9 +81,6 @@ struct MiniPlayerView: View {
         // to group all children into a single accessibility element).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPlayer.bar")
-        .overlay(alignment: .top) {
-            Divider()
-        }
     }
 }
 

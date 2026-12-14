@@ -35,30 +35,46 @@ struct ShortsCardView: View {
 
             // Dark gradient + title overlay at the bottom.
             LinearGradient(
-                colors: [.clear, .black.opacity(0.75)],
+                colors: [.clear, .black.opacity(0.45), .black.opacity(0.88)],
                 startPoint: .center,
                 endPoint: .bottom
             )
             .overlay(alignment: .bottomLeading) {
-                Text(video.title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .padding(8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(video.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                    let metadata = [video.formattedViewCount, video.relativeUploadLabel ?? ""]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " \u{00B7} ")
+                    if !metadata.isEmpty {
+                        Text(metadata)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(10)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(alignment: .bottomTrailing) {
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.13), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+        .overlay(alignment: .topTrailing) {
             let dur = video.formattedDuration
             if !dur.isEmpty {
                 Text(dur)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .background(.black.opacity(0.75))
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(Color.black.opacity(0.45), in: Capsule())
                     .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .padding(6)
+                    .padding(7)
             }
         }
         .contentShape(Rectangle())

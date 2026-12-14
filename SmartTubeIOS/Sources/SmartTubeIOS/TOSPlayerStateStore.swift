@@ -187,7 +187,9 @@ public final class TOSPlayerStateStore {
         let newVM = TOSPlayerViewModel(
             videoId: video.id, title: video.title, channelId: video.channelId, channelTitle: video.channelTitle,
             thumbnailURL: video.thumbnailURL, playlistId: video.playlistId, playlistIndex: video.playlistIndex,
-            startTime: 0, isIncognito: incognito, api: api)
+            startTime: 0, isIncognito: incognito, viewCount: video.viewCount,
+            publishedTimeText: video.publishedTimeText, publishedAt: video.publishedAt,
+            videoDescription: video.description, api: api)
         newVM.seenVideoIds = seenVideoIds
         newVM.setNavigationContext(hasPrevious: !history.isEmpty)
         // Wire swipe-navigation callbacks here (not in TOSPlayerView.onAppear) so
@@ -282,6 +284,7 @@ public final class TOSPlayerStateStore {
         currentVideo = nil
         presentation = .hidden
         seenVideoIds = []
+        history = []
         setInactive()
         let action = dismissPlayerAction
         dismissPlayerAction = nil
