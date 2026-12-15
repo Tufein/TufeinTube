@@ -66,6 +66,10 @@ public enum ChannelNotificationService {
     /// The first poll per channel only establishes the seen-baseline (no notifications).
     public static func pollIfNeeded(channels: [(id: String, title: String)], enabled: Bool) async {
         guard enabled, !channels.isEmpty else { return }
+        // Opening the app counts as seeing the badge.
+        ChannelNotificationSeenStore.resetUnread()
+        applyBadgeCount(0)
+
         let defaults = UserDefaults.standard
         if let last = defaults.object(forKey: lastPollKey) as? Date,
             Date().timeIntervalSince(last) < throttleInterval
@@ -74,10 +78,19 @@ public enum ChannelNotificationService {
         }
         defaults.set(Date(), forKey: lastPollKey)
 
+        let muted = ChannelNotificationSeenStore.mutedChannelIDs()
         for channel in channels.prefix(maxChannelsPerPoll) {
-            guard channel.id.hasPrefix("UC") else { continue }
+            guard channel.id.hasPrefix("UC"), !muted.contains(channel.id) else { continue }
             await pollChannel(id: channel.id, title: channel.title)
         }
+    }
+
+    private static func applyBadgeCount(_ count: Int) {
+        #if canImport(UserNotifications)
+        Task {
+            try? await UNUserNotificationCenter.current().setBadgeCount(count)
+        }
+        #endif
     }
 
     private static func pollChannel(id: String, title: String) async {
@@ -108,6 +121,8 @@ public enum ChannelNotificationService {
                     index: index
                 )
             }
+            ChannelNotificationSeenStore.addUnread(min(newIDs.count, maxNotificationsPerChannel))
+            applyBadgeCount(ChannelNotificationSeenStore.unreadCount())
             notificationLog.notice(
                 "channel \(id, privacy: .public) → \(newIDs.count, privacy: .public) new upload(s)"
             )

@@ -439,6 +439,18 @@ public struct ChannelView: View {
                     aboutRow("Videos", value: count)
                 }
                 aboutRow("Channel ID", value: channel.id)
+                if store.settings.channelNotificationsEnabled {
+                    Divider()
+                    Toggle(
+                        "Notify About New Uploads",
+                        isOn: Binding(
+                            get: { !ChannelNotificationSeenStore.isMuted(channel.id) },
+                            set: { ChannelNotificationSeenStore.setMuted(!$0, channelId: channel.id) }
+                        )
+                    )
+                    .font(.subheadline)
+                    .accessibilityIdentifier("channel.notificationsToggle")
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)

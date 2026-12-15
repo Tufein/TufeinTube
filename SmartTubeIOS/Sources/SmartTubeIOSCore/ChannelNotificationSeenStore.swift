@@ -28,6 +28,45 @@ public enum ChannelNotificationSeenStore {
         return Set(ids)
     }
 
+    // MARK: Per-channel mute
+
+    private static let mutedKey = "tufein.channelNotifications.muted"
+
+    public static func mutedChannelIDs(defaults: UserDefaults = .standard) -> Set<String> {
+        guard let data = defaults.data(forKey: mutedKey),
+            let ids = try? JSONDecoder().decode([String].self, from: data)
+        else { return [] }
+        return Set(ids)
+    }
+
+    public static func isMuted(_ channelId: String, defaults: UserDefaults = .standard) -> Bool {
+        mutedChannelIDs(defaults: defaults).contains(channelId)
+    }
+
+    public static func setMuted(_ muted: Bool, channelId: String, defaults: UserDefaults = .standard) {
+        var ids = mutedChannelIDs(defaults: defaults)
+        if muted { ids.insert(channelId) } else { ids.remove(channelId) }
+        if let data = try? JSONEncoder().encode(Array(ids).sorted()) {
+            defaults.set(data, forKey: mutedKey)
+        }
+    }
+
+    // MARK: Unread badge count
+
+    private static let unreadKey = "tufein.channelNotifications.unreadCount"
+
+    public static func unreadCount(defaults: UserDefaults = .standard) -> Int {
+        defaults.integer(forKey: unreadKey)
+    }
+
+    public static func addUnread(_ increment: Int, defaults: UserDefaults = .standard) {
+        defaults.set(unreadCount(defaults: defaults) + max(0, increment), forKey: unreadKey)
+    }
+
+    public static func resetUnread(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: unreadKey)
+    }
+
     public static func markSeen(ids: [String], for channelId: String, defaults: UserDefaults = .standard) {
         guard !ids.isEmpty else { return }
         var combined = seenIDs(for: channelId, defaults: defaults)

@@ -610,6 +610,26 @@ struct ChannelNotificationSeenStoreTests {
             ChannelNotificationSeenStore.newVideoIDs(feedIDs: ["c", "d"], seen: ["a", "b", "c"]) == ["d"])
     }
 
+    @Test("Per-channel mute and unread counter persist")
+    func muteAndUnread() throws {
+        let suite = "mute-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(ChannelNotificationSeenStore.isMuted("UC1", defaults: defaults) == false)
+        ChannelNotificationSeenStore.setMuted(true, channelId: "UC1", defaults: defaults)
+        #expect(ChannelNotificationSeenStore.isMuted("UC1", defaults: defaults))
+        ChannelNotificationSeenStore.setMuted(false, channelId: "UC1", defaults: defaults)
+        #expect(ChannelNotificationSeenStore.isMuted("UC1", defaults: defaults) == false)
+
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 0)
+        ChannelNotificationSeenStore.addUnread(3, defaults: defaults)
+        ChannelNotificationSeenStore.addUnread(2, defaults: defaults)
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 5)
+        ChannelNotificationSeenStore.resetUnread(defaults: defaults)
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 0)
+    }
+
     @Test("Channel notification setting defaults off and round-trips")
     func channelNotificationsDefaultOff() throws {
         #expect(AppSettings().channelNotificationsEnabled == false)
