@@ -20,6 +20,10 @@ public struct LibraryView: View {
     @State private var savedScrollOffset: CGFloat? = nil
     @State private var restoreOffset: CGFloat? = nil
     @State private var queueVideosCount: Int = 0
+    @State private var showCreatePlaylist = false
+    @State private var newPlaylistTitle = ""
+    @State private var isCreatingPlaylist = false
+    @State private var createPlaylistError: String?
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -78,6 +82,44 @@ public struct LibraryView: View {
             guard let channelId = note.userInfo?["channelId"] as? String, !channelId.isEmpty else { return }
             channelDestination = ChannelDestination(channelId: channelId)
         }
+        .alert("New Playlist", isPresented: $showCreatePlaylist) {
+            TextField("Playlist Name", text: $newPlaylistTitle)
+            Button("Create") { createEmptyPlaylist() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert(
+            "Could Not Update Playlist",
+            isPresented: Binding(
+                get: { createPlaylistError != nil },
+                set: { if !$0 { createPlaylistError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { createPlaylistError = nil }
+        } message: {
+            Text(createPlaylistError ?? "")
+        }
+    }
+
+    private func createEmptyPlaylist() {
+        let title = newPlaylistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard auth.isSignedIn, !title.isEmpty, !isCreatingPlaylist else { return }
+        isCreatingPlaylist = true
+        Task {
+            defer { isCreatingPlaylist = false }
+            do {
+                _ = try await api.createPlaylist(title: title, videoIds: [])
+                browseVM.loadContent(
+                    for: BrowseSection(
+                        id: LibrarySection.playlists.id,
+                        title: LibrarySection.playlists.rawValue,
+                        type: .playlists
+                    ),
+                    refresh: true
+                )
+            } catch {
+                createPlaylistError = error.localizedDescription
+            }
+        }
     }
 
     private var libraryContent: some View {
@@ -124,6 +166,21 @@ public struct LibraryView: View {
                     Text("Library")
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                     Spacer()
+                    if selectedSection == .playlists, auth.isSignedIn {
+                        Button {
+                            newPlaylistTitle = ""
+                            showCreatePlaylist = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 16, weight: .semibold))
+                                .frame(width: 34, height: 34)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isCreatingPlaylist)
+                        .accessibilityIdentifier("library.newPlaylistButton")
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)

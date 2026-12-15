@@ -183,7 +183,7 @@ video-player met een feed.
 | T2.2 | P1 | **Kanaalpagina-tabs:** Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | **In code gereed**; wacht op Mac-build + rooktest. About gebruikt kanaalmetadata; joined-date/totaalviews volgen later. |
 | T2.3a | P1 | **Playlist maken (met video), hernoemen en verwijderen** via de playlist-picker (`playlist/create`, `playlist/delete`, `ACTION_SET_PLAYLIST_NAME`). | **In code gereed**; wacht op Mac-build + rooktest. Systeem-playlists (WL/LL) zijn beschermd. |
 | T2.3b | P1 | **Playlist-volgorde wijzigen:** Move Up/Down in PlaylistView via `ACTION_MOVE_VIDEO_AFTER` (optimistisch, rollback bij fout), alleen voor eigen playlists. | **In code gereed**; wacht op Mac-build + ingelogde rooktest. |
-| T2.3c | P1 | Playlistbeheer afronden: lege playlist maken, hernoemen/verwijderen vanuit PlaylistView-toolbar (eigen playlists), beheer vanaf Library en playlistcover/omschrijving. | Toolbar-beheer **in code gereed** (wacht op Mac-build); rest volgt. |
+| T2.3c | P1 | Playlistbeheer afronden: lege playlist maken vanuit Library (+), hernoemen/verwijderen vanuit PlaylistView-toolbar (eigen playlists), playlistcover/omschrijving. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4a | P1 | **Comments-paginering:** "Load more comments" met echte tokens, deduplicatie en foutretry. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4b | P1 | **Reply-threads:** "View N replies", antwoorden laden, "Show more replies", verbergen en retry; reply-counts en like-status uit toolbar-entities. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4c | P1 | **Comment-likes + sortering:** like/unlike (ook op replies) via `comment/perform_comment_action` met protobuf-action, optimistische UI/rollback, en Top/Nieuwste-sortering via `sortFilterSubMenuRenderer`-tokens. | **In code gereed**; wacht op Mac-build + ingelogde rooktest. |
@@ -253,7 +253,7 @@ blijft werken als YouTube verandert.
 |---|---|---|---|
 | T5.1 | P0 | GPL-3.0-naleving: broncode openbaar, notices, geen niet-vrije assets; duidelijke "geen affiliatie met YouTube/Google"-disclaimer. | GitHub bevat bron + LICENSE + notices; README vermeldt GPL en disclaimer. |
 | T5.2 | P0 | **Distributie handhaven: persoonlijke zip + Xcode-build** (Personal Team). Geen TestFlight/App Store; installatie- en teamstappen duidelijk documenteren, extensies optioneel. | README installatie werkt zonder betaald account; geen TestFlight-afhankelijkheid. |
-| T5.3 | P1 | CI op GitHub Actions (macOS): format, lint, Core-tests en simulator-build. | Elke push/PR heeft een groene of duidelijke falende check. |
+| T5.3 | P1 | CI op GitHub Actions (macOS): format, lint, Core-tests en simulator-build. `pr.yml` bestaat al upstream (just ci + iOS/tvOS builds, macos-26); verifiëren zodra de Tufein-repo gevuld is en `just test-unit` weer groen is (bekende TOS/macOS-blokkade, zie AGENTS.md). | Workflow draait groen of faalt luid op de Tufein-repo. |
 | T5.4 | P1 | Releasecadans: maandelijks API-compatibiliteit checken, versie/tag/changelog, fixture-updates. | Minimaal één release per kwartaal + hotfix-flow bij YouTube-wijzigingen. |
 | T5.5 | P2 | Optionele crashrapportage/diagnostics met privacyverklaring; analytics standaard uit. | Alleen met expliciete opt-in; reset/verwijderen mogelijk. |
 | T5.6 | P2 | Community: issue-template, bijdragerichtlijnen, roadmap bijwerken, bekende beperkingen. | Nieuwe bijdragen kunnen zonder contextverlies starten. |

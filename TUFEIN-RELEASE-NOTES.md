@@ -49,7 +49,8 @@
   (tri-state met liken: disliken maakt je like ongedaan en omgekeerd),
   met je eigen dislike-status bij het laden.
 - **Playlistbeheer in PlaylistView:** eigen playlists kun je vanuit de
-  playlistweergave hernoemen of verwijderen via het actiemenu.
+  playlistweergave hernoemen of verwijderen via het actiemenu. In Library
+  kun je met de +-knop (tabbladen: Playlists) ook een lege playlist maken.
 - **Speler-instellingen:** de seek-intervallen (terug/vooruit) zijn nu ook
   op iOS instelbaar, en de TOS-speler onthoudt je snelheid per kanaal.
   Datumlabels op kaarten en de watch page volgen nu de systeemtaal

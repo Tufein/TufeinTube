@@ -109,7 +109,9 @@ uitgangspunt.
 - **Playlistbeheer:** nieuwe privéplaylist maken (met de huidige video),
   en bestaande playlists hernoemen of verwijderen via het menu in de
   playlist-picker; Watch Later/Liked Videos zijn beschermd. Volgorde
-  wijzigen doe je met Move Up/Move Down in je eigen playlists.
+  wijzigen doe je met Move Up/Move Down in je eigen playlists. Lege
+  playlists maak je met de +-knop in Library (tab Playlists); hernoemen/
+  verwijderen kan ook vanuit de playlistweergave zelf.
 - **Reacties plaatsen:** top-level reacties en antwoorden plaatsen vanaf
   de watch page (met foutmelding als YouTube weigert).
 - **Speler-details:** seek-intervallen instelbaar (ook op iOS), snelheid
