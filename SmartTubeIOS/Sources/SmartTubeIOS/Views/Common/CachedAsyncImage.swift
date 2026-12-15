@@ -94,9 +94,12 @@ struct CachedAsyncImage<Placeholder: View>: View {
         return UIImage(cgImage: cgImage)
         #elseif canImport(AppKit)
         return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-        #endif
-        #endif
+        #else
         return nil
+        #endif
+        #else
+        return nil
+        #endif
     }
 
     private func load() async {

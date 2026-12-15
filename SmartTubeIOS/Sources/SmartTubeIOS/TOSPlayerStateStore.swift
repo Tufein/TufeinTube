@@ -357,7 +357,12 @@ private final class SnapshotObserver: NSObject {}
 // UIKit-level app lifecycle observer for auto-PiP. Selector-based observers run on
 // the posting thread (main for UIApplication notifications); store access is
 // hopped onto the main actor explicitly so Swift 6 strict concurrency is happy.
-private final class TOSPiPLifecycleObserver: NSObject {
+// `@unchecked Sendable` mirrors ScriptMessageProxy/ScriptMessageHandler proxies:
+// `store` is only written once at init (on the main actor) and only read on the
+// main thread afterwards, but the class itself must be Sendable for `self` to be
+// captured by the `@MainActor` closure below. Without it Swift 6 reports
+// "Sending 'self' risks causing data races".
+private final class TOSPiPLifecycleObserver: NSObject, @unchecked Sendable {
     weak var store: TOSPlayerStateStore?
 
     override init() {
@@ -376,16 +381,14 @@ private final class TOSPiPLifecycleObserver: NSObject {
     }
 
     @objc private func appWillResignActive(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            guard let store else { return }
-            store.handleWillResignActiveForPictureInPicture()
+        MainActor.assumeIsolated { [weak store] in
+            store?.handleWillResignActiveForPictureInPicture()
         }
     }
 
     @objc private func appDidBecomeActive(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            guard let store else { return }
-            store.handleDidBecomeActiveForPictureInPicture()
+        MainActor.assumeIsolated { [weak store] in
+            store?.handleDidBecomeActiveForPictureInPicture()
         }
     }
 }
