@@ -51,6 +51,53 @@ extension InnerTubeAPI {
         return try parseVideoGroup(from: data, title: nil)
     }
 
+    // MARK: Playlist editing
+
+    /// Creates a private playlist, optionally seeded with videos, and returns its id.
+    /// Requires authentication. Request shape mirrors YouTube.js CreatePlaylistServiceEndpoint:
+    /// `playlist/create` with `title`, `privacyStatus`, `videoIds` (and optional `description`).
+    public func createPlaylist(title: String, videoIds: [String]) async throws -> String? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body = makeBody(client: tvClientContext)
+        body["title"] = trimmed
+        body["privacyStatus"] = "PRIVATE"
+        body["videoIds"] = videoIds
+        let data = try await postTV(endpoint: "playlist/create", body: body)
+        let playlistId = data["playlistId"] as? String
+        tubeLog.notice(
+            "createPlaylist title='\(trimmed, privacy: .public)' → id=\(playlistId ?? "nil", privacy: .public)"
+        )
+        return playlistId
+    }
+
+    /// Deletes a user playlist (requires authentication).
+    /// Mirrors YouTube.js DeletePlaylistEndpoint → `playlist/delete` with `playlistId`.
+    public func deletePlaylist(playlistId: String) async throws {
+        guard playlistId != "WL", playlistId != "LL" else { return }
+        var body = makeBody(client: tvClientContext)
+        body["playlistId"] = playlistId
+        _ = try await postTV(endpoint: "playlist/delete", body: body)
+        tubeLog.notice("deletePlaylist playlistId=\(playlistId, privacy: .public)")
+    }
+
+    /// Renames a user playlist (requires authentication).
+    /// Uses `browse/edit_playlist` with `ACTION_SET_PLAYLIST_NAME` + `playlistName`
+    /// (same action shape as YouTube.js PlaylistManager.setName).
+    public func renamePlaylist(playlistId: String, name: String) async throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var body = makeBody(client: tvClientContext)
+        body["playlistId"] = playlistId
+        body["actions"] = [
+            [
+                "action": "ACTION_SET_PLAYLIST_NAME",
+                "playlistName": trimmed,
+            ]
+        ]
+        _ = try await postTV(endpoint: "browse/edit_playlist", body: body)
+        tubeLog.notice("renamePlaylist playlistId=\(playlistId, privacy: .public)")
+    }
+
     // MARK: - Private playlist parser
 
     private func parsePlaylists(from json: [String: Any]) throws -> [PlaylistInfo] {

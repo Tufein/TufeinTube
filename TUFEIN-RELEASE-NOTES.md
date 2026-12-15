@@ -35,6 +35,11 @@
   YouTube-tabs, playlistkaarten openen in de playlistweergave en About
   toont de volledige beschrijving en kanaalstatistieken. (Moet nog op de
   Mac gebouwd en gerookt worden.)
+- **Playlistbeheer:** in de "Copy/Move to Playlist"-sheet kun je nu een
+  nieuwe privéplaylist maken (met de huidige video erin), en bestaande
+  playlists hernoemen of verwijderen via het ellipsis-menu. Watch Later en
+  Liked Videos zijn beschermd tegen hernoemen/verwijderen. (Moet nog op de
+  Mac gebouwd en gerookt worden.)
 - **Nederlandse localisatie:** de stringcatalogus is voor 320/321 keys
   van Nederlandse vertalingen voorzien (EN blijft de bron). De vertalingen
   zijn automatisch gegenereerd en moeten nog door een Nederlandstalige

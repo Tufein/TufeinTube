@@ -106,6 +106,9 @@ uitgangspunt.
 - **Kanaaltabs:** Videos, Shorts, Live, Playlists en About op de
   kanaalpagina; playlistkaarten openen in de playlistweergave en About
   toont de volledige beschrijving en statistieken.
+- **Playlistbeheer:** nieuwe privéplaylist maken (met de huidige video),
+  en bestaande playlists hernoemen of verwijderen via het menu in de
+  playlist-picker; Watch Later/Liked Videos zijn beschermd.
 - **Nederlands + Engels:** de UI-stringcatalogus is tweetalig gevuld
   (Nederlands automatisch vertaald; native review en datumlabels volgen).
   De app volgt de systeemtaal.

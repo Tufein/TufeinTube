@@ -51,7 +51,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | Return YouTube Dislike | ✅ | Community-dislikes + ratio-balk, schakelbaar in Settings, met cache/fallback. |
 | Kanaalpagina | 🟡 | Stats + **tabs Videos/Shorts/Live/Playlists/About** in code; playlists openen in `PlaylistView`; About toont beschrijving/stats uit kanaalmetadata (geen joined-date/totaalviews). Wacht op Mac-build. |
 | Abonneren op kanaal | 🟡 | **Subscribe/afmelden in code** op kanaalpagina en watch page (optimistische UI + rollback, status uit kanaalheader//next); bel-instellingen ontbreken nog; wacht op Mac-build/rooktest. |
-| Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; maken/hernoemen/verwijderen/sorteren ontbreekt. |
+| Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; **nieuwe privéplaylist maken (met video), hernoemen en verwijderen** in de playlist-picker. Lege playlist maken, volgorde wijzigen en beheer vanuit Library ontbreken nog. Wacht op Mac-build. |
 | Comments | 🟡 | Eerste pagina + **meer pagina's laden** + **reply-threads** (View N replies, meer antwoorden, verbergen) in code; echte like-counts/status uit toolbar-entities. Nog geen likes geven, sortering of zelf plaatsen. Wacht op Mac-build. |
 | Library | 🟡 | Subs, geschiedenis, playlists, RSS; een aparte "Liked videos"-sectie ontbreekt. |
 | Notificaties | ⛔ | Geen meldingen voor nieuwe uploads. |
@@ -181,7 +181,8 @@ video-player met een feed.
 | T2.1a | P0 | **Abonneren/afmelden** op kanaalpagina en watch page (optimistische UI, foutrollback, echte status uit de API). | **In code gereed**; wacht op Mac-build + rooktest: in/uit abonneren en herstart. |
 | T2.1b | P0 | **Bel-instellingen** (alleen meldingen / gepersonaliseerd / geen) naast de subscribe-knop. Vereist nog een ingelogde sample van de opaque `params`/`secondaryParams` van `notification/modify_channel_preference`. | Bell-menu werkt en overleeft herstart. |
 | T2.2 | P1 | **Kanaalpagina-tabs:** Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | **In code gereed**; wacht op Mac-build + rooktest. About gebruikt kanaalmetadata; joined-date/totaalviews volgen later. |
-| T2.3 | P1 | Playlistbeheer: maken, hernoemen, verwijderen, volgorde wijzigen en video's verplaatsen. | Volledige CRUD op eigen playlists. |
+| T2.3a | P1 | **Playlist maken (met video), hernoemen en verwijderen** via de playlist-picker (`playlist/create`, `playlist/delete`, `ACTION_SET_PLAYLIST_NAME`). | **In code gereed**; wacht op Mac-build + rooktest. Systeem-playlists (WL/LL) zijn beschermd. |
+| T2.3b | P1 | Playlistbeheer afronden: lege playlist maken, volgorde wijzigen (`ACTION_MOVE_VIDEO_AFTER`), beheer vanaf Library en playlistcover/omschrijving. | Volledige CRUD + sorteren op eigen playlists vanuit Library. |
 | T2.4a | P1 | **Comments-paginering:** "Load more comments" met echte tokens, deduplicatie en foutretry. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4b | P1 | **Reply-threads:** "View N replies", antwoorden laden, "Show more replies", verbergen en retry; reply-counts en like-status uit toolbar-entities. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4c | P1 | Comments uitbreiden: likes geven, sortering (top/new), reply-likes en zelf plaatsen. | Likes/sortering werken; duidelijke lege/uitgeschakelde staat. |
@@ -329,8 +330,9 @@ bepaald na de advertentiemeting in T1.1; de spelerkeuze zelf staat vast.
 3. **Code:** `just test-unit`-blokkade oplossen en de nieuwe feed/RYD-tests
    draaien; daarna GitHub Actions toevoegen.
 4. **Code (parallel):** abonneren/afmelden, comments-paginering,
-   comment-replies en kanaaltabs zijn in code gereed; nu comment-likes/
-   sortering, playlistbeheer en gestures/speed-memory als volgende slices.
+   comment-replies, kanaaltabs en playlist maken/hernoemen/verwijderen zijn
+   in code gereed; nu comment-likes/sortering, playlist-volgorde/Library-
+   beheer en gestures/speed-memory als volgende slices.
 5. **Release:** versie gelijktrekken, GitHub vullen en `v1.2.1` taggen met
    bijgewerkte README/release notes en zip. De EN/NL-stringcatalogus is gevuld;
    volgende stap is native review + datumlabels.
