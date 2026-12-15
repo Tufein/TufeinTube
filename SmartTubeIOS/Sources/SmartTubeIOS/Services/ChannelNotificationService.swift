@@ -17,7 +17,10 @@ public extension Notification.Name {
 /// Notification center delegate: shows banners in the foreground and forwards taps
 /// on upload notifications to the app's deep-link handling (AppEntry).
 public final class ChannelNotificationCenterDelegate: NSObject, UNUserNotificationCenterDelegate {
-    public static let shared = ChannelNotificationCenterDelegate()
+    // Stateless delegate (only reads userInfo and posts a NotificationCenter
+    // notification), so sharing one instance across threads is safe; Swift 6
+    // requires the opt-out for a non-Sendable NSObject singleton.
+    public nonisolated(unsafe) static let shared = ChannelNotificationCenterDelegate()
 
     public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
