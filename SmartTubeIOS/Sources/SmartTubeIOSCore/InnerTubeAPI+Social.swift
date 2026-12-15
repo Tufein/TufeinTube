@@ -914,8 +914,14 @@ extension InnerTubeAPI {
                 if let cr = dict["commentRenderer"] as? [String: Any] {
                     let id = cr["commentId"] as? String ?? UUID().uuidString
                     let author = (cr["authorText"] as? [String: Any]).flatMap { extractText($0) } ?? ""
-                    let avatarURL = ((cr["authorThumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?
-                        .last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+                    let authorThumbnail = cr["authorThumbnail"] as? [String: Any]
+                    let avatarThumbs = authorThumbnail?["thumbnails"] as? [[String: Any]]
+                    let avatarURL: URL? = {
+                        guard let last = avatarThumbs?.last, let urlString = last["url"] as? String else {
+                            return nil
+                        }
+                        return URL(string: urlString)
+                    }()
                     let text = (cr["contentText"] as? [String: Any]).flatMap { extractText($0) } ?? ""
                     let likeCount = (cr["voteCount"] as? [String: Any]).flatMap { extractText($0) } ?? ""
                     let publishedTime = (cr["publishedTimeText"] as? [String: Any]).flatMap { extractText($0) } ?? ""

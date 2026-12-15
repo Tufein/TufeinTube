@@ -269,26 +269,39 @@ extension InnerTubeAPI {
         // avatar: c4TabbedHeaderRenderer uses avatar.thumbnails, pageHeaderRenderer uses banner or content avatar
         let thumbURL: URL? = {
             // c4TabbedHeaderRenderer path
-            if let url = ((header?["avatar"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?
-                .last.flatMap({ $0["url"] as? String }).flatMap({ URL(string: $0) })
+            let avatarDict = header?["avatar"] as? [String: Any]
+            let avatarThumbs = avatarDict?["thumbnails"] as? [[String: Any]]
+            if let last = avatarThumbs?.last,
+                let urlString = last["url"] as? String,
+                let url = URL(string: urlString)
             {
                 return url
             }
             // pageHeaderViewModel path: content.pageHeaderViewModel.image.decoratedAvatarViewModel.avatar.avatarViewModel.image.sources
-            if let hvm = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any],
-                let sources =
-                    ((((hvm["image"] as? [String: Any])?["decoratedAvatarViewModel"] as? [String: Any])?["avatar"]
-                    as? [String: Any])?["avatarViewModel"] as? [String: Any])?["image"] as? [String: Any],
-                let urlStr = (sources["sources"] as? [[String: Any]])?.last?["url"] as? String
+            let headerContent = header?["content"] as? [String: Any]
+            let hvm = headerContent?["pageHeaderViewModel"] as? [String: Any]
+            let imageDict = hvm?["image"] as? [String: Any]
+            let decorated = imageDict?["decoratedAvatarViewModel"] as? [String: Any]
+            let avatarHolder = decorated?["avatar"] as? [String: Any]
+            let avatarVM = avatarHolder?["avatarViewModel"] as? [String: Any]
+            let avatarImage = avatarVM?["image"] as? [String: Any]
+            let sources = avatarImage?["sources"] as? [[String: Any]]
+            if let last = sources?.last,
+                let urlString = last["url"] as? String,
+                let url = URL(string: urlString)
             {
-                return URL(string: urlStr)
+                return url
             }
             // metadata fallback: json.metadata.channelMetadataRenderer.avatar.thumbnails
-            if let urlStr =
-                (((json["metadata"] as? [String: Any])?["channelMetadataRenderer"] as? [String: Any])?["avatar"]
-                as? [String: Any]).flatMap({ ($0["thumbnails"] as? [[String: Any]])?.last?["url"] as? String })
+            let metadataDict2 = json["metadata"] as? [String: Any]
+            let channelMeta = metadataDict2?["channelMetadataRenderer"] as? [String: Any]
+            let metaAvatar = channelMeta?["avatar"] as? [String: Any]
+            let metaThumbs = metaAvatar?["thumbnails"] as? [[String: Any]]
+            if let last = metaThumbs?.last,
+                let urlString = last["url"] as? String,
+                let url = URL(string: urlString)
             {
-                return URL(string: urlStr)
+                return url
             }
             return nil
         }()
@@ -401,14 +414,20 @@ extension InnerTubeAPI {
                     // Try several known thumbnail paths in the TV guide
                     let thumbURL: URL? = {
                         // Standard path
-                        if let url = ((entry["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?
-                            .last.flatMap({ $0["url"] as? String }).flatMap({ URL(string: $0) })
+                        let thumbnailDict = entry["thumbnail"] as? [String: Any]
+                        let standardThumbs = thumbnailDict?["thumbnails"] as? [[String: Any]]
+                        if let last = standardThumbs?.last,
+                            let urlString = last["url"] as? String,
+                            let url = URL(string: urlString)
                         {
                             return url
                         }
                         // thumbnailDetails path
-                        if let url = ((entry["thumbnailDetails"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?
-                            .last.flatMap({ $0["url"] as? String }).flatMap({ URL(string: $0) })
+                        let detailsDict = entry["thumbnailDetails"] as? [String: Any]
+                        let detailThumbs = detailsDict?["thumbnails"] as? [[String: Any]]
+                        if let last = detailThumbs?.last,
+                            let urlString = last["url"] as? String,
+                            let url = URL(string: urlString)
                         {
                             return url
                         }
@@ -532,8 +551,12 @@ extension InnerTubeAPI {
             let tileMetadata = (tile["metadata"] as? [String: Any])?["tileMetadataRenderer"] as? [String: Any]
             let title = (tileMetadata?["title"] as? [String: Any]).flatMap { extractText($0) } ?? ""
             let tileHeader = (tile["header"] as? [String: Any])?["tileHeaderRenderer"] as? [String: Any]
-            let thumbURL = ((tileHeader?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])?
-                .last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+            let tileThumbnail = tileHeader?["thumbnail"] as? [String: Any]
+            let tileThumbs = tileThumbnail?["thumbnails"] as? [[String: Any]]
+            let thumbURL: URL? = {
+                guard let last = tileThumbs?.last, let urlString = last["url"] as? String else { return nil }
+                return URL(string: urlString)
+            }()
             return Channel(id: channelId, title: title, thumbnailURL: thumbURL)
         }
 
