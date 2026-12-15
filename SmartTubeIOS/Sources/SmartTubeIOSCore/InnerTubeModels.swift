@@ -80,6 +80,18 @@ public struct Comment: Sendable, Identifiable {
     public let isLiked: Bool
 }
 
+/// One page of top-level comments. `nextPageToken` is nil when YouTube has no
+/// further comment threads (or comments are disabled).
+public struct CommentsPage: Sendable {
+    public let comments: [Comment]
+    public let nextPageToken: String?
+
+    public init(comments: [Comment], nextPageToken: String?) {
+        self.comments = comments
+        self.nextPageToken = nextPageToken
+    }
+}
+
 // MARK: - EndCard
 
 /// A YouTube end-screen card shown in the final seconds of a video.

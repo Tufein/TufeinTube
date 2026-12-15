@@ -15,5 +15,11 @@ extension TOSPlayerViewModel {
     func loadComments() {
         comments.load(videoId: videoId)
     }
+
+    /// Appends the next page of top-level comments. No-op when there is no token
+    /// or a request is already in flight.
+    func loadMoreComments() {
+        comments.loadMore(videoId: videoId)
+    }
 }
 #endif  // !os(tvOS)

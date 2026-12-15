@@ -342,7 +342,7 @@ struct TOSWatchPageView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                if vm?.comments.isLoading == true {
+                if vm?.comments.isLoading == true || vm?.comments.isLoadingMore == true {
                     ProgressView().controlSize(.small)
                 }
                 Spacer()
@@ -377,6 +377,28 @@ struct TOSWatchPageView: View {
                                 .foregroundStyle(mint)
                         }
                         .buttonStyle(.plain)
+                    }
+                    if vm.comments.nextPageToken != nil {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { showAllComments = true }
+                            vm.loadMoreComments()
+                        } label: {
+                            HStack(spacing: 6) {
+                                if vm.comments.isLoadingMore {
+                                    ProgressView().controlSize(.small)
+                                }
+                                Text(
+                                    vm.comments.isLoadingMore
+                                        ? LocalizedStringKey("Loading more comments…")
+                                        : LocalizedStringKey("Load more comments")
+                                )
+                                .font(.subheadline.weight(.semibold))
+                            }
+                            .foregroundStyle(mint)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.comments.isLoadingMore)
+                        .accessibilityIdentifier("tosWatchPage.loadMoreComments")
                     }
                 }
             }

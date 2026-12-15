@@ -28343,6 +28343,61 @@
           }
         }
       }
+    },
+    "Load more comments": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer reacties laden"
+          }
+        }
+      }
+    },
+    "Loading more comments…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer reacties laden…"
+          }
+        }
+      }
+    },
+    "Load comments": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reacties laden"
+          }
+        }
+      }
+    },
+    "Show less": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minder tonen"
+          }
+        }
+      }
+    },
+    "Show all %lld comments": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle %lld reacties tonen"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

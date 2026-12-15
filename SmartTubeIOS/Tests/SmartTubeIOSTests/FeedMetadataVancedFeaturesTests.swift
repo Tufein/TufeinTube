@@ -332,6 +332,82 @@ struct ChannelSubscriptionStateTests {
     }
 }
 
+// MARK: - Comments pagination
+
+@Suite("Comments pagination token")
+struct CommentsPaginationTests {
+
+    private func continuationItem(_ token: String) -> [String: Any] {
+        [
+            "continuationItemRenderer": [
+                "continuationEndpoint": [
+                    "continuationCommand": ["token": token]
+                ]
+            ]
+        ]
+    }
+
+    @Test("Last top-level continuation item is used, not a nested reply token")
+    func lastTopLevelTokenWins() async {
+        let json: [String: Any] = [
+            "onResponseReceivedEndpoints": [
+                [
+                    "reloadContinuationItemsCommand": [
+                        "continuationItems": [
+                            [
+                                "commentThreadRenderer": [
+                                    "replies": [
+                                        "commentRepliesRenderer": [
+                                            "contents": [continuationItem("reply-token")]
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ],
+                [
+                    "reloadContinuationItemsCommand": [
+                        "continuationItems": [
+                            ["commentThreadRenderer": [String: Any]()],
+                            continuationItem("next-page-token"),
+                        ]
+                    ]
+                ],
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let token = await api.parseCommentsNextPageTokenForTesting(json)
+        #expect(token == "next-page-token")
+    }
+
+    @Test("appendContinuationItemsAction is supported")
+    func appendActionToken() async {
+        let json: [String: Any] = [
+            "onResponseReceivedActions": [
+                [
+                    "appendContinuationItemsAction": [
+                        "continuationItems": [
+                            ["commentThreadRenderer": [String: Any]()],
+                            continuationItem("page-two-token"),
+                        ]
+                    ]
+                ]
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let token = await api.parseCommentsNextPageTokenForTesting(json)
+        #expect(token == "page-two-token")
+    }
+
+    @Test("No continuation item yields nil")
+    func noToken() async {
+        let api = InnerTubeAPI()
+        let token = await api.parseCommentsNextPageTokenForTesting(["contents": [String]()])
+        #expect(token == nil)
+    }
+}
+
 // MARK: - Return YouTube Dislike
 
 @Suite("Return YouTube Dislike")

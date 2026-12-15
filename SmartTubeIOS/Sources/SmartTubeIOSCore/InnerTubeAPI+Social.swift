@@ -281,21 +281,41 @@ extension InnerTubeAPI {
     /// Fetches the first page of top-level comments for a video.
     /// Uses the WEB client: calls `/next` with the videoId to extract the
     /// comments continuation token from `engagementPanels`, then fetches comments.
-    /// Returns an empty array when comments are disabled or the token is absent.
-    public func fetchComments(videoId: String) async throws -> [Comment] {
+    /// Returns an empty page when comments are disabled or the token is absent.
+    public func fetchCommentsPage(videoId: String) async throws -> CommentsPage {
         var body = makeBody(client: webClientContext)
         body["videoId"] = videoId
         let nextData = try await post(endpoint: "next", body: body)
         guard let token = parseCommentsContinuationToken(from: nextData) else {
-            tubeLog.notice("fetchComments: no comments token for videoId=\(videoId, privacy: .public)")
-            return []
+            tubeLog.notice("fetchCommentsPage: no comments token for videoId=\(videoId, privacy: .public)")
+            return CommentsPage(comments: [], nextPageToken: nil)
         }
-        let commentsBody = makeBody(client: webClientContext, continuationToken: token)
-        let commentsData = try await post(endpoint: "next", body: commentsBody)
-        let comments = parseComments(from: commentsData)
+        let page = try await fetchCommentsPage(continuationToken: token)
         tubeLog.notice(
-            "fetchComments videoId=\(videoId, privacy: .public) → \(comments.count, privacy: .public) comments")
-        return comments
+            "fetchCommentsPage videoId=\(videoId, privacy: .public) → \(page.comments.count, privacy: .public) comments, more=\(page.nextPageToken != nil, privacy: .public)"
+        )
+        return page
+    }
+
+    /// Fetches the next page of top-level comments using a token returned by the
+    /// previous page. Works with both `reloadContinuationItemsCommand` and
+    /// `appendContinuationItemsAction` response shapes.
+    public func fetchCommentsPage(continuationToken: String) async throws -> CommentsPage {
+        let body = makeBody(client: webClientContext, continuationToken: continuationToken)
+        let data = try await post(endpoint: "next", body: body)
+        let comments = parseComments(from: data)
+        let nextToken = parseCommentsNextPageToken(from: data)
+        return CommentsPage(comments: comments, nextPageToken: nextToken)
+    }
+
+    /// Backwards-compatible first-page fetch (used by older call sites/tests).
+    public func fetchComments(videoId: String) async throws -> [Comment] {
+        try await fetchCommentsPage(videoId: videoId).comments
+    }
+
+    /// Testing hook: exposes the otherwise-private pagination token parser.
+    func parseCommentsNextPageTokenForTesting(_ json: [String: Any]) -> String? {
+        parseCommentsNextPageToken(from: json)
     }
 
     // MARK: - Watch metadata (real `/next` response)
@@ -544,6 +564,54 @@ extension InnerTubeAPI {
             }
             findToken(pslr["content"] as Any)
             if let t = found { return t }
+        }
+        return nil
+    }
+
+    /// Extracts the next top-level comments continuation token from a comments page.
+    /// The pagination token is the last `continuationItemRenderer` of the last
+    /// `reloadContinuationItemsCommand`/`appendContinuationItemsAction`; earlier
+    /// continuation items in the same response are per-thread reply tokens and must
+    /// not be mistaken for "load more comments".
+    private func parseCommentsNextPageToken(from json: [String: Any]) -> String? {
+        func tokenFromItems(_ items: [[String: Any]]) -> String? {
+            guard let last = items.last,
+                let item = last["continuationItemRenderer"] as? [String: Any],
+                let endpoint = item["continuationEndpoint"] as? [String: Any],
+                let command = endpoint["continuationCommand"] as? [String: Any],
+                let token = command["token"] as? String,
+                !token.isEmpty
+            else { return nil }
+            return token
+        }
+
+        func scanEndpoints(_ endpoints: [[String: Any]]) -> String? {
+            for endpoint in endpoints.reversed() {
+                if let command = endpoint["reloadContinuationItemsCommand"] as? [String: Any],
+                    let items = command["continuationItems"] as? [[String: Any]],
+                    let token = tokenFromItems(items)
+                {
+                    return token
+                }
+                if let action = endpoint["appendContinuationItemsAction"] as? [String: Any],
+                    let items = action["continuationItems"] as? [[String: Any]],
+                    let token = tokenFromItems(items)
+                {
+                    return token
+                }
+            }
+            return nil
+        }
+
+        if let endpoints = json["onResponseReceivedEndpoints"] as? [[String: Any]],
+            let token = scanEndpoints(endpoints)
+        {
+            return token
+        }
+        if let actions = json["onResponseReceivedActions"] as? [[String: Any]],
+            let token = scanEndpoints(actions)
+        {
+            return token
         }
         return nil
     }

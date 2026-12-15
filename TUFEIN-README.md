@@ -99,6 +99,9 @@ uitgangspunt.
 - **Abonneren/afmelden:** in-app subscribe/afmelden op de kanaalpagina en
   watch page, met de echte abonneestatus uit YouTube en rollback bij een
   fout. (De bel-instellingen volgen later; zie de roadmap.)
+- **Comments met paginering:** op de watch page kun je meer reacties laden
+  dan de eerste pagina, met deduplicatie en retry. Replies/likes/sortering
+  volgen later.
 - **Nederlands + Engels:** de UI-stringcatalogus is tweetalig gevuld
   (Nederlands automatisch vertaald; native review en datumlabels volgen).
   De app volgt de systeemtaal.

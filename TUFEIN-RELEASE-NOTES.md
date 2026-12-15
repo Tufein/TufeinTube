@@ -24,6 +24,10 @@
   fout. De abonneestatus wordt uit de kanaalheader en `/next` gelezen.
   (Moet nog op de Mac gebouwd en gerookt worden.) De bel-instellingen
   volgen in een latere slice.
+- **Comments:** op de watch page kun je nu meer reacties laden dan de
+  eerste pagina ("Load more comments"), met deduplicatie en retry bij een
+  fout. Replies, likes en sortering volgen in een latere slice.
+  (Moet nog op de Mac gebouwd en gerookt worden.)
 - **Nederlandse localisatie:** de stringcatalogus is voor 320/321 keys
   van Nederlandse vertalingen voorzien (EN blijft de bron). De vertalingen
   zijn automatisch gegenereerd en moeten nog door een Nederlandstalige
