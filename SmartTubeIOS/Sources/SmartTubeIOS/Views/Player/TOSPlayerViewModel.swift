@@ -501,7 +501,9 @@ final class TOSPlayerViewModel: NSObject {
 
     /// Called from `TOSPlayerView.onAppear`. Mirrors `PlaybackViewModel.updateSettings(_:)`.
     func updateSettings(_ newSettings: AppSettings) {
-        settings = newSettings
+        var effective = newSettings
+        effective.playbackSpeed = newSettings.playbackSpeed(forChannelId: channelId)
+        settings = effective
         refreshIdleTimerForPlayback()
     }
 
@@ -652,6 +654,13 @@ final class TOSPlayerViewModel: NSObject {
             "setPlaybackRate(\(rate))",
             "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.playbackRate=\(rate);}return {found: !!v, iframes: ifr, playbackRate: v ? v.playbackRate : null};})();"
         )
+    }
+
+    /// Applies a user-picked speed: updates the effective setting and the player rate.
+    /// (Persisting the global + per-channel choice is the caller's SettingsStore write.)
+    func applyPlaybackSpeed(_ speed: Double) {
+        settings.playbackSpeed = speed
+        setPlaybackRate(speed)
     }
 
     // MARK: - Private helpers

@@ -112,6 +112,8 @@ uitgangspunt.
   wijzigen doe je met Move Up/Move Down in je eigen playlists.
 - **Reacties plaatsen:** top-level reacties en antwoorden plaatsen vanaf
   de watch page (met foutmelding als YouTube weigert).
+- **Speler-details:** seek-intervallen instelbaar (ook op iOS), snelheid
+  per kanaal onthouden, en datumlabels in de systeemtaal (EN/NL).
 - **Nederlands + Engels:** de UI-stringcatalogus is tweetalig gevuld
   (Nederlands automatisch vertaald; native review en datumlabels volgen).
   De app volgt de systeemtaal.

@@ -170,7 +170,7 @@ public struct SettingsView: View {
             .accessibilityIdentifier("settings.preferredAudioLanguageRow")
             #endif
 
-            #if os(tvOS)
+            #if os(tvOS) || os(iOS)
             Picker("Seek Back", selection: $store.settings.seekBackSeconds) {
                 ForEach(AppSettings.availableSeekOptions, id: \.self) { s in
                     Text("\(s) s").tag(s)

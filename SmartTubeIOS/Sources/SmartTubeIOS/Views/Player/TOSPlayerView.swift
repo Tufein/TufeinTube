@@ -677,10 +677,10 @@ public struct TOSPlayerView: View {
         Menu {
             ForEach(AppSettings.availableSpeeds, id: \.self) { speed in
                 Button {
-                    store.settings.playbackSpeed = speed
-                    vm.setPlaybackRate(speed)
+                    store.settings.setPlaybackSpeed(speed, forChannelId: vm.channelId)
+                    vm.applyPlaybackSpeed(speed)
                 } label: {
-                    if abs(store.settings.playbackSpeed - speed) < 0.01 {
+                    if abs(vm.settings.playbackSpeed - speed) < 0.01 {
                         Label(speedLabel(for: speed), systemImage: "checkmark")
                     } else {
                         Text(speedLabel(for: speed))
@@ -688,7 +688,7 @@ public struct TOSPlayerView: View {
                 }
             }
         } label: {
-            Text(speedLabel(for: store.settings.playbackSpeed))
+            Text(speedLabel(for: vm.settings.playbackSpeed))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)

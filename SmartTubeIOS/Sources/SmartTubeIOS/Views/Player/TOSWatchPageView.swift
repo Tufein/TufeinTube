@@ -62,13 +62,18 @@ struct TOSWatchPageView: View {
         let publishedText = vm?.publishedTimeText
             ?? vm?.resolvedPublishedTimeText
             ?? currentVideo.publishedTimeText
-        if let publishedText, !publishedText.isEmpty { return publishedText }
-        return Video.relativeUploadLabel(
+        // Prefer the locale-aware computed label (e.g. NL "5 maanden geleden");
+        // fall back to the raw API text when no date could be derived.
+        if let label = Video.relativeUploadLabel(
             publishedAt: vm?.publishedAt ?? currentVideo.publishedAt,
             publishedTimeText: publishedText,
             isLive: currentVideo.isLive,
             isUpcoming: currentVideo.isUpcoming
-        )
+        ), !label.isEmpty {
+            return label
+        }
+        if let publishedText, !publishedText.isEmpty { return publishedText }
+        return nil
     }
 
     private var metaDescription: String {

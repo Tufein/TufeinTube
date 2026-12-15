@@ -129,7 +129,10 @@ struct TVTileMetadataTests {
         #expect(video.publishedTimeText == "5mo ago")
         let publishedAt = try #require(video.publishedAt, "5mo ago should parse to a Date")
         #expect(abs(publishedAt.timeIntervalSinceNow + TimeInterval(5 * 30 * 86_400)) < TimeInterval(2 * 86_400))
-        #expect(video.relativeUploadLabel == "5mo ago")
+        // Locale-aware label (EN "5 months ago" / NL "5 maanden geleden").
+        #expect(
+            video.relativeUploadLabel?.contains("month") == true
+                || video.relativeUploadLabel?.contains("maand") == true)
     }
 
     @Test("parseTileRenderer still handles the older second-line metadata layout")

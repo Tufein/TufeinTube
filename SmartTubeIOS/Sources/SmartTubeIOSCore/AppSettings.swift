@@ -8,6 +8,9 @@ public struct AppSettings: Codable {
     // MARK: Player
     public var preferredQuality: VideoQuality
     public var playbackSpeed: Double
+    /// Per-channel playback speeds (channelId → speed). Overrides `playbackSpeed`
+    /// when set for the playing video's channel (TOS iOS player).
+    public var channelPlaybackSpeeds: [String: Double]
     public var autoplayEnabled: Bool
     public var subtitlesLanguage: String?
     public var backgroundPlaybackEnabled: Bool
@@ -156,6 +159,25 @@ public struct AppSettings: Codable {
         sponsorBlockActions[category] ?? .nothing
     }
 
+    /// Effective playback speed for a channel: the per-channel override when set,
+    /// otherwise the global preference.
+    public func playbackSpeed(forChannelId channelId: String?) -> Double {
+        if let channelId, let speed = channelPlaybackSpeeds[channelId],
+            Self.availableSpeeds.contains(speed)
+        {
+            return speed
+        }
+        return playbackSpeed
+    }
+
+    /// Sets both the global speed and the per-channel override (when a channel is known).
+    public mutating func setPlaybackSpeed(_ speed: Double, forChannelId channelId: String?) {
+        playbackSpeed = speed
+        if let channelId, !channelId.isEmpty {
+            channelPlaybackSpeeds[channelId] = speed
+        }
+    }
+
     // MARK: Audio
     /// BCP 47 language code of the user's preferred audio track (e.g. "es", "fr", "pt-BR").
     /// `nil` means use the HLS default. Set implicitly when the user picks a track in the player.
@@ -279,6 +301,7 @@ public struct AppSettings: Codable {
     public init() {
         preferredQuality = .auto
         playbackSpeed = 1.0
+        channelPlaybackSpeeds = [:]
         autoplayEnabled = true
         subtitlesLanguage = nil
         backgroundPlaybackEnabled = false
@@ -379,6 +402,7 @@ extension AppSettings {
         case settingsVersion
         case preferredQuality
         case playbackSpeed
+        case channelPlaybackSpeeds
         case autoplayEnabled
         case subtitlesLanguage
         case backgroundPlaybackEnabled
@@ -442,6 +466,8 @@ extension AppSettings {
         settingsVersion = 2
         preferredQuality = c.safeDecode(VideoQuality.self, forKey: .preferredQuality, default: d.preferredQuality)
         playbackSpeed = c.safeDecode(Double.self, forKey: .playbackSpeed, default: d.playbackSpeed)
+        channelPlaybackSpeeds = c.safeDecode(
+            [String: Double].self, forKey: .channelPlaybackSpeeds, default: d.channelPlaybackSpeeds)
         autoplayEnabled = c.safeDecode(Bool.self, forKey: .autoplayEnabled, default: d.autoplayEnabled)
         subtitlesLanguage = c.safeDecode(String?.self, forKey: .subtitlesLanguage, default: d.subtitlesLanguage)
         backgroundPlaybackEnabled = c.safeDecode(

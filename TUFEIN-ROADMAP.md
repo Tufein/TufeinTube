@@ -57,7 +57,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | Notificaties | ⛔ | Geen meldingen voor nieuwe uploads. |
 | Live streams / live chat | 🟡 | Live video's kunnen afspelen; live chat, DVR en live-specifieke UI ontbreken. |
 | Instellingen | ✅ | Uitgebreid: speler, interface, watch page, SponsorBlock, DeArrow, RYD, parental PIN, reset. |
-| Lokalisatie | 🟡 | **Engels + Nederlands:** de stringcatalogus heeft nu 320/321 NL-vertalingen (automatisch vertaald; native review nodig). Datum-/relatieve labels en resterende hardcoded strings moeten nog. |
+| Lokalisatie | 🟡 | **Engels + Nederlands:** stringcatalogus volledig gevuld (361 keys, 360 NL; native review nodig). Relatieve datumlabels zijn nu locale-bewust via `RelativeDateTimeFormatter` (feed + watch page); “Scheduled:”-prefix en resterende hardcoded strings moeten nog. |
 | Toegankelijkheid / iPad | 🟡 | Accessibility-ID's en wat haptics; VoiceOver, Dynamic Type, contrast en iPad/Stage Manager nog uitwerken. |
 | Tests & CI | 🟡 | 115 testbestanden; `just test-unit` heeft een bestaande macOS/TOS-compileblokkade. Geen CI. |
 | Distributie | 🟡 | **Besluit: persoonlijke zip + Xcode-build** (Personal Team), geen TestFlight/App Store. GitHub-repo bestaat maar is nog niet gevuld/getagd. |
@@ -212,9 +212,9 @@ beschrijving verbergen.
 
 | ID | Prio | Taak | Gereed als |
 |---|---|---|---|
-| T3.1 | P1 | Instelbare dubbele-tik-seek en houd-vast-voor-2× (5/10/15/20/30 s). | Werkt in portret en landschap; instelling persistent. |
+| T3.1 | P1 | Instelbare seek-intervallen (5–60 s) en dubbele-tik-seek/houd-vast-voor-2×. Seek-pickers staan nu ook op iOS; TOS-embed heeft zijn eigen gebaren. | Seek-intervallen **in code klaar**; TOS-dubbele-tik apart verifiëren. |
 | T3.2 | P1 | Gebaren instelbaar: gevoeligheid, links/rechts voor volume/helderheid, HUD. | Gebaren aan/uit en gevoeligheid instelbaar; geen conflict met scrollen. |
-| T3.3 | P1 | Snelheid onthouden per kanaal/video (naast de globale standaard). | Nieuw filmpje start met de gekozen snelheid; reset mogelijk. |
+| T3.3 | P1 | **Snelheid onthouden per kanaal** (TOS-speler): picker schrijft globale + kanaal-snelheid; nieuwe video van dat kanaal start ermee. | **In code gereed**; wacht op Mac-build + rooktest. Reset via globale snelheid wijzigen. |
 | T3.4 | P1 | Standaardkwaliteit + "remember quality" op iOS voor zover de TOS-embed dit toelaat; anders als embed-beperking documenteren. | Keuze overleeft video's/herstart of is duidelijk gedocumenteerd. |
 | T3.5 | P3 | Native-only opties (end cards/watermerk/ambient verbergen, HDR/AV1/H.264-keuze). | **Geparkeerd:** alleen relevant bij een toekomstige AVPlayer-default; niet in de TOS-route. |
 | T3.6 | P2 | Globaal incognito / geschiedenis pauzeren (naast per-video incognito). | Schakelaar in Settings; geen history-writes zolang actief. |
@@ -232,7 +232,7 @@ geen extra knoppen op de feedkaarten.
 
 | ID | Prio | Taak | Gereed als |
 |---|---|---|---|
-| T4.1 | P1 | **Tweetalige localisatie (EN + NL):** stringcatalogus is gevuld (320/321 keys); nu native review, datum-/relatieve labels ("Vandaag", "Gepland: …", "5 mnd geleden") en resterende hardcoded/ternary-strings. | Taal volgt de systeemtaal; zowel Engels als Nederlands is compleet en gecontroleerd voor dagelijks gebruik. |
+| T4.1 | P1 | **Tweetalige localisatie (EN + NL):** stringcatalogus is gevuld (361 keys); relatieve datumlabels zijn locale-bewust (`RelativeDateTimeFormatter`). Nu native review, “Gepland: …”-prefix en resterende hardcoded/ternary-strings. | Taal volgt de systeemtaal; zowel Engels als Nederlands is compleet en gecontroleerd voor dagelijks gebruik. |
 | T4.2 | P1 | VoiceOver-labels, Dynamic Type, contrast en "reduce motion". | VoiceOver kan feed → video → watch page doorlopen; grote tekst breekt layouts niet. |
 | T4.3 | P1 | iPad/Stage Manager: grootteklassen, split view, kolommen, toetsenbord/muis. | Watch page + feed bruikbaar in landscape en mult-task. |
 | T4.4 | P1 | Onboarding en privacy-uitleg: Google-login, SponsorBlock/RYD/DeArrow als externe diensten, geen affiliatie met YouTube. | Bij eerste start duidelijk wat de app doet en welke data waarheen gaat. |
