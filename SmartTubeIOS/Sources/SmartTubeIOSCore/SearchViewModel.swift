@@ -183,10 +183,19 @@ public final class ChannelViewModel {
     public private(set) var channel: Channel?
     /// The channel's Videos tab, newest first. This is the only list that pages.
     public private(set) var videos: [Video] = []
-    /// Shorts from the channel's Home tab. The Videos tab does not list Shorts, so they come
-    /// from the Home shelf and are not paged.
+    /// Shorts from the channel's Home tab plus the dedicated Shorts tab once loaded.
     public private(set) var shorts: [Video] = []
+    /// The channel's Live tab (live now + past streams).
+    public private(set) var liveVideos: [Video] = []
+    /// The channel's Playlists tab.
+    public private(set) var playlists: [PlaylistInfo] = []
     public private(set) var isLoading: Bool = false
+    public private(set) var isLoadingShortsTab: Bool = false
+    public private(set) var isLoadingLive: Bool = false
+    public private(set) var isLoadingPlaylists: Bool = false
+    public private(set) var hasLoadedShortsTab: Bool = false
+    public private(set) var hasLoadedLive: Bool = false
+    public private(set) var hasLoadedPlaylists: Bool = false
     public var error: Error?
 
     private let api: any InnerTubeAPIProtocol
@@ -204,6 +213,11 @@ public final class ChannelViewModel {
 
     func loadAsync(channelId: String) async {
         isLoading = true
+        hasLoadedShortsTab = false
+        hasLoadedLive = false
+        hasLoadedPlaylists = false
+        liveVideos = []
+        playlists = []
         defer { isLoading = false }
         do {
             let (ch, home) = try await api.fetchChannel(channelId: channelId)
@@ -226,6 +240,62 @@ public final class ChannelViewModel {
             shorts = (home.videos + videos).filter { $0.isShort && seen.insert($0.id).inserted }
         } catch {
             self.error = error
+        }
+    }
+
+    // MARK: - Channel tabs
+
+    /// Loads the dedicated Shorts tab and merges it with Home-tab Shorts (deduplicated).
+    public func loadShortsTabIfNeeded(force: Bool = false) {
+        guard let id = channel?.id, !isLoadingShortsTab, force || !hasLoadedShortsTab else { return }
+        isLoadingShortsTab = true
+        Task {
+            defer { isLoadingShortsTab = false }
+            do {
+                let group = try await api.fetchChannelShorts(channelId: id, continuationToken: nil)
+                var seen = Set(shorts.map(\.id))
+                shorts.append(contentsOf: group.videos.filter { seen.insert($0.id).inserted })
+                hasLoadedShortsTab = true
+            } catch {
+                // Keep any Home-tab Shorts; the tab shows an empty/retry state.
+            }
+        }
+    }
+
+    /// Loads the Live tab (live now + past streams). Retries are allowed while
+    /// `hasLoadedLive` is false.
+    public func loadLiveTabIfNeeded(force: Bool = false) {
+        guard let id = channel?.id, !isLoadingLive, force || !hasLoadedLive else { return }
+        isLoadingLive = true
+        Task {
+            defer { isLoadingLive = false }
+            do {
+                let group = try await retryWithBackoff(label: "ChannelVM.live") {
+                    try await api.fetchChannelLive(channelId: id, continuationToken: nil)
+                }
+                liveVideos = group.videos
+                hasLoadedLive = true
+            } catch {
+                // Leave hasLoadedLive false so returning to the tab can retry.
+            }
+        }
+    }
+
+    /// Loads the Playlists tab.
+    public func loadPlaylistsTabIfNeeded(force: Bool = false) {
+        guard let id = channel?.id, !isLoadingPlaylists, force || !hasLoadedPlaylists else { return }
+        isLoadingPlaylists = true
+        Task {
+            defer { isLoadingPlaylists = false }
+            do {
+                let result = try await retryWithBackoff(label: "ChannelVM.playlists") {
+                    try await api.fetchChannelPlaylists(channelId: id, continuationToken: nil)
+                }
+                playlists = result.playlists
+                hasLoadedPlaylists = true
+            } catch {
+                // Leave hasLoadedPlaylists false so returning to the tab can retry.
+            }
         }
     }
 
@@ -257,6 +327,7 @@ public final class ChannelViewModel {
                     guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
                     self.videos.removeAll { $0.id == videoId }
                     self.shorts.removeAll { $0.id == videoId }
+                    self.liveVideos.removeAll { $0.id == videoId }
                 }
             })
         hideObserverTasks.append(
@@ -265,6 +336,7 @@ public final class ChannelViewModel {
                     guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
                     self.videos.removeAll { $0.channelId == channelId }
                     self.shorts.removeAll { $0.channelId == channelId }
+                    self.liveVideos.removeAll { $0.channelId == channelId }
                 }
             })
     }

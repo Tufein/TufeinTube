@@ -396,6 +396,15 @@ extension InnerTubeAPI {
                         } else {
                             rendererMisses["richItem/lockupViewModel", default: 0] += 1
                         }
+                    } else if let shortsLockup = content["shortsLockupViewModel"] as? [String: Any] {
+                        // Channel Shorts tab + WEB search shelves: richItemRenderer wraps
+                        // shortsLockupViewModel (newer shape than reelItemRenderer).
+                        if let v = parseShortsLockupViewModel(shortsLockup) {
+                            videos.append(v)
+                            rendererHits["richItem/shortsLockupViewModel", default: 0] += 1
+                        } else {
+                            rendererMisses["richItem/shortsLockupViewModel", default: 0] += 1
+                        }
                     } else if let contItem = content["continuationItemRenderer"] as? [String: Any],
                         let endpoint = contItem["continuationEndpoint"] as? [String: Any],
                         let command = endpoint["continuationCommand"] as? [String: Any],
@@ -1463,13 +1472,28 @@ extension InnerTubeAPI {
             return content
         }()
 
-        // viewCount — overlayMetadata.secondaryText.content ("3.3K views", "829K views", etc.)
+        // viewCount — legacy overlayMetadata.secondaryText.content, or the 2026
+        // overlayMetadata.secondRow.metadataParts[].text.content ("15K views").
         let viewCount: Int? = {
-            guard let overlay = r["overlayMetadata"] as? [String: Any],
-                let secondary = overlay["secondaryText"] as? [String: Any],
-                let content = secondary["content"] as? String
-            else { return nil }
-            return extractNumber(content)
+            guard let overlay = r["overlayMetadata"] as? [String: Any] else { return nil }
+            if let secondary = overlay["secondaryText"] as? [String: Any],
+                let content = secondary["content"] as? String,
+                let count = extractNumber(content)
+            {
+                return count
+            }
+            if let secondRow = overlay["secondRow"] as? [String: Any],
+                let parts = secondRow["metadataParts"] as? [[String: Any]]
+            {
+                for part in parts {
+                    guard let text = part["text"] as? [String: Any],
+                        let content = text["content"] as? String,
+                        let count = extractNumber(content)
+                    else { continue }
+                    return count
+                }
+            }
+            return nil
         }()
 
         // thumbnail — reelWatchEndpoint.thumbnail.thumbnails[-1] preferred; thumbnailViewModel fallback

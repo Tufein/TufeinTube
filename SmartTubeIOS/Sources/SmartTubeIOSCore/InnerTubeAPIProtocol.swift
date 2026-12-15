@@ -37,6 +37,11 @@ public protocol InnerTubeAPIProtocol: AnyObject, Sendable {
     func fetchChannelThumbnailURL(channelId: String) async throws -> URL?
     func fetchChannel(channelId: String) async throws -> (channel: Channel, videos: VideoGroup)
     func fetchChannelVideos(channelId: String, continuationToken: String?) async throws -> VideoGroup
+    func fetchChannelShorts(channelId: String, continuationToken: String?) async throws -> VideoGroup
+    func fetchChannelLive(channelId: String, continuationToken: String?) async throws -> VideoGroup
+    func fetchChannelPlaylists(
+        channelId: String, continuationToken: String?
+    ) async throws -> (playlists: [PlaylistInfo], nextPageToken: String?)
 
     // MARK: Search
     func search(query: String, continuationToken: String?, filter: SearchFilter) async throws -> VideoGroup
@@ -84,6 +89,22 @@ public extension InnerTubeAPIProtocol {
     /// Searches using default filter and no continuation.
     func search(query: String) async throws -> VideoGroup {
         try await search(query: query, continuationToken: nil, filter: .default)
+    }
+
+    // Default channel-tab implementations keep lightweight test doubles compiling;
+    // the real InnerTubeAPI actor overrides all three from the conformance below.
+    func fetchChannelShorts(channelId: String, continuationToken: String?) async throws -> VideoGroup {
+        VideoGroup(title: "Shorts", videos: [], nextPageToken: nil)
+    }
+
+    func fetchChannelLive(channelId: String, continuationToken: String?) async throws -> VideoGroup {
+        VideoGroup(title: "Live", videos: [], nextPageToken: nil)
+    }
+
+    func fetchChannelPlaylists(
+        channelId: String, continuationToken: String?
+    ) async throws -> (playlists: [PlaylistInfo], nextPageToken: String?) {
+        (playlists: [], nextPageToken: nil)
     }
 }
 

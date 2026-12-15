@@ -6,20 +6,36 @@ import SwiftUI
 // Displays channel info, subscriber count and a grid of recent uploads.
 // Mirrors the Android `ChannelFragment`.
 
-// MARK: - ChannelFilter
+// MARK: - ChannelTab
 
-private enum ChannelFilter: String, CaseIterable {
-    case all = "All"
-    case shorts = "Shorts"
+private enum ChannelTab: String, CaseIterable, Identifiable {
+    case videos
+    case shorts
+    case live
+    case playlists
+    case about
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .videos: return "Videos"
+        case .shorts: return "Shorts"
+        case .live: return "Live"
+        case .playlists: return "Playlists"
+        case .about: return "About"
+        }
+    }
 }
 
 public struct ChannelView: View {
     public let channelId: String
     @State private var vm = ChannelViewModel()
     @State private var selectedVideo: Video?
+    @State private var selectedPlaylist: PlaylistInfo?
     @State private var shortsPresentation: ShortsPresentation?
     @State private var channelDestination: ChannelDestination?
-    @State private var filter: ChannelFilter = .all
+    @State private var selectedTab: ChannelTab = .videos
     @State private var isFollowedLocally = false
     @State private var isSubscribed = false
     @State private var isUpdatingSubscription = false
@@ -68,6 +84,9 @@ public struct ChannelView: View {
         #endif
         .navigationDestination(item: $channelDestination) { dest in
             ChannelView(channelId: dest.channelId)
+        }
+        .navigationDestination(item: $selectedPlaylist) { playlist in
+            PlaylistView(playlistId: playlist.id, playlistTitle: playlist.title, api: api)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openChannel)) { note in
             guard let channelId = note.userInfo?["channelId"] as? String, !channelId.isEmpty else { return }
@@ -126,45 +145,136 @@ public struct ChannelView: View {
                     channelHeader(channel)
                 }
 
-                // All / Shorts filter
-                Picker("Filter", selection: $filter) {
-                    ForEach(ChannelFilter.allCases, id: \.self) { tab in
-                        Text(tab.rawValue).tag(tab)
+                tabBar
+                tabContent
+            }
+        }
+        .refreshable {
+            vm.load(channelId: channelId)
+            switch selectedTab {
+            case .shorts: vm.loadShortsTabIfNeeded(force: true)
+            case .live: vm.loadLiveTabIfNeeded(force: true)
+            case .playlists: vm.loadPlaylistsTabIfNeeded(force: true)
+            default: break
+            }
+        }
+        .task(id: "\(vm.channel?.id ?? "")-\(selectedTab.rawValue)") {
+            guard vm.channel != nil else { return }
+            switch selectedTab {
+            case .shorts: vm.loadShortsTabIfNeeded()
+            case .live: vm.loadLiveTabIfNeeded()
+            case .playlists: vm.loadPlaylistsTabIfNeeded()
+            default: break
+            }
+        }
+        .accessibilityIdentifier("channel.view")
+    }
+
+    // MARK: - Tabs
+
+    private var tabBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ChannelTab.allCases) { tab in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { selectedTab = tab }
+                    } label: {
+                        Text(tab.title)
+                            .font(.subheadline.weight(selectedTab == tab ? .semibold : .medium))
+                            .foregroundStyle(selectedTab == tab ? Color.primary : Color.secondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    selectedTab == tab
+                                        ? Color.accentColor.opacity(0.65) : Color.primary.opacity(0.12),
+                                    lineWidth: selectedTab == tab ? 1.2 : 0.8
+                                )
+                            )
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("channel.tab.\(tab.rawValue)")
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-                .accessibilityIdentifier("channel.filterPicker")
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .accessibilityIdentifier("channel.tabBar")
+    }
 
-                let filtered = filteredVideos
-                if filter == .shorts {
-                    shortsGrid(filtered)
-                } else {
-                    videosGrid(filtered)
-                }
+    private var filteredVideos: [Video] {
+        vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
+    }
 
+    @ViewBuilder private var tabContent: some View {
+        switch selectedTab {
+        case .videos:
+            if filteredVideos.isEmpty && vm.isLoading {
+                loadingTab
+            } else if filteredVideos.isEmpty {
+                emptyTab("No videos yet")
+            } else {
+                videosGrid(filteredVideos)
                 if vm.isLoading {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 }
             }
+        case .shorts:
+            if vm.isLoadingShortsTab && vm.shorts.isEmpty {
+                loadingTab
+            } else if vm.shorts.isEmpty {
+                emptyTab("No Shorts yet")
+            } else {
+                shortsGrid(vm.shorts)
+            }
+        case .live:
+            if vm.isLoadingLive && vm.liveVideos.isEmpty {
+                loadingTab
+            } else if vm.liveVideos.isEmpty {
+                emptyTab("No live streams") { vm.loadLiveTabIfNeeded(force: true) }
+            } else {
+                videosGrid(vm.liveVideos, paginate: false)
+            }
+        case .playlists:
+            if vm.isLoadingPlaylists && vm.playlists.isEmpty {
+                loadingTab
+            } else if vm.playlists.isEmpty {
+                emptyTab("No playlists yet") { vm.loadPlaylistsTabIfNeeded(force: true) }
+            } else {
+                playlistsGrid(vm.playlists)
+            }
+        case .about:
+            if let channel = vm.channel {
+                aboutTab(channel)
+            }
         }
-        .refreshable { vm.load(channelId: channelId) }
-        .accessibilityIdentifier("channel.view")
     }
 
-    // MARK: - Filtered data
+    private var loadingTab: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
+    }
 
-    private var filteredVideos: [Video] {
-        switch filter {
-        case .all: return vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
-        case .shorts: return vm.shorts
+    private func emptyTab(_ message: LocalizedStringKey, retry: (() -> Void)? = nil) -> some View {
+        VStack(spacing: 12) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if let retry {
+                Button("Retry") { retry() }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.bordered)
+            }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
     }
 
     // MARK: - Grid layouts
 
-    private func videosGrid(_ videos: [Video]) -> some View {
+    private func videosGrid(_ videos: [Video], paginate: Bool = true) -> some View {
         let compact = store.settings.compactThumbnails
         return Group {
             if compact {
@@ -182,7 +292,7 @@ public struct ChannelView: View {
                                 #endif
                             }
                             .onAppear {
-                                if video.id == vm.videos.last?.id { vm.loadMore() }
+                                if paginate, video.id == vm.videos.last?.id { vm.loadMore() }
                             }
                         Divider().padding(.horizontal)
                     }
@@ -207,7 +317,7 @@ public struct ChannelView: View {
                             }
                         }
                         .onAppear {
-                            if rowVideos.last?.id == vm.videos.last?.id { vm.loadMore() }
+                            if paginate, rowVideos.last?.id == vm.videos.last?.id { vm.loadMore() }
                         }
                     }
                 }
@@ -228,7 +338,7 @@ public struct ChannelView: View {
                                 #endif
                             }
                             .onAppear {
-                                if video.id == vm.videos.last?.id { vm.loadMore() }
+                                if paginate, video.id == vm.videos.last?.id { vm.loadMore() }
                             }
                     }
                 }
@@ -236,6 +346,124 @@ public struct ChannelView: View {
                 .padding()
                 #endif
             }
+        }
+    }
+
+    private func playlistsGrid(_ playlists: [PlaylistInfo]) -> some View {
+        let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+        return LazyVGrid(columns: columns, spacing: 18) {
+            ForEach(playlists) { playlist in
+                Button {
+                    selectedPlaylist = playlist
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Color.clear
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                            .overlay(ThumbnailFillView(primaryURL: playlist.thumbnailURL).clipped())
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                            )
+                            .overlay(alignment: .bottomTrailing) {
+                                if let count = playlist.videoCount {
+                                    Text("\(count) videos")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(.black.opacity(0.72), in: Capsule())
+                                        .padding(6)
+                                }
+                            }
+                            .overlay(alignment: .bottomLeading) {
+                                Image(systemName: "rectangle.stack.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(6)
+                                    .background(.black.opacity(0.55), in: Circle())
+                                    .padding(6)
+                            }
+                        Text(playlist.title.isEmpty ? "Playlist" : playlist.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("channel.playlist.\(playlist.id)")
+            }
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+        .accessibilityIdentifier("channel.playlistsGrid")
+    }
+
+    private func aboutTab(_ channel: Channel) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Description")
+                    .font(.headline)
+                if let desc = channel.description?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
+                    Text(desc)
+                        .font(.body)
+                        .foregroundStyle(.primary.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("No description")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+            )
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Channel information")
+                    .font(.headline)
+                if let handle = channel.handle, !handle.isEmpty {
+                    aboutRow("Handle", value: handle)
+                }
+                if let subs = channel.subscriberCount, !subs.isEmpty {
+                    aboutRow("Subscribers", value: subs)
+                }
+                if let count = channel.videoCount, !count.isEmpty {
+                    aboutRow("Videos", value: count)
+                }
+                aboutRow("Channel ID", value: channel.id)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+            )
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+        .accessibilityIdentifier("channel.aboutTab")
+    }
+
+    private func aboutRow(_ label: LocalizedStringKey, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.trailing)
         }
     }
 

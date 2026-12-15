@@ -7,6 +7,15 @@ private let tubeLog = Logger(subsystem: appSubsystem, category: "InnerTube")
 
 extension InnerTubeAPI {
 
+    /// Testing hooks so unit tests can exercise the channel-tab parsers without network.
+    func parseChannelPlaylistsForTesting(_ json: [String: Any]) -> [PlaylistInfo] {
+        parseChannelPlaylists(from: json)
+    }
+
+    func channelTabNextPageTokenForTesting(_ json: [String: Any]) -> String? {
+        channelTabNextPageToken(from: json)
+    }
+
     public func fetchChannel(channelId: String) async throws -> (channel: Channel, videos: VideoGroup) {
         // @handle strings are not valid browseIds — resolve to the real UC… channel ID first.
         let resolvedId: String
@@ -45,17 +54,78 @@ extension InnerTubeAPI {
     }
 
     public func fetchChannelVideos(channelId: String, continuationToken: String? = nil) async throws -> VideoGroup {
+        try await fetchChannelTabVideos(
+            channelId: channelId,
+            params: "EgZ2aWRlb3PyBgQKAjoA",  // "Videos" tab parameter
+            continuationToken: continuationToken,
+            title: nil
+        )
+    }
+
+    /// Fetches the channel's dedicated Shorts tab (49 Shorts on a full first page).
+    public func fetchChannelShorts(channelId: String, continuationToken: String? = nil) async throws -> VideoGroup {
+        try await fetchChannelTabVideos(
+            channelId: channelId,
+            params: "EgZzaG9ydHPyBgUKA5oBAA==",  // "Shorts" tab parameter (decoded)
+            continuationToken: continuationToken,
+            title: "Shorts"
+        )
+    }
+
+    /// Fetches the channel's Live tab (live now plus past streams).
+    public func fetchChannelLive(channelId: String, continuationToken: String? = nil) async throws -> VideoGroup {
+        try await fetchChannelTabVideos(
+            channelId: channelId,
+            params: "EgdzdHJlYW1z8gYECgJ6AA==",  // "Live" tab parameter (decoded)
+            continuationToken: continuationToken,
+            title: "Live"
+        )
+    }
+
+    /// Fetches one video-bearing channel tab. The next-page token is taken from the
+    /// SELECTED tab's content only: the channel header also contains continuation
+    /// tokens for its "and N more links" engagement panel, and the generic parser
+    /// would otherwise mistake those for the next page of videos.
+    private func fetchChannelTabVideos(
+        channelId: String,
+        params: String,
+        continuationToken: String?,
+        title: String?
+    ) async throws -> VideoGroup {
         var body = makeBody(client: webClientContext, continuationToken: continuationToken)
         if continuationToken == nil {
             body["browseId"] = channelId
-            body["params"] = "EgZ2aWRlb3PyBgQKAjoA"  // "Videos" tab parameter
+            body["params"] = params
         }
-        let videosParams = (body["params"] as? String) ?? "nil"
         tubeLog.notice(
-            "fetchChannelVideos browseId=\(channelId, privacy: .public) hasContinuation=\(continuationToken != nil, privacy: .public) params=\(videosParams, privacy: .public)"
+            "fetchChannelTab browseId=\(channelId, privacy: .public) title=\(title ?? "Videos", privacy: .public) hasContinuation=\(continuationToken != nil, privacy: .public)"
         )
         let data = try await post(endpoint: "browse", body: body)
-        return try parseVideoGroup(from: data, title: nil)
+        let group = try parseVideoGroup(from: data, title: title)
+        let tabToken = channelTabNextPageToken(from: data)
+        return VideoGroup(title: group.title ?? title, videos: group.videos, nextPageToken: tabToken)
+    }
+
+    /// Fetches the channel's Playlists tab.
+    public func fetchChannelPlaylists(
+        channelId: String,
+        continuationToken: String? = nil
+    ) async throws -> (playlists: [PlaylistInfo], nextPageToken: String?) {
+        var body = makeBody(client: webClientContext, continuationToken: continuationToken)
+        if continuationToken == nil {
+            body["browseId"] = channelId
+            body["params"] = "EglwbGF5bGlzdHPyBgoKCEIGCgIQaCIA"  // "Playlists" tab parameter
+        }
+        tubeLog.notice(
+            "fetchChannelPlaylists browseId=\(channelId, privacy: .public) hasContinuation=\(continuationToken != nil, privacy: .public)"
+        )
+        let data = try await post(endpoint: "browse", body: body)
+        let playlists = parseChannelPlaylists(from: data)
+        let nextToken = channelTabNextPageToken(from: data)
+        tubeLog.notice(
+            "fetchChannelPlaylists → \(playlists.count, privacy: .public) playlists, more=\(nextToken != nil, privacy: .public)"
+        )
+        return (playlists, nextToken)
     }
 
     // MARK: - Private channel helpers
@@ -183,7 +253,11 @@ extension InnerTubeAPI {
             .flatMap { $0["descriptionPreviewViewModel"] as? [String: Any] }
             .flatMap { $0["description"] as? [String: Any] }
             .flatMap { $0["content"] as? String }
-        let description = [headerDescription, pageHeaderDescription]
+        // Prefer the full channel description from metadata.channelMetadataRenderer
+        // (shown on the About tab); the pageHeader preview can be truncated.
+        let metadataDescription = ((json["metadata"] as? [String: Any])?["channelMetadataRenderer"]
+            as? [String: Any])?["description"] as? String
+        let description = [metadataDescription, headerDescription, pageHeaderDescription]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
         // avatar: c4TabbedHeaderRenderer uses avatar.thumbnails, pageHeaderRenderer uses banner or content avatar
@@ -619,6 +693,161 @@ extension InnerTubeAPI {
         channels.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         tubeLog.notice("parseSubscribedChannels → \(channels.count, privacy: .public) unique channels")
         return channels
+    }
+
+    // MARK: – Channel tabs (Shorts/Live/Playlists helpers)
+
+    /// Selected tab's content dictionary from a WEB channel browse response.
+    private func selectedChannelTabContent(from json: [String: Any]) -> [String: Any]? {
+        let contents = json["contents"] as? [String: Any]
+        let twoColumn = contents?["twoColumnBrowseResultsRenderer"] as? [String: Any]
+        let tabs = twoColumn?["tabs"] as? [[String: Any]] ?? []
+        for tab in tabs {
+            guard let renderer = tab["tabRenderer"] as? [String: Any],
+                (renderer["selected"] as? Bool) == true
+            else { continue }
+            return renderer["content"] as? [String: Any]
+        }
+        return nil
+    }
+
+    /// Next-page token for the SELECTED tab only. Header/description engagement
+    /// panels also carry continuation tokens ("and N more links"); those must never
+    /// be mistaken for the next page of videos/playlists.
+    private func channelTabNextPageToken(from json: [String: Any]) -> String? {
+        guard let content = selectedChannelTabContent(from: json) else { return nil }
+        func token(from continuationItem: [String: Any]) -> String? {
+            guard let endpoint = continuationItem["continuationEndpoint"] as? [String: Any],
+                let command = endpoint["continuationCommand"] as? [String: Any],
+                let token = command["token"] as? String,
+                !token.isEmpty
+            else { return nil }
+            return token
+        }
+        if let richGrid = content["richGridRenderer"] as? [String: Any] {
+            let items = richGrid["contents"] as? [[String: Any]] ?? []
+            if let last = items.last,
+                let cont = last["continuationItemRenderer"] as? [String: Any],
+                let t = token(from: cont)
+            {
+                return t
+            }
+        }
+        if let grid = content["gridRenderer"] as? [String: Any] {
+            if let continuations = grid["continuations"] as? [[String: Any]],
+                let t = continuations.first
+                    .flatMap({ $0["nextContinuationData"] as? [String: Any] })
+                    .flatMap({ $0["continuation"] as? String }),
+                !t.isEmpty
+            {
+                return t
+            }
+            let items = grid["items"] as? [[String: Any]] ?? []
+            if let last = items.last,
+                let cont = last["continuationItemRenderer"] as? [String: Any],
+                let t = token(from: cont)
+            {
+                return t
+            }
+        }
+        return nil
+    }
+
+    private func parseChannelPlaylists(from json: [String: Any]) -> [PlaylistInfo] {
+        var playlists: [PlaylistInfo] = []
+        var seen = Set<String>()
+
+        func add(_ info: PlaylistInfo) {
+            if seen.insert(info.id).inserted { playlists.append(info) }
+        }
+
+        func parseLockup(_ lockup: [String: Any]) -> PlaylistInfo? {
+            guard (lockup["contentType"] as? String) == "LOCKUP_CONTENT_TYPE_PLAYLIST" else { return nil }
+            var playlistId = lockup["contentId"] as? String
+            if playlistId == nil,
+                let context = lockup["rendererContext"] as? [String: Any],
+                let commandContext = context["commandContext"] as? [String: Any],
+                let onTap = commandContext["onTap"] as? [String: Any],
+                let command = onTap["innertubeCommand"] as? [String: Any],
+                let browse = command["browseEndpoint"] as? [String: Any]
+            {
+                playlistId = browse["browseId"] as? String
+            }
+            guard var id = playlistId, !id.isEmpty else { return nil }
+            if id.hasPrefix("VL"), id.count > 2 { id.removeFirst(2) }
+            let meta = (lockup["metadata"] as? [String: Any])?["lockupMetadataViewModel"] as? [String: Any]
+            let title: String = {
+                guard let titleDict = meta?["title"] as? [String: Any] else { return "" }
+                return titleDict["content"] as? String ?? extractText(titleDict) ?? ""
+            }()
+            let imageDict = lockup["contentImage"] as? [String: Any]
+            let collection = imageDict?["collectionThumbnailViewModel"] as? [String: Any]
+            let primary = collection?["primaryThumbnail"] as? [String: Any]
+            let thumbVM = (primary?["thumbnailViewModel"] as? [String: Any])
+                ?? (imageDict?["thumbnailViewModel"] as? [String: Any])
+            let sources = (thumbVM?["image"] as? [String: Any])?["sources"] as? [[String: Any]]
+            let thumbs = (thumbVM?["image"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
+            let rawThumb = (sources?.last?["url"] as? String) ?? (thumbs?.last?["url"] as? String)
+            let thumbURL = rawThumb.flatMap { URL(string: $0) }
+            var videoCount: Int? = nil
+            if let overlays = thumbVM?["overlays"] as? [[String: Any]] {
+                outer: for overlay in overlays {
+                    let badgeVM = overlay["thumbnailOverlayBadgeViewModel"] as? [String: Any]
+                    let badges = badgeVM?["thumbnailBadges"] as? [[String: Any]] ?? []
+                    for badge in badges {
+                        guard let text = (badge["thumbnailBadgeViewModel"] as? [String: Any])?["text"] as? String,
+                            let count = extractNumber(text)
+                        else { continue }
+                        videoCount = count
+                        break outer
+                    }
+                }
+            }
+            return PlaylistInfo(id: id, title: title, videoCount: videoCount, thumbnailURL: thumbURL)
+        }
+
+        func parseLegacy(_ renderer: [String: Any]) -> PlaylistInfo? {
+            var rawId = renderer["playlistId"] as? String
+            if rawId == nil {
+                rawId = ((renderer["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any])?
+                    ["browseId"] as? String
+            }
+            guard var id = rawId, !id.isEmpty else { return nil }
+            if id.hasPrefix("VL"), id.count > 2 { id.removeFirst(2) }
+            let title = (renderer["title"] as? [String: Any]).flatMap { extractText($0) } ?? ""
+            let thumbs = (renderer["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
+            let rawThumb = thumbs?.last?["url"] as? String
+            let thumbURL = rawThumb.flatMap { URL(string: $0) }
+            let count = (renderer["videoCountText"] as? [String: Any]).flatMap { extractText($0) }
+                .flatMap { extractNumber($0) }
+            return PlaylistInfo(id: id, title: title, videoCount: count, thumbnailURL: thumbURL)
+        }
+
+        func walk(_ obj: Any, depth: Int) {
+            guard depth < 30 else { return }
+            if let dict = obj as? [String: Any] {
+                if let lockup = dict["lockupViewModel"] as? [String: Any] {
+                    if let playlist = parseLockup(lockup) { add(playlist) }
+                    return
+                }
+                if let renderer = dict["gridPlaylistRenderer"] as? [String: Any] {
+                    if let playlist = parseLegacy(renderer) { add(playlist) }
+                    return
+                }
+                if let renderer = dict["playlistRenderer"] as? [String: Any] {
+                    if let playlist = parseLegacy(renderer) { add(playlist) }
+                    return
+                }
+                for value in dict.values { walk(value, depth: depth + 1) }
+            } else if let arr = obj as? [Any] {
+                for item in arr { walk(item, depth: depth + 1) }
+            }
+        }
+
+        if let tabContent = selectedChannelTabContent(from: json) {
+            walk(tabContent, depth: 0)
+        }
+        return playlists
     }
 }
 

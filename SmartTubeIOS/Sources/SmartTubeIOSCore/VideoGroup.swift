@@ -185,7 +185,7 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
 
 // MARK: - PlaylistInfo
 
-public struct PlaylistInfo: Identifiable, Codable, Sendable {
+public struct PlaylistInfo: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public var title: String
     public var videoCount: Int?

@@ -49,7 +49,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | SponsorBlock | ✅ | Per categorie skip/toast/nothing, undo, minimale lengte, kanaal-uitsluitingen, tijdlijn. |
 | DeArrow | ✅ | Titel- en thumbnail-overrides via cache. |
 | Return YouTube Dislike | ✅ | Community-dislikes + ratio-balk, schakelbaar in Settings, met cache/fallback. |
-| Kanaalpagina | 🟡 | Stats + video's + shorts; abonneren, extra tabs (Live/Playlists/About) en kanaalplaylists ontbreken. |
+| Kanaalpagina | 🟡 | Stats + **tabs Videos/Shorts/Live/Playlists/About** in code; playlists openen in `PlaylistView`; About toont beschrijving/stats uit kanaalmetadata (geen joined-date/totaalviews). Wacht op Mac-build. |
 | Abonneren op kanaal | 🟡 | **Subscribe/afmelden in code** op kanaalpagina en watch page (optimistische UI + rollback, status uit kanaalheader//next); bel-instellingen ontbreken nog; wacht op Mac-build/rooktest. |
 | Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; maken/hernoemen/verwijderen/sorteren ontbreekt. |
 | Comments | 🟡 | Eerste pagina + **meer pagina's laden** in code (like-aantal wordt getoond); nog geen likes geven, replies, sortering, "show more" per thread of zelf plaatsen. Wacht op Mac-build. |
@@ -179,8 +179,8 @@ video-player met een feed.
 | ID | Prio | Taak | Gereed als |
 |---|---|---|---|
 | T2.1a | P0 | **Abonneren/afmelden** op kanaalpagina en watch page (optimistische UI, foutrollback, echte status uit de API). | **In code gereed**; wacht op Mac-build + rooktest: in/uit abonneren en herstart. |
-| T2.1b | P0 | **Bel-instellingen** (alleen meldingen / gepersonaliseerd / geen) naast de subscribe-knop. | Bell-menu werkt en overleeft herstart. |
-| T2.2 | P1 | Kanaalpagina-tabs: Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | Tabs laden echte data en pagineren correct. |
+| T2.1b | P0 | **Bel-instellingen** (alleen meldingen / gepersonaliseerd / geen) naast de subscribe-knop. Vereist nog een ingelogde sample van de opaque `params`/`secondaryParams` van `notification/modify_channel_preference`. | Bell-menu werkt en overleeft herstart. |
+| T2.2 | P1 | **Kanaalpagina-tabs:** Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | **In code gereed**; wacht op Mac-build + rooktest. About gebruikt kanaalmetadata; joined-date/totaalviews volgen later. |
 | T2.3 | P1 | Playlistbeheer: maken, hernoemen, verwijderen, volgorde wijzigen en video's verplaatsen. | Volledige CRUD op eigen playlists. |
 | T2.4a | P1 | **Comments-paginering:** "Load more comments" met echte tokens, deduplicatie en foutretry. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4b | P1 | Comments uitbreiden: replies, likes geven, sortering (top/new) en "meer antwoorden". | Minimaal 100 comments + replies leesbaar; duidelijke lege/uitgeschakelde staat. |
@@ -327,9 +327,9 @@ bepaald na de advertentiemeting in T1.1; de spelerkeuze zelf staat vast.
    achtergrond, RYD); vooral de advertentiemeting voor T1.1.
 3. **Code:** `just test-unit`-blokkade oplossen en de nieuwe feed/RYD-tests
    draaien; daarna GitHub Actions toevoegen.
-4. **Code (parallel):** abonneren/afmelden en comments-paginering zijn in
-   code gereed; nu kanaaltabs + replies/likes als volgende pariteitsslice,
-   en tegelijk gestures/speed-memory als eerste Vanced-slice.
+4. **Code (parallel):** abonneren/afmelden, comments-paginering en
+   kanaaltabs zijn in code gereed; nu replies/likes, playlistbeheer en
+   gestures/speed-memory als volgende slices.
 5. **Release:** versie gelijktrekken, GitHub vullen en `v1.2.1` taggen met
    bijgewerkte README/release notes en zip. De EN/NL-stringcatalogus is gevuld;
    volgende stap is native review + datumlabels.

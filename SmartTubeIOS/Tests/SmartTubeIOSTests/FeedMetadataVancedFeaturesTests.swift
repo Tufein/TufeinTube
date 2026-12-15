@@ -332,6 +332,184 @@ struct ChannelSubscriptionStateTests {
     }
 }
 
+// MARK: - Channel tabs (Shorts / Live / Playlists)
+
+@Suite("Channel tab parsers")
+struct ChannelTabParserTests {
+
+    @Test("shortsLockupViewModel reads 2026 secondRow metadata and stays a Short")
+    func shortsSecondRowViewCount() async {
+        let lockup: [String: Any] = [
+            "onTap": [
+                "innertubeCommand": [
+                    "reelWatchEndpoint": [
+                        "videoId": "short123",
+                        "thumbnail": ["thumbnails": [["url": "https://i.ytimg.com/vi/short123/frame0.jpg"]]],
+                    ]
+                ]
+            ],
+            "overlayMetadata": [
+                "primaryText": ["content": "Swinging Christmas"],
+                "secondRow": [
+                    "metadataParts": [["text": ["content": "15K views"]]]
+                ],
+            ],
+        ]
+        let api = InnerTubeAPI()
+        let video = await api.parseShortsLockupViewModel(lockup)
+        #expect(video?.id == "short123")
+        #expect(video?.title == "Swinging Christmas")
+        #expect(video?.viewCount == 15_000)
+        #expect(video?.isShort == true)
+    }
+
+    @Test("Playlist lockups parse id, title, video count and thumbnail")
+    func playlistLockupParsing() async {
+        let lockup: [String: Any] = [
+            "contentId": "PLtest123",
+            "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+            "contentImage": [
+                "collectionThumbnailViewModel": [
+                    "primaryThumbnail": [
+                        "thumbnailViewModel": [
+                            "image": ["sources": [["url": "https://i.ytimg.com/vi/vid1/hqdefault.jpg"]]],
+                            "overlays": [
+                                [
+                                    "thumbnailOverlayBadgeViewModel": [
+                                        "thumbnailBadges": [
+                                            [
+                                                "thumbnailBadgeViewModel": ["text": "3 videos"]
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ],
+                        ]
+                    ]
+                ]
+            ],
+            "metadata": [
+                "lockupMetadataViewModel": ["title": ["content": "My Playlist"]]
+            ],
+        ]
+        let json: [String: Any] = [
+            "contents": [
+                "twoColumnBrowseResultsRenderer": [
+                    "tabs": [
+                        [
+                            "tabRenderer": [
+                                "selected": true,
+                                "content": [
+                                    "sectionListRenderer": [
+                                        "contents": [
+                                            [
+                                                "itemSectionRenderer": [
+                                                    "contents": [
+                                                        [
+                                                            "gridRenderer": [
+                                                                "items": [["lockupViewModel": lockup]]
+                                                            ]
+                                                        ]
+                                                    ]
+                                                ]
+                                            ]
+                                        ]
+                                    ]
+                                ],
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let playlists = await api.parseChannelPlaylistsForTesting(json)
+        #expect(playlists.count == 1)
+        #expect(playlists.first?.id == "PLtest123")
+        #expect(playlists.first?.title == "My Playlist")
+        #expect(playlists.first?.videoCount == 3)
+        #expect(playlists.first?.thumbnailURL != nil)
+    }
+
+    @Test("Selected-tab continuation token is used instead of a header description token")
+    func selectedTabContinuationToken() async {
+        let json: [String: Any] = [
+            "header": [
+                "pageHeaderRenderer": [
+                    "content": [
+                        "pageHeaderViewModel": [
+                            "description": [
+                                "descriptionPreviewViewModel": [
+                                    "rendererContext": [
+                                        "commandContext": [
+                                            "onTap": [
+                                                "innertubeCommand": [
+                                                    "showEngagementPanelEndpoint": [
+                                                        "engagementPanel": [
+                                                            "engagementPanelSectionListRenderer": [
+                                                                "content": [
+                                                                    "sectionListRenderer": [
+                                                                        "contents": [
+                                                                            [
+                                                                                "itemSectionRenderer": [
+                                                                                    "contents": [
+                                                                                        [
+                                                                                            "continuationItemRenderer": [
+                                                                                                "continuationEndpoint": [
+                                                                                                    "continuationCommand": [
+                                                                                                        "token": "header-token"
+                                                                                                    ]
+                                                                                                ]
+                                                                                            ]
+                                                                                        ]
+                                                                                    ]
+                                                                                ]
+                                                                            ]
+                                                                        ]
+                                                                    ]
+                                                                ]
+                                                            ]
+                                                        ]
+                                                    ]
+                                                ]
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ],
+            "contents": [
+                "twoColumnBrowseResultsRenderer": [
+                    "tabs": [
+                        [
+                            "tabRenderer": [
+                                "selected": true,
+                                "content": [
+                                    "richGridRenderer": [
+                                        "contents": [
+                                            ["continuationItemRenderer": [
+                                                "continuationEndpoint": [
+                                                    "continuationCommand": ["token": "tab-token"]
+                                                ]
+                                            ]]
+                                        ]
+                                    ]
+                                ],
+                            ]
+                        ]
+                    ]
+                ]
+            ],
+        ]
+        let api = InnerTubeAPI()
+        let token = await api.channelTabNextPageTokenForTesting(json)
+        #expect(token == "tab-token")
+    }
+}
+
 // MARK: - Comments pagination
 
 @Suite("Comments pagination token")

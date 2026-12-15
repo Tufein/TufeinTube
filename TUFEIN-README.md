@@ -102,6 +102,9 @@ uitgangspunt.
 - **Comments met paginering:** op de watch page kun je meer reacties laden
   dan de eerste pagina, met deduplicatie en retry. Replies/likes/sortering
   volgen later.
+- **Kanaaltabs:** Videos, Shorts, Live, Playlists en About op de
+  kanaalpagina; playlistkaarten openen in de playlistweergave en About
+  toont de volledige beschrijving en statistieken.
 - **Nederlands + Engels:** de UI-stringcatalogus is tweetalig gevuld
   (Nederlands automatisch vertaald; native review en datumlabels volgen).
   De app volgt de systeemtaal.
