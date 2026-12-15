@@ -168,6 +168,7 @@ struct CommentRowView: View {
             .buttonStyle(.plain)
             .disabled(isLikeUpdating)
             .accessibilityIdentifier("comment.likeButton.\(comment.id)")
+            .accessibilityLabel(comment.isLiked ? Text("Unlike") : Text("Like"))
         } else if !comment.likeCount.isEmpty || comment.isLiked {
             HStack(spacing: 4) {
                 Image(systemName: comment.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
@@ -194,6 +195,7 @@ struct CommentRowView: View {
             .buttonStyle(.plain)
             .disabled(isLikeUpdating)
             .accessibilityIdentifier("comment.dislikeButton.\(comment.id)")
+            .accessibilityLabel(comment.isDisliked ? Text("Undislike") : Text("Dislike"))
         } else if comment.isDisliked {
             Image(systemName: "hand.thumbsdown.fill")
                 .font(.caption2)

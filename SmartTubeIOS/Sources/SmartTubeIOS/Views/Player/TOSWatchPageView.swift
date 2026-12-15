@@ -186,6 +186,7 @@ struct TOSWatchPageView: View {
                 channelAvatar(size: 36)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(vm?.channelTitle ?? currentVideo.channelTitle))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(vm?.channelTitle ?? currentVideo.channelTitle)

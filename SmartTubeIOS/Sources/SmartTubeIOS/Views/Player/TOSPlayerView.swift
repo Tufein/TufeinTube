@@ -612,6 +612,7 @@ public struct TOSPlayerView: View {
                         .background(.ultraThinMaterial, in: Circle())
                 }
                 .accessibilityIdentifier("tosPlayer.backButton")
+                .accessibilityLabel("Back")
 
                 Spacer()
 
@@ -636,6 +637,7 @@ public struct TOSPlayerView: View {
                         .background(.ultraThinMaterial, in: Circle())
                 }
                 .accessibilityIdentifier("tosPlayer.landscapeLockButton")
+                .accessibilityLabel(isLandscapeLocked ? Text("Unlock landscape") : Text("Lock landscape"))
             }
             .padding(.top, 8)
             .padding(.horizontal, 16)

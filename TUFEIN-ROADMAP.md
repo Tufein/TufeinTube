@@ -58,7 +58,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | Live streams / live chat | 🟡 | Live video's kunnen afspelen; live chat, DVR en live-specifieke UI ontbreken. |
 | Instellingen | ✅ | Uitgebreid: speler, interface, watch page, SponsorBlock, DeArrow, RYD, parental PIN, reset. |
 | Lokalisatie | 🟡 | **Engels + Nederlands:** stringcatalogus volledig gevuld (361 keys, 360 NL; native review nodig). Relatieve datumlabels zijn nu locale-bewust via `RelativeDateTimeFormatter` (feed + watch page); “Scheduled:”-prefix en resterende hardcoded strings moeten nog. |
-| Toegankelijkheid / iPad | 🟡 | Accessibility-ID's en wat haptics; VoiceOver, Dynamic Type, contrast en iPad/Stage Manager nog uitwerken. |
+| Toegankelijkheid / iPad | 🟡 | Accessibility-ID's + VoiceOver-labels op icon-only knoppen (kaartmenu’s, TOS-topbalk, accountknop, comment-like/dislike, kanaalavatar). Dynamic Type, contrast en iPad/Stage Manager nog uitwerken. |
 | Tests & CI | 🟡 | 115 testbestanden; `just test-unit` heeft een bestaande macOS/TOS-compileblokkade. Geen CI. |
 | Distributie | 🟡 | **Besluit: persoonlijke zip + Xcode-build** (Personal Team), geen TestFlight/App Store. GitHub-repo bestaat maar is nog niet gevuld/getagd. |
 | Documentatie | ✅ | README, release notes, architectuur en deze roadmap. |
@@ -234,7 +234,8 @@ geen extra knoppen op de feedkaarten.
 | ID | Prio | Taak | Gereed als |
 |---|---|---|---|
 | T4.1 | P1 | **Tweetalige localisatie (EN + NL):** stringcatalogus is gevuld (361 keys); relatieve datumlabels zijn locale-bewust (`RelativeDateTimeFormatter`). Nu native review, “Gepland: …”-prefix en resterende hardcoded/ternary-strings. | Taal volgt de systeemtaal; zowel Engels als Nederlands is compleet en gecontroleerd voor dagelijks gebruik. |
-| T4.2 | P1 | VoiceOver-labels, Dynamic Type, contrast en "reduce motion". | VoiceOver kan feed → video → watch page doorlopen; grote tekst breekt layouts niet. |
+| T4.2a | P1 | **VoiceOver-labels** op icon-only controles in de hoofdschermen (meer-opties, terug, landschap-lock, account, like/dislike, kanaalavatar). | **In code gereed**; wacht op Mac-build + VoiceOver-rooktest. |
+| T4.2b | P1 | Dynamic Type, contrast en "reduce motion" uitwerken. | Grote tekst breekt layouts niet; reduce-motion wordt gerespecteerd. |
 | T4.3 | P1 | iPad/Stage Manager: grootteklassen, split view, kolommen, toetsenbord/muis. | Watch page + feed bruikbaar in landscape en mult-task. |
 | T4.4 | P1 | Onboarding en privacy-uitleg: Google-login, SponsorBlock/RYD/DeArrow als externe diensten, geen affiliatie met YouTube. | Bij eerste start duidelijk wat de app doet en welke data waarheen gaat. |
 | T4.5 | P1 | Empty/error/loading-states en skeletons consistent maken. | Geen kale "0 videos"-schermen zonder uitleg/retry. |

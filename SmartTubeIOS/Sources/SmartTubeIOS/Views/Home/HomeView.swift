@@ -286,6 +286,7 @@ public struct HomeView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(auth.isSignedIn ? Text("Account") : Text("Sign in with Google"))
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)

@@ -509,6 +509,7 @@ public struct VideoCardView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("More options")
                 #endif
             }
             .padding(.horizontal, 4)
@@ -573,6 +574,7 @@ public struct VideoCardView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("More options")
             #endif
         }
         .contentShape(Rectangle())

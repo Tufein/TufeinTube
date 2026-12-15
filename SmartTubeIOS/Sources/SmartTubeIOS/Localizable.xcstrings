@@ -28805,6 +28805,72 @@
           }
         }
       }
+    },
+    "More options": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer opties"
+          }
+        }
+      }
+    },
+    "Back": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terug"
+          }
+        }
+      }
+    },
+    "Unlike": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet meer leuk vinden"
+          }
+        }
+      }
+    },
+    "Undislike": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dislike ongedaan maken"
+          }
+        }
+      }
+    },
+    "Lock landscape": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Landschap vergrendelen"
+          }
+        }
+      }
+    },
+    "Unlock landscape": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Landschap ontgrendelen"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
