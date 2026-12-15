@@ -96,6 +96,9 @@ uitgangspunt.
   (toevoegen/volgende), opslaan in playlists, delen op het huidige tijdstip,
   SponsorBlock-indicator, echte kanaalavatar, Watch Later met bevestiging en
   haptics bij Like/Dislike.
+- **Abonneren/afmelden:** in-app subscribe/afmelden op de kanaalpagina en
+  watch page, met de echte abonneestatus uit YouTube en rollback bij een
+  fout. (De bel-instellingen volgen later; zie de roadmap.)
 - **SponsorBlock-tijdlijn & About-branding:** op de watch page staat een
   gekleurde SponsorBlock-tijdlijn boven de hoofdstukken (kleur per categorie,
   tikken springt naar dat punt of naar het segment; te verbergen via

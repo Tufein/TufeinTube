@@ -38,6 +38,9 @@ public struct NextInfo: Sendable, Codable {
     /// Channel subscriber count from videoOwnerRenderer.subscriberCountText
     /// (e.g. "4.57M subscribers").
     public let ownerSubscriberCountText: String?
+    /// Current subscription state of the video's channel when YouTube reports it
+    /// (`videoOwnerRenderer.subscriptionButton.subscribed`). Nil when unknown.
+    public let isChannelSubscribed: Bool?
 
     public init(
         relatedVideos: [Video],
@@ -48,7 +51,8 @@ public struct NextInfo: Sendable, Codable {
         publishedTimeText: String? = nil,
         ownerAvatarURL: URL? = nil,
         likeCountText: String? = nil,
-        ownerSubscriberCountText: String? = nil
+        ownerSubscriberCountText: String? = nil,
+        isChannelSubscribed: Bool? = nil
     ) {
         self.relatedVideos = relatedVideos
         self.likeStatus = likeStatus
@@ -59,6 +63,7 @@ public struct NextInfo: Sendable, Codable {
         self.ownerAvatarURL = ownerAvatarURL
         self.likeCountText = likeCountText
         self.ownerSubscriberCountText = ownerSubscriberCountText
+        self.isChannelSubscribed = isChannelSubscribed
     }
 }
 

@@ -192,18 +192,41 @@ struct TOSWatchPageView: View {
 
             Spacer(minLength: 0)
 
-            Button {
-                openChannel()
-            } label: {
-                Text("Channel")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+            if authService.isSignedIn, let channelId = vm?.channelId, !channelId.isEmpty {
+                Button {
+                    vm?.toggleChannelSubscription()
+                    haptic()
+                } label: {
+                    Text(vm?.channelSubscribed == true ? "Subscribed" : "Subscribe")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(vm?.channelSubscribed == true ? Color.secondary : mint)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(
+                            Capsule().strokeBorder(
+                                (vm?.channelSubscribed == true ? Color.white : mint).opacity(0.3),
+                                lineWidth: 0.8
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(vm?.isUpdatingChannelSubscription == true)
+                .accessibilityIdentifier("tosWatchPage.subscribeButton")
+            } else {
+                Button {
+                    openChannel()
+                } label: {
+                    Text("Channel")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 

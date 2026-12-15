@@ -277,6 +277,61 @@ struct ChannelStatsTests {
     }
 }
 
+// MARK: - Channel subscription state
+
+@Suite("Channel subscription state parsing")
+struct ChannelSubscriptionStateTests {
+
+    @Test("channelRenderer.subscriptionButton.subscribed is parsed")
+    func channelRendererSubscriptionButton() {
+        let json: [String: Any] = ["subscriptionButton": ["subscribed": true]]
+        #expect(channelSubscriptionState(in: json) == true)
+    }
+
+    @Test("subscribeButtonRenderer.subscribed is parsed")
+    func subscribeButtonRendererSubscribed() {
+        let json: [String: Any] = ["subscribeButtonRenderer": ["subscribed": false]]
+        #expect(channelSubscriptionState(in: json) == false)
+    }
+
+    @Test("subscribeButtonViewModel.subscribeButtonContent.subscribeState.subscribed is parsed")
+    func subscribeButtonViewModelState() {
+        let json: [String: Any] = [
+            "subscribeButtonViewModel": [
+                "subscribeButtonContent": [
+                    "subscribeState": ["subscribed": true]
+                ]
+            ]
+        ]
+        #expect(channelSubscriptionState(in: json) == true)
+    }
+
+    @Test("Button titles are used as a fallback")
+    func buttonTitleFallback() {
+        let subscribed: [String: Any] = [
+            "actions": [
+                "actionsRows": [
+                    ["actions": [["buttonViewModel": ["title": "Subscribed"]]]]
+                ]
+            ]
+        ]
+        let subscribe: [String: Any] = [
+            "actions": [
+                "actionsRows": [
+                    ["actions": [["buttonViewModel": ["title": "Subscribe"]]]]
+                ]
+            ]
+        ]
+        #expect(channelSubscriptionState(in: subscribed) == true)
+        #expect(channelSubscriptionState(in: subscribe) == false)
+    }
+
+    @Test("No subscription signal returns nil")
+    func noSignal() {
+        #expect(channelSubscriptionState(in: ["title": ["simpleText": "A channel"]]) == nil)
+    }
+}
+
 // MARK: - Return YouTube Dislike
 
 @Suite("Return YouTube Dislike")

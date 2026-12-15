@@ -50,7 +50,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | DeArrow | ✅ | Titel- en thumbnail-overrides via cache. |
 | Return YouTube Dislike | ✅ | Community-dislikes + ratio-balk, schakelbaar in Settings, met cache/fallback. |
 | Kanaalpagina | 🟡 | Stats + video's + shorts; abonneren, extra tabs (Live/Playlists/About) en kanaalplaylists ontbreken. |
-| Abonneren op kanaal | ⛔ | Alleen lokale "Follow" zonder login; in-app subscribe/unsubscribe en bel-instellingen ontbreken. |
+| Abonneren op kanaal | 🟡 | **Subscribe/afmelden in code** op kanaalpagina en watch page (optimistische UI + rollback, status uit kanaalheader//next); bel-instellingen ontbreken nog; wacht op Mac-build/rooktest. |
 | Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; maken/hernoemen/verwijderen/sorteren ontbreekt. |
 | Comments | 🟡 | Eerste pagina top-level comments (like-aantal wordt getoond); nog geen likes geven, replies, sortering, "show more" per thread of zelf plaatsen. |
 | Library | 🟡 | Subs, geschiedenis, playlists, RSS; een aparte "Liked videos"-sectie ontbreekt. |
@@ -178,7 +178,8 @@ video-player met een feed.
 
 | ID | Prio | Taak | Gereed als |
 |---|---|---|---|
-| T2.1 | P0 | **Abonneren/afmelden + bel-instellingen** op kanaalpagina en watch page (optimistische UI, foutrollback). | Ingelogd abonneren/afmelden werkt en overleeft herstart. |
+| T2.1a | P0 | **Abonneren/afmelden** op kanaalpagina en watch page (optimistische UI, foutrollback, echte status uit de API). | **In code gereed**; wacht op Mac-build + rooktest: in/uit abonneren en herstart. |
+| T2.1b | P0 | **Bel-instellingen** (alleen meldingen / gepersonaliseerd / geen) naast de subscribe-knop. | Bell-menu werkt en overleeft herstart. |
 | T2.2 | P1 | Kanaalpagina-tabs: Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | Tabs laden echte data en pagineren correct. |
 | T2.3 | P1 | Playlistbeheer: maken, hernoemen, verwijderen, volgorde wijzigen en video's verplaatsen. | Volledige CRUD op eigen playlists. |
 | T2.4 | P1 | Comments uitbreiden: paginering, replies, likes, sortering (top/new) en "meer antwoorden". | Minimaal 100 comments + replies leesbaar; duidelijke lege/uitgeschakelde staat. |
@@ -325,8 +326,9 @@ bepaald na de advertentiemeting in T1.1; de spelerkeuze zelf staat vast.
    achtergrond, RYD); vooral de advertentiemeting voor T1.1.
 3. **Code:** `just test-unit`-blokkade oplossen en de nieuwe feed/RYD-tests
    draaien; daarna GitHub Actions toevoegen.
-4. **Code (parallel):** abonneren/afmelden + kanaaltabs als eerste
-   pariteitslice, en tegelijk gestures/speed-memory als eerste Vanced-slice.
+4. **Code (parallel):** abonneren/afmelden is in code gereed; nu de
+   bel-instellingen + kanaaltabs als volgende pariteitsslice, en tegelijk
+   gestures/speed-memory als eerste Vanced-slice.
 5. **Release:** versie gelijktrekken, GitHub vullen en `v1.2.1` taggen met
    bijgewerkte README/release notes en zip; daarna de EN/NL-localisatie starten.
 

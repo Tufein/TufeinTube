@@ -19,6 +19,11 @@
 - **Return YouTube Dislike:** instelbaar onder Instellingen > Return YouTube
   Dislike. Toont de geschatte dislikes en een like/dislike-ratiobalk op de
   watch page (bron: returnyoutubedislikeapi.com, met cache).
+- **Abonneren/afmelden:** op de kanaalpagina en watch page kun je nu
+  in-app abonneren en afmelden, met optimistische UI en rollback bij een
+  fout. De abonneestatus wordt uit de kanaalheader en `/next` gelezen.
+  (Moet nog op de Mac gebouwd en gerookt worden.) De bel-instellingen
+  volgen in een latere slice.
 - **Extra opties:** "Keep Screen On While Playing" (Instellingen > Player)
   en "Show Description" (Instellingen > Watch Page).
 - **Fix kanaalvideo's/Shorts:** de lockup-parser laat de eerste metadata-regel

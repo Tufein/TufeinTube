@@ -33,6 +33,25 @@ extension InnerTubeAPI {
         _ = try await postTV(endpoint: "like/removelike", body: body)
     }
 
+    /// Subscribes to a channel (requires authentication).
+    /// Mirrors Android's SubscribePresenter → `subscription/subscribe`.
+    /// Verified request shape (YouTube.js SubscribeEndpoint, 2026): `{ channelIds: [UC…] }`.
+    public func subscribe(channelId: String) async throws {
+        var body = makeBody(client: tvClientContext)
+        body["channelIds"] = [channelId]
+        _ = try await postTV(endpoint: "subscription/subscribe", body: body)
+        tubeLog.notice("subscribe channelId=\(channelId, privacy: .public)")
+    }
+
+    /// Unsubscribes from a channel (requires authentication).
+    /// Mirrors Android's SubscribePresenter → `subscription/unsubscribe`.
+    public func unsubscribe(channelId: String) async throws {
+        var body = makeBody(client: tvClientContext)
+        body["channelIds"] = [channelId]
+        _ = try await postTV(endpoint: "subscription/unsubscribe", body: body)
+        tubeLog.notice("unsubscribe channelId=\(channelId, privacy: .public)")
+    }
+
     /// Adds a video to the authenticated user's Watch Later playlist (id "WL").
     /// Uses the TVHTML5 client's `browse_edit_playlist` endpoint with ACTION_ADD_VIDEO,
     /// mirroring the Android SmartTube `PlaylistPresenter` → `ACTION_ADD_VIDEO` flow.
@@ -193,7 +212,8 @@ extension InnerTubeAPI {
                 relatedVideos: videos, likeStatus: status, chapters: chapters,
                 viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
                 publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
-                likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText
+                likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText,
+                isChannelSubscribed: meta.isChannelSubscribed
             )
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
@@ -207,7 +227,8 @@ extension InnerTubeAPI {
                 relatedVideos: videos, likeStatus: .none, chapters: chapters,
                 viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
                 publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
-                likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText
+                likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText,
+                isChannelSubscribed: meta.isChannelSubscribed
             )
         }
     }
@@ -224,6 +245,7 @@ extension InnerTubeAPI {
         var ownerAvatarURL: URL?
         var ownerSubscriberCountText: String?
         var likeCountText: String?
+        var isChannelSubscribed: Bool?
     }
 
     /// Extracts the like count title ("19M") from a WEB `/next` like button view model.
@@ -331,6 +353,12 @@ extension InnerTubeAPI {
                             !subs.isEmpty
                         {
                             result.ownerSubscriberCountText = subs
+                        }
+                        if result.isChannelSubscribed == nil,
+                            let subscriptionButton = owner["subscriptionButton"] as? [String: Any],
+                            let subscribed = subscriptionButton["subscribed"] as? Bool
+                        {
+                            result.isChannelSubscribed = subscribed
                         }
                     }
                 }

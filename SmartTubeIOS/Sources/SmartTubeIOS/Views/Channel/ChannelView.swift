@@ -21,6 +21,9 @@ public struct ChannelView: View {
     @State private var channelDestination: ChannelDestination?
     @State private var filter: ChannelFilter = .all
     @State private var isFollowedLocally = false
+    @State private var isSubscribed = false
+    @State private var isUpdatingSubscription = false
+    @State private var subscriptionError: String?
     @Environment(SettingsStore.self) private var store
     @Environment(AuthService.self) private var auth
     @Environment(\.innerTubeAPI) private var api
@@ -46,8 +49,12 @@ public struct ChannelView: View {
         .navigationTitle(vm.channel?.title ?? "Channel")
         .onAppear { vm.load(channelId: channelId) }
         .task(id: vm.channel?.id) {
-            guard let id = vm.channel?.id else { return }
-            isFollowedLocally = await LocalSubscriptionStore.shared.isFollowing(id)
+            guard let channel = vm.channel else { return }
+            isFollowedLocally = await LocalSubscriptionStore.shared.isFollowing(channel.id)
+            isSubscribed = channel.isSubscribed
+        }
+        .onChange(of: vm.channel?.isSubscribed) { _, newValue in
+            if let newValue { isSubscribed = newValue }
         }
         #if !os(iOS) && !os(macOS)
         .fullScreenCover(item: $selectedVideo) { video in
@@ -292,7 +299,30 @@ public struct ChannelView: View {
                 }
             }
             Spacer()
-            if !auth.isSignedIn {
+            if auth.isSignedIn {
+                Button {
+                    Task { await toggleSubscription(channel) }
+                } label: {
+                    Text(isSubscribed ? "Subscribed" : "Subscribe")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(isSubscribed ? Color.secondary : Color.red)
+                .disabled(isUpdatingSubscription)
+                .accessibilityIdentifier("channel.subscribeButton")
+                .alert(
+                    "Could Not Update Subscription",
+                    isPresented: Binding(
+                        get: { subscriptionError != nil },
+                        set: { if !$0 { subscriptionError = nil } }
+                    )
+                ) {
+                    Button("OK", role: .cancel) { subscriptionError = nil }
+                } message: {
+                    Text(subscriptionError ?? "")
+                }
+            } else {
                 Button {
                     Task { await toggleFollow(channel) }
                 } label: {
@@ -308,6 +338,24 @@ public struct ChannelView: View {
         .padding()
         .background(.background)
         .accessibilityIdentifier("channel.header")
+    }
+
+    private func toggleSubscription(_ channel: Channel) async {
+        guard auth.isSignedIn, !isUpdatingSubscription else { return }
+        let target = !isSubscribed
+        isSubscribed = target
+        isUpdatingSubscription = true
+        defer { isUpdatingSubscription = false }
+        do {
+            if target {
+                try await api.subscribe(channelId: channel.id)
+            } else {
+                try await api.unsubscribe(channelId: channel.id)
+            }
+        } catch {
+            isSubscribed = !target
+            subscriptionError = error.localizedDescription
+        }
     }
 
     private func toggleFollow(_ channel: Channel) async {

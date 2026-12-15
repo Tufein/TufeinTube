@@ -191,6 +191,10 @@ final class TOSPlayerViewModel: NSObject {
     var resolvedLikeCountText: String?
     /// Channel subscriber count from `/next` (e.g. "4.57M subscribers").
     var resolvedOwnerSubscriberCountText: String?
+    /// Current subscription state for the playing video's channel (optimistic after tap).
+    var channelSubscribed: Bool = false
+    /// True while subscribe/unsubscribe is in flight.
+    var isUpdatingChannelSubscription: Bool = false
     /// Community dislike estimate from Return YouTube Dislike (when enabled).
     var rydVote: ReturnYouTubeDislikeVote?
     /// Playlist context passed from `Video.playlistId`/`playlistIndex`. Non-nil

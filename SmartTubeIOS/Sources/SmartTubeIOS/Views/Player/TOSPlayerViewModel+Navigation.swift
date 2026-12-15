@@ -175,6 +175,7 @@ extension TOSPlayerViewModel {
         if let url = info.ownerAvatarURL { resolvedOwnerAvatarURL = url }
         if let likeCount = info.likeCountText, !likeCount.isEmpty { resolvedLikeCountText = likeCount }
         if let subs = info.ownerSubscriberCountText, !subs.isEmpty { resolvedOwnerSubscriberCountText = subs }
+        if let subscribed = info.isChannelSubscribed { channelSubscribed = subscribed }
     }
 
     /// Removes the current video and any already-seen videos from a candidate list.

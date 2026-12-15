@@ -260,6 +260,7 @@ extension InnerTubeAPI {
             return channelId
         }()
 
+        let isSubscribed = channelSubscriptionState(in: header ?? [:]) ?? false
         let channel = Channel(
             id: resolvedChannelId,
             title: title,
@@ -267,7 +268,8 @@ extension InnerTubeAPI {
             thumbnailURL: thumbURL,
             subscriberCount: subscribers,
             videoCount: videoCount,
-            handle: handle
+            handle: handle,
+            isSubscribed: isSubscribed
         )
         let videoGroup = try parseVideoGroup(from: json, title: title)
         return (channel, videoGroup)
@@ -434,7 +436,8 @@ extension InnerTubeAPI {
                 thumbnailURL: thumbURL,
                 subscriberCount: subscriberCount,
                 videoCount: videoCount,
-                handle: handle
+                handle: handle,
+                isSubscribed: channelSubscriptionState(in: renderer) ?? false
             )
         }
 
@@ -617,4 +620,88 @@ extension InnerTubeAPI {
         tubeLog.notice("parseSubscribedChannels → \(channels.count, privacy: .public) unique channels")
         return channels
     }
+}
+
+// MARK: – Channel subscription state
+
+/// Best-effort current subscription state from a channel header or channelRenderer.
+/// Handles the 2026 `subscriptionButton.subscribed` field (verified live in WEB search
+/// channelRenderer JSON), the older `subscribeButtonRenderer.subscribed`, the
+/// `subscribeButtonViewModel.subscribeButtonContent.subscribeState.subscribed` shape,
+/// and finally the visible button title ("Subscribed" / "Subscribe").
+/// Returns nil when the response carries no subscription signal at all.
+func channelSubscriptionState(in json: [String: Any]) -> Bool? {
+    var result: Bool? = nil
+
+    func text(of value: Any?) -> String? {
+        guard let dict = value as? [String: Any] else { return nil }
+        if let simple = dict["simpleText"] as? String { return simple }
+        if let runs = dict["runs"] as? [[String: Any]] {
+            return runs.compactMap { $0["text"] as? String }.joined()
+        }
+        return nil
+    }
+
+    func walk(_ obj: Any, depth: Int) {
+        guard result == nil, depth < 40 else { return }
+        if let dict = obj as? [String: Any] {
+            if let subscriptionButton = dict["subscriptionButton"] as? [String: Any],
+                let subscribed = subscriptionButton["subscribed"] as? Bool
+            {
+                result = subscribed
+                return
+            }
+            if let renderer = dict["subscribeButtonRenderer"] as? [String: Any],
+                let subscribed = renderer["subscribed"] as? Bool
+            {
+                result = subscribed
+                return
+            }
+            if let viewModel = dict["subscribeButtonViewModel"] as? [String: Any] {
+                if let content = viewModel["subscribeButtonContent"] as? [String: Any],
+                    let state = content["subscribeState"] as? [String: Any],
+                    let subscribed = state["subscribed"] as? Bool
+                {
+                    result = subscribed
+                    return
+                }
+                if text(of: viewModel["buttonText"]).map({ $0.lowercased().contains("subscribed") }) == true {
+                    result = true
+                    return
+                }
+            }
+            if let button = dict["buttonViewModel"] as? [String: Any],
+                let title = button["title"] as? String
+            {
+                let lower = title.lowercased()
+                if lower.contains("subscribed") {
+                    result = true
+                    return
+                }
+                if lower == "subscribe" {
+                    result = false
+                    return
+                }
+            }
+            if let button = dict["buttonRenderer"] as? [String: Any],
+                let label = text(of: button["text"])
+            {
+                let lower = label.lowercased()
+                if lower.contains("subscribed") {
+                    result = true
+                    return
+                }
+                if lower == "subscribe" {
+                    result = false
+                    return
+                }
+            }
+            for value in dict.values { walk(value, depth: depth + 1) }
+        } else if let arr = obj as? [Any] {
+            for item in arr { walk(item, depth: depth + 1) }
+        }
+    }
+
+    walk(json, depth: 0)
+    return result
 }
