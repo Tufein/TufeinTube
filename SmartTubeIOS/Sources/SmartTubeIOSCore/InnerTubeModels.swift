@@ -94,6 +94,9 @@ public struct Comment: Sendable, Identifiable {
     public let replyLevel: Int
     /// Continuation token to fetch the first page of replies (top-level comments only).
     public let replyToken: String?
+    /// Server-supplied `createReplyParams` for posting a reply (signed-in responses
+    /// only). Nil for anonymous fetches; posting then uses locally built params.
+    public let replyParams: String?
 
     public init(
         id: String,
@@ -105,7 +108,8 @@ public struct Comment: Sendable, Identifiable {
         isLiked: Bool,
         replyCount: Int? = nil,
         replyLevel: Int = 0,
-        replyToken: String? = nil
+        replyToken: String? = nil,
+        replyParams: String? = nil
     ) {
         self.id = id
         self.author = author
@@ -117,6 +121,7 @@ public struct Comment: Sendable, Identifiable {
         self.replyCount = replyCount
         self.replyLevel = replyLevel
         self.replyToken = replyToken
+        self.replyParams = replyParams
     }
 }
 

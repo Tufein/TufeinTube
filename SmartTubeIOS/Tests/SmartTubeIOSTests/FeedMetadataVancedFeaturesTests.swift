@@ -390,6 +390,72 @@ struct CommentLikesSortingTests {
     }
 }
 
+// MARK: - Posting comments
+
+@Suite("Comment create params")
+struct CommentCreateParamsTests {
+
+    @Test("Top-level createCommentParams matches the protobuf encoding")
+    func topLevelParams() {
+        let params = InnerTubeAPI.createCommentParams(videoId: "dQw4w9WgXcQ", commentId: nil)
+        #expect(params == "EgtkUXc0dzlXZ1hjUSoCCABQBw%3D%3D")
+    }
+
+    @Test("Reply createCommentParams includes the parent comment id field")
+    func replyParams() {
+        let params = InnerTubeAPI.createCommentParams(
+            videoId: "dQw4w9WgXcQ", commentId: "UgzKYksqeQ5gA3t0g0F4AaABAg")
+        #expect(params == "EgtkUXc0dzlXZ1hjUSIaVWd6S1lrc3FlUTVnQTN0MGcwRjRBYUFCQWcqAggAUAc%3D")
+    }
+
+    @Test("Server createReplyParams are found under the toolbar surface replyCommand")
+    func serverReplyParamsParsing() async {
+        let json: [String: Any] = [
+            "frameworkUpdates": [
+                "entityBatchUpdate": [
+                    "mutations": [
+                        [
+                            "payload": [
+                                "engagementToolbarSurfaceEntityPayload": [
+                                    "key": "surface-1",
+                                    "replyCommand": [
+                                        "dialogCommand": [
+                                            "createCommentReplyEndpoint": [
+                                                "createReplyParams": "server-reply-params"
+                                            ]
+                                        ]
+                                    ],
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ],
+            "onResponseReceivedEndpoints": [
+                [
+                    "reloadContinuationItemsCommand": [
+                        "continuationItems": [
+                            [
+                                "commentThreadRenderer": [
+                                    "commentViewModel": [
+                                        "commentViewModel": [
+                                            "commentId": "comment-1",
+                                            "toolbarSurfaceKey": "surface-1",
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ],
+        ]
+        let api = InnerTubeAPI()
+        let params = await api.parseCommentReplyParamsForTesting(json)
+        #expect(params["comment-1"] == "server-reply-params")
+    }
+}
+
 // MARK: - Comment replies
 
 @Suite("Comment replies parsing")

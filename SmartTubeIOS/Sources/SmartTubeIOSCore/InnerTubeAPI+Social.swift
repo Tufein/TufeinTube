@@ -312,10 +312,87 @@ extension InnerTubeAPI {
         let body = makeBody(client: webClientContext, continuationToken: continuationToken)
         let data = try await post(endpoint: "next", body: body)
         let replyTokens = parseCommentReplyTokens(from: data)
-        let comments = parseComments(from: data, replyTokens: replyTokens)
+        let replyParams = parseCommentReplyParams(from: data)
+        let comments = parseComments(from: data, replyTokens: replyTokens, replyParams: replyParams)
         let commentsWithVotes = await applyingTVCommentVotes(to: comments, continuationToken: continuationToken)
         let nextToken = parseCommentsNextPageToken(from: data)
         return CommentsPage(comments: commentsWithVotes, nextPageToken: nextToken)
+    }
+
+    /// Posts a top-level comment (requires authentication).
+    /// `createCommentParams` is built locally as protobuf
+    /// `{2: videoId, 5: {1: 0}, 10: 7}` — the same shape YouTube's composer sends.
+    public func postComment(videoId: String, text: String) async throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw APIError.unavailable("Enter a comment first.") }
+        var body = makeBody(client: tvClientContext)
+        body["createCommentParams"] = Self.createCommentParams(videoId: videoId, commentId: nil)
+        body["commentText"] = trimmed
+        let data = try await postTV(endpoint: "comment/create_comment", body: body)
+        if data["error"] != nil { throw APIError.unavailable("YouTube refused the comment.") }
+        tubeLog.notice("postComment videoId=\(videoId, privacy: .public) chars=\(trimmed.count, privacy: .public)")
+    }
+
+    /// Posts a reply (requires authentication). Prefers the server-supplied
+    /// `createReplyParams` (`comment/create_comment_reply`); falls back to locally
+    /// built params (`{2: videoId, 4: parentId, 5: {1: 0}, 10: 7}`) sent to
+    /// `comment/create_comment`, mirroring youtube.com's older reply box.
+    public func postReply(
+        videoId: String, parentCommentId: String, text: String, replyParams: String?
+    ) async throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw APIError.unavailable("Enter a reply first.") }
+        var body = makeBody(client: tvClientContext)
+        body["commentText"] = trimmed
+        let endpoint: String
+        if let replyParams, !replyParams.isEmpty {
+            body["createReplyParams"] = replyParams
+            endpoint = "comment/create_comment_reply"
+        } else {
+            body["createCommentParams"] = Self.createCommentParams(videoId: videoId, commentId: parentCommentId)
+            endpoint = "comment/create_comment"
+        }
+        let data = try await postTV(endpoint: endpoint, body: body)
+        if data["error"] != nil { throw APIError.unavailable("YouTube refused the reply.") }
+        tubeLog.notice(
+            "postReply parent=\(parentCommentId, privacy: .public) endpoint=\(endpoint, privacy: .public)"
+        )
+    }
+
+    /// Builds the protobuf `createCommentParams` token: `{2: videoId, [4: commentId],
+    /// 5: {1: 0}, 10: 7}`, base64-encoded with `=` → `%3D` (verified against the
+    /// composer command shape used by youtube.com / OmegaTube).
+    nonisolated static func createCommentParams(videoId: String, commentId: String?) -> String {
+        func appendVarint(_ value: UInt64, to data: inout Data) {
+            var v = value
+            while v >= 0x80 {
+                data.append(UInt8((v & 0x7f) | 0x80))
+                v >>= 7
+            }
+            data.append(UInt8(v))
+        }
+        func appendVarintField(_ field: Int, _ value: UInt64, to data: inout Data) {
+            appendVarint(UInt64(field) << 3, to: &data)
+            appendVarint(value, to: &data)
+        }
+        func appendStringField(_ field: Int, _ value: String, to data: inout Data) {
+            let bytes = Array(value.utf8)
+            appendVarint((UInt64(field) << 3) | 2, to: &data)
+            appendVarint(UInt64(bytes.count), to: &data)
+            data.append(contentsOf: bytes)
+        }
+        var data = Data()
+        appendStringField(2, videoId, to: &data)
+        if let commentId, !commentId.isEmpty {
+            appendStringField(4, commentId, to: &data)
+        }
+        var inner = Data()
+        appendVarintField(1, 0, to: &inner)
+        appendVarint((5 << 3) | 2, to: &data)
+        appendVarint(UInt64(inner.count), to: &data)
+        data.append(inner)
+        appendVarintField(10, 7, to: &data)
+        return data.base64EncodedString().replacingOccurrences(of: "=", with: "%3D")
     }
 
     /// Likes or unlikes a comment (requires authentication).
@@ -393,6 +470,10 @@ extension InnerTubeAPI {
 
     func parseCommentsForTesting(_ json: [String: Any], replyTokens: [String: String]) -> [Comment] {
         parseComments(from: json, replyTokens: replyTokens)
+    }
+
+    func parseCommentReplyParamsForTesting(_ json: [String: Any]) -> [String: String] {
+        parseCommentReplyParams(from: json)
     }
 
     // MARK: - Watch metadata (real `/next` response)
@@ -840,8 +921,82 @@ extension InnerTubeAPI {
         }
     }
 
+    /// Server-supplied `createReplyParams` per comment, found under the toolbar
+    /// surface's replyCommand (signed-in responses only; the deep search tolerates
+    /// the dialog endpoint nesting). Anonymous pages have sign-in modals instead.
+    private func parseCommentReplyParams(from json: [String: Any]) -> [String: String] {
+        func deepFindString(_ obj: Any, key: String, depth: Int) -> String? {
+            guard depth < 20 else { return nil }
+            if let dict = obj as? [String: Any] {
+                if let value = dict[key] as? String, !value.isEmpty { return value }
+                for value in dict.values {
+                    if let found = deepFindString(value, key: key, depth: depth + 1) { return found }
+                }
+            } else if let arr = obj as? [Any] {
+                for item in arr {
+                    if let found = deepFindString(item, key: key, depth: depth + 1) { return found }
+                }
+            }
+            return nil
+        }
+
+        var surfaces: [String: [String: Any]] = [:]
+        var surfaceKeyByComment: [String: String] = [:]
+        if let frameworkUpdates = json["frameworkUpdates"] as? [String: Any],
+            let entityBatch = frameworkUpdates["entityBatchUpdate"] as? [String: Any],
+            let mutations = entityBatch["mutations"] as? [[String: Any]]
+        {
+            for mutation in mutations {
+                guard let payload = mutation["payload"] as? [String: Any],
+                    let surface = payload["engagementToolbarSurfaceEntityPayload"] as? [String: Any],
+                    let key = surface["key"] as? String
+                else { continue }
+                surfaces[key] = surface
+            }
+        }
+        func collectSurfaceKeys(items: [[String: Any]]) {
+            for item in items {
+                let viewModel: [String: Any]? = {
+                    if let thread = item["commentThreadRenderer"] as? [String: Any] {
+                        return (thread["commentViewModel"] as? [String: Any])?["commentViewModel"] as? [String: Any]
+                    }
+                    return item["commentViewModel"] as? [String: Any]
+                }()
+                guard let viewModel,
+                    let commentId = viewModel["commentId"] as? String,
+                    let surfaceKey = viewModel["toolbarSurfaceKey"] as? String
+                else { continue }
+                surfaceKeyByComment[commentId] = surfaceKey
+            }
+        }
+        let endpoints = json["onResponseReceivedEndpoints"] as? [[String: Any]] ?? []
+        for endpoint in endpoints {
+            if let command = endpoint["reloadContinuationItemsCommand"] as? [String: Any],
+                let items = command["continuationItems"] as? [[String: Any]]
+            {
+                collectSurfaceKeys(items: items)
+            }
+            if let action = endpoint["appendContinuationItemsAction"] as? [String: Any],
+                let items = action["continuationItems"] as? [[String: Any]]
+            {
+                collectSurfaceKeys(items: items)
+            }
+        }
+        var params: [String: String] = [:]
+        for (commentId, surfaceKey) in surfaceKeyByComment {
+            guard let surface = surfaces[surfaceKey],
+                let replyCommand = surface["replyCommand"],
+                let value = deepFindString(replyCommand, key: "createReplyParams", depth: 0)
+            else { continue }
+            params[commentId] = value
+        }
+        return params
+    }
+
     /// Parses `commentRenderer` objects from a comments continuation `/next` response.
-    private func parseComments(from json: [String: Any], replyTokens: [String: String] = [:]) -> [Comment] {
+    private func parseComments(
+        from json: [String: Any], replyTokens: [String: String] = [:], replyParams: [String: String] = [:]
+    ) -> [Comment] {
         var comments: [Comment] = []
 
         // New entity-based format (YouTube InnerTube v2):
@@ -898,7 +1053,8 @@ extension InnerTubeAPI {
                         isLiked: isLiked,
                         replyCount: replyCount,
                         replyLevel: replyLevel,
-                        replyToken: replyLevel == 0 ? replyTokens[id] : nil
+                        replyToken: replyLevel == 0 ? replyTokens[id] : nil,
+                        replyParams: replyParams[id]
                     ))
             }
             if !comments.isEmpty {

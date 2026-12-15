@@ -41,6 +41,9 @@ struct TOSWatchPageView: View {
     @State private var didSaveToWatchLater = false
     @State private var playlistPickerMode: PlaylistPickerSheet.Mode?
     @State private var showAllComments = false
+    @State private var commentDraft = ""
+    @State private var replyingToCommentId: String?
+    @State private var replyDraft = ""
 
     private var vm: TOSPlayerViewModel? { tosState.vm }
     /// Tracks the current video across swipes: `video` is the initially presented
@@ -377,6 +380,20 @@ struct TOSWatchPageView: View {
             }
 
             if let vm {
+                if authService.isSignedIn {
+                    commentComposerRow(
+                        text: $commentDraft,
+                        placeholder: "Add a comment…",
+                        isPosting: vm.comments.isPosting,
+                        errorMessage: vm.comments.postErrorMessage,
+                        onPost: {
+                            Task {
+                                if await vm.postComment(text: commentDraft) { commentDraft = "" }
+                            }
+                        },
+                        idPrefix: "tosWatchPage.commentComposer"
+                    )
+                }
                 if vm.comments.comments.isEmpty {
                     if vm.comments.isLoading {
                         ProgressView().frame(maxWidth: .infinity)
@@ -503,6 +520,49 @@ private extension TOSWatchPageView {
 
     // MARK: Comment threads
 
+    func commentComposerRow(
+        text: Binding<String>,
+        placeholder: LocalizedStringKey,
+        isPosting: Bool,
+        errorMessage: String? = nil,
+        onPost: @escaping () -> Void,
+        onCancel: (() -> Void)? = nil,
+        idPrefix: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                TextField(placeholder, text: text)
+                    .disabled(isPosting)
+                    .accessibilityIdentifier("\(idPrefix)Field")
+                if isPosting {
+                    ProgressView().controlSize(.small)
+                }
+                Button("Post") { onPost() }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(mint)
+                    .disabled(isPosting || text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("\(idPrefix)PostButton")
+                if let onCancel {
+                    Button("Cancel", role: .cancel) { onCancel() }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let errorMessage, !errorMessage.isEmpty {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("\(idPrefix)Error")
+            }
+        }
+        .padding(10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
+        )
+    }
+
     @ViewBuilder
     func commentThread(_ comment: Comment, vm: TOSPlayerViewModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -512,6 +572,42 @@ private extension TOSWatchPageView {
                     ? { vm.toggleCommentLike(for: comment.id) } : nil,
                 isLikeUpdating: vm.comments.isLiking(comment.id)
             )
+            if authService.isSignedIn {
+                Button {
+                    replyingToCommentId = comment.id
+                    replyDraft = ""
+                } label: {
+                    Text("Reply")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(mint)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 46)
+                .accessibilityIdentifier("tosWatchPage.replyButton.\(comment.id)")
+                if replyingToCommentId == comment.id {
+                    commentComposerRow(
+                        text: $replyDraft,
+                        placeholder: "Add a reply…",
+                        isPosting: vm.comments.isPosting,
+                        errorMessage: vm.comments.postErrorMessage,
+                        onPost: {
+                            let target = comment
+                            Task {
+                                if await vm.postReply(text: replyDraft, root: comment, repliedTo: target) {
+                                    replyingToCommentId = nil
+                                    replyDraft = ""
+                                }
+                            }
+                        },
+                        onCancel: {
+                            replyingToCommentId = nil
+                            replyDraft = ""
+                        },
+                        idPrefix: "tosWatchPage.replyComposer"
+                    )
+                    .padding(.leading, 46)
+                }
+            }
             if comment.replyLevel == 0, comment.replyToken != nil {
                 replySection(for: comment, vm: vm)
             }
@@ -553,12 +649,50 @@ private extension TOSWatchPageView {
                     .padding(.leading, 46)
                 } else {
                     ForEach(replies) { reply in
-                        CommentRowView(
-                            comment: reply,
-                            onToggleLike: authService.isSignedIn
-                                ? { vm.toggleCommentLike(for: reply.id) } : nil,
-                            isLikeUpdating: vm.comments.isLiking(reply.id)
-                        )
+                        VStack(alignment: .leading, spacing: 6) {
+                            CommentRowView(
+                                comment: reply,
+                                onToggleLike: authService.isSignedIn
+                                    ? { vm.toggleCommentLike(for: reply.id) } : nil,
+                                isLikeUpdating: vm.comments.isLiking(reply.id)
+                            )
+                            if authService.isSignedIn {
+                                Button {
+                                    replyingToCommentId = reply.id
+                                    replyDraft = ""
+                                } label: {
+                                    Text("Reply")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(mint)
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.leading, 46)
+                                .accessibilityIdentifier("tosWatchPage.replyButton.\(reply.id)")
+                                if replyingToCommentId == reply.id {
+                                    commentComposerRow(
+                                        text: $replyDraft,
+                                        placeholder: "Add a reply…",
+                                        isPosting: vm.comments.isPosting,
+                                        errorMessage: vm.comments.postErrorMessage,
+                                        onPost: {
+                                            let target = reply
+                                            Task {
+                                                if await vm.postReply(text: replyDraft, root: comment, repliedTo: target) {
+                                                    replyingToCommentId = nil
+                                                    replyDraft = ""
+                                                }
+                                            }
+                                        },
+                                        onCancel: {
+                                            replyingToCommentId = nil
+                                            replyDraft = ""
+                                        },
+                                        idPrefix: "tosWatchPage.replyComposer"
+                                    )
+                                    .padding(.leading, 46)
+                                }
+                            }
+                        }
                         .padding(.leading, 44)
                     }
                     if vm.comments.hasMoreReplies(for: comment.id) && !loading {

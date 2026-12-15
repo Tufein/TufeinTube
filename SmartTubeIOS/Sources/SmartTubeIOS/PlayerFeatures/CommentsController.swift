@@ -31,6 +31,59 @@ final class CommentsController {
     private(set) var loadingReplyIDs: Set<String> = []
     private(set) var failedReplyIDs: Set<String> = []
     private var likingCommentIDs: Set<String> = []
+    private(set) var isPosting = false
+    private(set) var postErrorMessage: String?
+
+    // MARK: Posting
+
+    /// Posts a top-level comment, then reloads the first page so YouTube's own
+    /// ordering/visibility rules apply. Returns false on empty/failure (error logged).
+    func postComment(text: String, videoId: String) async -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isPosting else { return false }
+        isPosting = true
+        postErrorMessage = nil
+        defer { isPosting = false }
+        do {
+            try await api.postComment(videoId: videoId, text: trimmed)
+        } catch {
+            logError("postComment failed: \(String(describing: error))")
+            postErrorMessage = error.localizedDescription
+            return false
+        }
+        comments = []
+        nextPageToken = nil
+        resetReplyState()
+        loadInitialPage(videoId: videoId)
+        return true
+    }
+
+    /// Posts a reply to `repliedTo` inside thread `root`, then reloads that
+    /// thread's first reply page (YouTube decides visibility/ordering).
+    func postReply(text: String, videoId: String, root: Comment, repliedTo: Comment) async -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isPosting else { return false }
+        isPosting = true
+        postErrorMessage = nil
+        defer { isPosting = false }
+        do {
+            try await api.postReply(
+                videoId: videoId,
+                parentCommentId: repliedTo.id,
+                text: trimmed,
+                replyParams: repliedTo.replyParams
+            )
+        } catch {
+            logError("postReply failed: \(String(describing: error))")
+            postErrorMessage = error.localizedDescription
+            return false
+        }
+        repliesByParent.removeValue(forKey: root.id)
+        if let token = root.replyToken { replyNextTokens[root.id] = token }
+        expandedReplyIDs.insert(root.id)
+        loadReplyPage(parentId: root.id)
+        return true
+    }
 
     private let api: InnerTubeAPI
     private let logError: (String) -> Void
