@@ -214,15 +214,17 @@ final class CommentsController {
     }
 
     /// Optimistically toggles like state, then sends the TV-auth comment action.
-    /// Rolls back the like flag/count if YouTube refuses the request.
+    /// Liking clears a dislike (YouTube's tri-state toolbar). Rolls back on failure.
     func toggleLike(for commentId: String, videoId: String) {
         guard !likingCommentIDs.contains(commentId), let existing = findComment(id: commentId) else { return }
         let target = !existing.isLiked
         let previousLiked = existing.isLiked
+        let previousDisliked = existing.isDisliked
         let previousCount = existing.likeCount
         likingCommentIDs.insert(commentId)
         mutateComment(id: commentId) { comment in
             comment.isLiked = target
+            if target { comment.isDisliked = false }
             if let count = Int(comment.likeCount) {
                 comment.likeCount = "\(max(0, count + (target ? 1 : -1)))"
             }
@@ -235,6 +237,39 @@ final class CommentsController {
                 logError("setCommentLiked failed: \(String(describing: error))")
                 mutateComment(id: commentId) { comment in
                     comment.isLiked = previousLiked
+                    comment.isDisliked = previousDisliked
+                    comment.likeCount = previousCount
+                }
+            }
+        }
+    }
+
+    /// Optimistically toggles dislike state (clears like when disliking), with rollback.
+    func toggleDislike(for commentId: String, videoId: String) {
+        guard !likingCommentIDs.contains(commentId), let existing = findComment(id: commentId) else { return }
+        let target = !existing.isDisliked
+        let previousLiked = existing.isLiked
+        let previousDisliked = existing.isDisliked
+        let previousCount = existing.likeCount
+        likingCommentIDs.insert(commentId)
+        mutateComment(id: commentId) { comment in
+            comment.isDisliked = target
+            if target && comment.isLiked {
+                comment.isLiked = false
+                if let count = Int(comment.likeCount) {
+                    comment.likeCount = "\(max(0, count - 1))"
+                }
+            }
+        }
+        Task {
+            defer { likingCommentIDs.remove(commentId) }
+            do {
+                try await api.setCommentDisliked(videoId: videoId, commentId: commentId, disliked: target)
+            } catch {
+                logError("setCommentDisliked failed: \(String(describing: error))")
+                mutateComment(id: commentId) { comment in
+                    comment.isLiked = previousLiked
+                    comment.isDisliked = previousDisliked
                     comment.likeCount = previousCount
                 }
             }

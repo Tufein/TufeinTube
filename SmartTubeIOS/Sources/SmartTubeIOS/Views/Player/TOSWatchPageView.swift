@@ -575,6 +575,8 @@ private extension TOSWatchPageView {
                 comment: comment,
                 onToggleLike: authService.isSignedIn
                     ? { vm.toggleCommentLike(for: comment.id) } : nil,
+                onToggleDislike: authService.isSignedIn
+                    ? { vm.toggleCommentDislike(for: comment.id) } : nil,
                 isLikeUpdating: vm.comments.isLiking(comment.id)
             )
             if authService.isSignedIn {
@@ -659,6 +661,8 @@ private extension TOSWatchPageView {
                                 comment: reply,
                                 onToggleLike: authService.isSignedIn
                                     ? { vm.toggleCommentLike(for: reply.id) } : nil,
+                                onToggleDislike: authService.isSignedIn
+                                    ? { vm.toggleCommentDislike(for: reply.id) } : nil,
                                 isLikeUpdating: vm.comments.isLiking(reply.id)
                             )
                             if authService.isSignedIn {

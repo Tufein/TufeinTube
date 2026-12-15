@@ -401,8 +401,24 @@ extension InnerTubeAPI {
     /// 6: 0, 7: undo, 23: " "}`, base64 encoded with `=` → `%3D`. Shape mirrored from
     /// the WEB toolbar command (also used by OmegaTube's account client).
     public func setCommentLiked(videoId: String, commentId: String, liked: Bool) async throws {
+        try await performCommentAction(videoId: videoId, commentId: commentId, actionType: 5, undo: !liked)
+        tubeLog.notice(
+            "setCommentLiked commentId=\(commentId, privacy: .public) liked=\(liked, privacy: .public)")
+    }
+
+    /// Dislikes or undislike a comment (requires authentication). Same
+    /// `perform_comment_action` channel with action type 4 (toolbar dislike).
+    public func setCommentDisliked(videoId: String, commentId: String, disliked: Bool) async throws {
+        try await performCommentAction(videoId: videoId, commentId: commentId, actionType: 4, undo: !disliked)
+        tubeLog.notice(
+            "setCommentDisliked commentId=\(commentId, privacy: .public) disliked=\(disliked, privacy: .public)")
+    }
+
+    private func performCommentAction(
+        videoId: String, commentId: String, actionType: Int, undo: Bool
+    ) async throws {
         let actionParam = Self.commentActionParams(
-            actionType: 5, undo: !liked, videoId: videoId, commentId: commentId)
+            actionType: actionType, undo: undo, videoId: videoId, commentId: commentId)
         var body = makeBody(client: tvClientContext)
         body["actions"] = [actionParam]
         let data = try await postTV(endpoint: "comment/perform_comment_action", body: body)
@@ -412,8 +428,6 @@ extension InnerTubeAPI {
         {
             throw APIError.unavailable("YouTube refused the comment action (\(status)).")
         }
-        tubeLog.notice(
-            "setCommentLiked commentId=\(commentId, privacy: .public) liked=\(liked, privacy: .public)")
     }
 
     /// Builds the protobuf action parameter for `comment/perform_comment_action`.
@@ -887,15 +901,18 @@ extension InnerTubeAPI {
     /// Signed-in like state per comment id from the TV `/next` continuation response
     /// (legacy `commentRenderer.isLiked`). The WEB comments response is fetched without
     /// auth on iOS, so this extra TV call supplies the user's own like votes.
-    private func parseTVCommentLikes(from json: [String: Any]) -> [String: Bool] {
-        var likes: [String: Bool] = [:]
+    private func parseTVCommentLikes(from json: [String: Any]) -> [String: (liked: Bool, disliked: Bool)] {
+        var votes: [String: (liked: Bool, disliked: Bool)] = [:]
         func walk(_ obj: Any, depth: Int) {
             guard depth < 30 else { return }
             if let dict = obj as? [String: Any] {
                 if let renderer = dict["commentRenderer"] as? [String: Any],
                     let id = renderer["commentId"] as? String
                 {
-                    likes[id] = renderer["isLiked"] as? Bool ?? false
+                    let status = renderer["voteStatus"] as? String
+                    let liked = (renderer["isLiked"] as? Bool ?? false) || status == "LIKE"
+                    let disliked = status == "DISLIKE"
+                    votes[id] = (liked: liked, disliked: disliked)
                     return
                 }
                 for value in dict.values { walk(value, depth: depth + 1) }
@@ -904,19 +921,20 @@ extension InnerTubeAPI {
             }
         }
         walk(json, depth: 0)
-        return likes
+        return votes
     }
 
     private func applyingTVCommentVotes(to comments: [Comment], continuationToken: String) async -> [Comment] {
         guard authToken != nil, !comments.isEmpty else { return comments }
         let body = makeBody(client: tvClientContext, continuationToken: continuationToken)
         guard let data = try? await postTV(endpoint: "next", body: body) else { return comments }
-        let likes = parseTVCommentLikes(from: data)
-        guard !likes.isEmpty else { return comments }
+        let votes = parseTVCommentLikes(from: data)
+        guard !votes.isEmpty else { return comments }
         return comments.map { comment in
-            guard let liked = likes[comment.id] else { return comment }
+            guard let vote = votes[comment.id] else { return comment }
             var copy = comment
-            copy.isLiked = liked
+            copy.isLiked = vote.liked
+            copy.isDisliked = vote.disliked
             return copy
         }
     }
@@ -1036,6 +1054,7 @@ extension InnerTubeAPI {
                     ?? legacyToolbarState
                 let likeState = toolbarState?["likeState"] as? String
                 let isLiked = likeState == "TOOLBAR_LIKE_STATE_LIKED" || likeState == "LIKE_STATE_LIKED"
+                let isDisliked = likeState == "TOOLBAR_LIKE_STATE_DISLIKED" || likeState == "LIKE_STATE_DISLIKED"
                 let toolbarLikeCount: String? = isLiked
                     ? ((toolbar?["likeCountLiked"] as? String) ?? (toolbar?["likeCountNotliked"] as? String))
                     : ((toolbar?["likeCountNotliked"] as? String) ?? (toolbar?["likeCountLiked"] as? String))
@@ -1051,6 +1070,7 @@ extension InnerTubeAPI {
                         likeCount: likeCount,
                         publishedTime: publishedTime,
                         isLiked: isLiked,
+                        isDisliked: isDisliked,
                         replyCount: replyCount,
                         replyLevel: replyLevel,
                         replyToken: replyLevel == 0 ? replyTokens[id] : nil,
@@ -1082,6 +1102,7 @@ extension InnerTubeAPI {
                     let likeCount = (cr["voteCount"] as? [String: Any]).flatMap { extractText($0) } ?? ""
                     let publishedTime = (cr["publishedTimeText"] as? [String: Any]).flatMap { extractText($0) } ?? ""
                     let isLiked = cr["isLiked"] as? Bool ?? false
+                    let isDisliked = (cr["voteStatus"] as? String) == "DISLIKE"
                     comments.append(
                         Comment(
                             id: id,
@@ -1090,7 +1111,8 @@ extension InnerTubeAPI {
                             text: text,
                             likeCount: likeCount,
                             publishedTime: publishedTime,
-                            isLiked: isLiked
+                            isLiked: isLiked,
+                            isDisliked: isDisliked
                         ))
                     return
                 }

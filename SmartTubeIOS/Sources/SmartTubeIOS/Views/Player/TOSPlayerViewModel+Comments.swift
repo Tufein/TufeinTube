@@ -45,6 +45,10 @@ extension TOSPlayerViewModel {
         comments.toggleLike(for: commentId, videoId: videoId)
     }
 
+    func toggleCommentDislike(for commentId: String) {
+        comments.toggleDislike(for: commentId, videoId: videoId)
+    }
+
     func postComment(text: String) async -> Bool {
         await comments.postComment(text: text, videoId: videoId)
     }

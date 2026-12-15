@@ -351,6 +351,16 @@ struct CommentLikesSortingTests {
         #expect(like != unlike)
     }
 
+    @Test("Comment dislike/unlike action params use type 4")
+    func commentDislikeParamsEncoding() {
+        let dislike = InnerTubeAPI.commentActionParams(
+            actionType: 4, undo: false, videoId: "dQw4w9WgXcQ", commentId: "UgzKYksqeQ5gA3t0g0F4AaABAg")
+        let undislike = InnerTubeAPI.commentActionParams(
+            actionType: 4, undo: true, videoId: "dQw4w9WgXcQ", commentId: "UgzKYksqeQ5gA3t0g0F4AaABAg")
+        #expect(dislike == "CAQQAhoaVWd6S1lrc3FlUTVnQTN0MGcwRjRBYUFCQWcqC2RRdzR3OVdnWGNRMAA4ALoBASA%3D")
+        #expect(undislike == "CAQQAhoaVWd6S1lrc3FlUTVnQTN0MGcwRjRBYUFCQWcqC2RRdzR3OVdnWGNRMAA4AboBASA%3D")
+    }
+
     @Test("Top/Newest sort tokens are read from sortFilterSubMenuRenderer")
     func commentSortTokens() async {
         let json: [String: Any] = [

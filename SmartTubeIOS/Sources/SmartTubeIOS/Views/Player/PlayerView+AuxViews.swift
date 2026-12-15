@@ -113,6 +113,7 @@ struct RelatedVideosView: View {
 struct CommentRowView: View {
     let comment: Comment
     var onToggleLike: (() -> Void)? = nil
+    var onToggleDislike: (() -> Void)? = nil
     var isLikeUpdating: Bool = false
 
     var body: some View {
@@ -142,6 +143,13 @@ struct CommentRowView: View {
     }
 
     @ViewBuilder private var likeRow: some View {
+        HStack(spacing: 14) {
+            likeControl
+            dislikeControl
+        }
+    }
+
+    @ViewBuilder private var likeControl: some View {
         if let onToggleLike {
             Button {
                 onToggleLike()
@@ -170,6 +178,26 @@ struct CommentRowView: View {
                 }
             }
             .foregroundStyle(comment.isLiked ? Color.accentColor : Color.secondary)
+        }
+    }
+
+    @ViewBuilder private var dislikeControl: some View {
+        if let onToggleDislike {
+            Button {
+                onToggleDislike()
+            } label: {
+                Image(systemName: comment.isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                    .font(.caption2)
+                    .foregroundStyle(comment.isDisliked ? Color.accentColor : Color.secondary)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isLikeUpdating)
+            .accessibilityIdentifier("comment.dislikeButton.\(comment.id)")
+        } else if comment.isDisliked {
+            Image(systemName: "hand.thumbsdown.fill")
+                .font(.caption2)
+                .foregroundStyle(Color.accentColor)
         }
     }
 

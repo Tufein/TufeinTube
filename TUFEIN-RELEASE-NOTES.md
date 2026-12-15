@@ -45,6 +45,11 @@
 - **Reacties plaatsen:** op de watch page kun je nu zelf top-level
   reacties en antwoorden plaatsen (inclusief foutmelding in de UI).
   (Moet nog op de Mac gebouwd en gerookt worden; vereist login.)
+- **Comment-dislikes:** reacties en antwoorden kun je nu ook disliken
+  (tri-state met liken: disliken maakt je like ongedaan en omgekeerd),
+  met je eigen dislike-status bij het laden.
+- **Playlistbeheer in PlaylistView:** eigen playlists kun je vanuit de
+  playlistweergave hernoemen of verwijderen via het actiemenu.
 - **Speler-instellingen:** de seek-intervallen (terug/vooruit) zijn nu ook
   op iOS instelbaar, en de TOS-speler onthoudt je snelheid per kanaal.
   Datumlabels op kaarten en de watch page volgen nu de systeemtaal

@@ -87,6 +87,7 @@ public struct Comment: Sendable, Identifiable {
     public var likeCount: String
     public let publishedTime: String
     public var isLiked: Bool
+    public var isDisliked: Bool
     /// Number of replies as reported by YouTube (nil when the comment has no
     /// reply count, e.g. replies themselves or comments with replies disabled).
     public let replyCount: Int?
@@ -106,6 +107,7 @@ public struct Comment: Sendable, Identifiable {
         likeCount: String,
         publishedTime: String,
         isLiked: Bool,
+        isDisliked: Bool = false,
         replyCount: Int? = nil,
         replyLevel: Int = 0,
         replyToken: String? = nil,
@@ -118,6 +120,7 @@ public struct Comment: Sendable, Identifiable {
         self.likeCount = likeCount
         self.publishedTime = publishedTime
         self.isLiked = isLiked
+        self.isDisliked = isDisliked
         self.replyCount = replyCount
         self.replyLevel = replyLevel
         self.replyToken = replyToken

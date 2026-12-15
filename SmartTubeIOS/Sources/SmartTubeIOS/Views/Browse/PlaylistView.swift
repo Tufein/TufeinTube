@@ -8,7 +8,7 @@ import SwiftUI
 
 public struct PlaylistView: View {
     public let playlistId: String
-    public let playlistTitle: String
+    @State private var playlistTitle: String
 
     @Environment(AuthService.self) private var auth
     @Environment(SettingsStore.self) private var store
@@ -18,14 +18,23 @@ public struct PlaylistView: View {
     @State private var vm: PlaylistViewModel
     @State private var selectedVideo: Video?
     @State private var channelDestination: ChannelDestination?
+    @State private var showRenameAlert = false
+    @State private var renameText = ""
+    @State private var showDeleteConfirm = false
+    @State private var isManagingPlaylist = false
+    @State private var manageErrorMessage: String?
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
 
     public init(playlistId: String, playlistTitle: String, api: InnerTubeAPI) {
         self.playlistId = playlistId
-        self.playlistTitle = playlistTitle
+        _playlistTitle = State(initialValue: playlistTitle)
         _vm = State(initialValue: PlaylistViewModel(api: api))
+    }
+
+    private var canManagePlaylist: Bool {
+        auth.isSignedIn && vm.canReorder
     }
 
     public var body: some View {
@@ -41,6 +50,13 @@ public struct PlaylistView: View {
         }
         .navigationTitle(playlistTitle)
         .toolbar {
+            if canManagePlaylist {
+                #if os(macOS)
+                ToolbarItem(placement: .automatic) { manageMenu }
+                #else
+                ToolbarItem(placement: .topBarTrailing) { manageMenu }
+                #endif
+            }
             if playlistId == CurrentQueueStore.playlistID {
                 #if os(iOS) || os(tvOS)
                 ToolbarItem(placement: .topBarTrailing) {
@@ -87,6 +103,28 @@ public struct PlaylistView: View {
             Button("Dismiss", role: .cancel) { vm.error = nil }
         } message: { err in
             Text(err.localizedDescription)
+        }
+        .alert("Rename Playlist", isPresented: $showRenameAlert) {
+            TextField("Playlist Name", text: $renameText)
+            Button("Save") { renameCurrentPlaylist() }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Delete Playlist?", isPresented: $showDeleteConfirm) {
+            Button("Delete", role: .destructive) { deleteCurrentPlaylist() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(String(format: String(localized: "\"%@\" will be deleted.", bundle: .module), playlistTitle))
+        }
+        .alert(
+            "Could Not Update Playlist",
+            isPresented: Binding(
+                get: { manageErrorMessage != nil },
+                set: { if !$0 { manageErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { manageErrorMessage = nil }
+        } message: {
+            Text(manageErrorMessage ?? "")
         }
     }
 
@@ -243,6 +281,55 @@ public struct PlaylistView: View {
             let index = vm.videos.firstIndex(where: { $0.id == video.id }), index > 0
         else { return nil }
         return { vm.moveUp(at: index) }
+    }
+
+    private var manageMenu: some View {
+        Menu {
+            Button {
+                renameText = playlistTitle
+                showRenameAlert = true
+            } label: {
+                Label("Rename Playlist", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .disabled(isManagingPlaylist)
+        .accessibilityIdentifier("playlistView.manageMenu")
+    }
+
+    private func renameCurrentPlaylist() {
+        let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canManagePlaylist, !name.isEmpty, !isManagingPlaylist else { return }
+        isManagingPlaylist = true
+        Task {
+            defer { isManagingPlaylist = false }
+            do {
+                try await api.renamePlaylist(playlistId: playlistId, name: name)
+                playlistTitle = name
+            } catch {
+                manageErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func deleteCurrentPlaylist() {
+        guard canManagePlaylist, !isManagingPlaylist else { return }
+        isManagingPlaylist = true
+        Task {
+            defer { isManagingPlaylist = false }
+            do {
+                try await api.deletePlaylist(playlistId: playlistId)
+                dismiss()
+            } catch {
+                manageErrorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func moveDownAction(for video: Video) -> (() -> Void)? {
