@@ -197,8 +197,11 @@ struct TOSWatchPageView: View {
                     vm?.toggleChannelSubscription()
                     haptic()
                 } label: {
-                    Text(vm?.channelSubscribed == true ? "Subscribed" : "Subscribe")
-                        .font(.caption.weight(.semibold))
+                    Text(
+                        vm?.channelSubscribed == true
+                            ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe")
+                    )
+                    .font(.caption.weight(.semibold))
                         .foregroundStyle(vm?.channelSubscribed == true ? Color.secondary : mint)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)

@@ -35,6 +35,7 @@ LANG_MAP = {
     "zh-Hans": "zh-CN",
     "sr":      "sr",
     "hr":      "hr",
+    "nl":      "nl",
 }
 
 # These keys carry no meaningful text to translate

@@ -99,6 +99,9 @@ uitgangspunt.
 - **Abonneren/afmelden:** in-app subscribe/afmelden op de kanaalpagina en
   watch page, met de echte abonneestatus uit YouTube en rollback bij een
   fout. (De bel-instellingen volgen later; zie de roadmap.)
+- **Nederlands + Engels:** de UI-stringcatalogus is tweetalig gevuld
+  (Nederlands automatisch vertaald; native review en datumlabels volgen).
+  De app volgt de systeemtaal.
 - **SponsorBlock-tijdlijn & About-branding:** op de watch page staat een
   gekleurde SponsorBlock-tijdlijn boven de hoofdstukken (kleur per categorie,
   tikken springt naar dat punt of naar het segment; te verbergen via

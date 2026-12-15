@@ -303,7 +303,7 @@ public struct ChannelView: View {
                 Button {
                     Task { await toggleSubscription(channel) }
                 } label: {
-                    Text(isSubscribed ? "Subscribed" : "Subscribe")
+                    Text(isSubscribed ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe"))
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 6)
                 }

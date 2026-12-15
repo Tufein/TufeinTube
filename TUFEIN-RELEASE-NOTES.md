@@ -24,6 +24,10 @@
   fout. De abonneestatus wordt uit de kanaalheader en `/next` gelezen.
   (Moet nog op de Mac gebouwd en gerookt worden.) De bel-instellingen
   volgen in een latere slice.
+- **Nederlandse localisatie:** de stringcatalogus is voor 320/321 keys
+  van Nederlandse vertalingen voorzien (EN blijft de bron). De vertalingen
+  zijn automatisch gegenereerd en moeten nog door een Nederlandstalige
+  worden gecontroleerd; datum-/relatieve labels volgen in de polish-slice.
 - **Extra opties:** "Keep Screen On While Playing" (Instellingen > Player)
   en "Show Description" (Instellingen > Watch Page).
 - **Fix kanaalvideo's/Shorts:** de lockup-parser laat de eerste metadata-regel
