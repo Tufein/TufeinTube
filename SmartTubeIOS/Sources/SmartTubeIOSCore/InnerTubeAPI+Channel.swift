@@ -255,11 +255,17 @@ extension InnerTubeAPI {
             .flatMap { $0["content"] as? String }
         // Prefer the full channel description from metadata.channelMetadataRenderer
         // (shown on the About tab); the pageHeader preview can be truncated.
-        let metadataDescription = ((json["metadata"] as? [String: Any])?["channelMetadataRenderer"]
-            as? [String: Any])?["description"] as? String
-        let description = [metadataDescription, headerDescription, pageHeaderDescription]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
+        let metadataDict = json["metadata"] as? [String: Any]
+        let channelMetadata = metadataDict?["channelMetadataRenderer"] as? [String: Any]
+        let metadataDescription = channelMetadata?["description"] as? String
+        let descriptionCandidates: [String?] = [metadataDescription, headerDescription, pageHeaderDescription]
+        var description: String? = nil
+        for candidate in descriptionCandidates {
+            if let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+                description = trimmed
+                break
+            }
+        }
         // avatar: c4TabbedHeaderRenderer uses avatar.thumbnails, pageHeaderRenderer uses banner or content avatar
         let thumbURL: URL? = {
             // c4TabbedHeaderRenderer path
@@ -809,8 +815,12 @@ extension InnerTubeAPI {
         func parseLegacy(_ renderer: [String: Any]) -> PlaylistInfo? {
             var rawId = renderer["playlistId"] as? String
             if rawId == nil {
-                rawId = ((renderer["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any])?
-                    ["browseId"] as? String
+                if let navigationEndpoint = renderer["navigationEndpoint"] as? [String: Any],
+                    let browseEndpoint = navigationEndpoint["browseEndpoint"] as? [String: Any],
+                    let browseId = browseEndpoint["browseId"] as? String
+                {
+                    rawId = browseId
+                }
             }
             guard var id = rawId, !id.isEmpty else { return nil }
             if id.hasPrefix("VL"), id.count > 2 { id.removeFirst(2) }
@@ -818,8 +828,12 @@ extension InnerTubeAPI {
             let thumbs = (renderer["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
             let rawThumb = thumbs?.last?["url"] as? String
             let thumbURL = rawThumb.flatMap { URL(string: $0) }
-            let count = (renderer["videoCountText"] as? [String: Any]).flatMap { extractText($0) }
-                .flatMap { extractNumber($0) }
+            var count: Int? = nil
+            if let countText = renderer["videoCountText"] as? [String: Any],
+                let text = extractText(countText)
+            {
+                count = extractNumber(text)
+            }
             return PlaylistInfo(id: id, title: title, videoCount: count, thumbnailURL: thumbURL)
         }
 
@@ -894,7 +908,9 @@ func channelSubscriptionState(in json: [String: Any]) -> Bool? {
                     result = subscribed
                     return
                 }
-                if text(of: viewModel["buttonText"]).map({ $0.lowercased().contains("subscribed") }) == true {
+                if let buttonText = text(of: viewModel["buttonText"]),
+                    buttonText.lowercased().contains("subscribed")
+                {
                     result = true
                     return
                 }
