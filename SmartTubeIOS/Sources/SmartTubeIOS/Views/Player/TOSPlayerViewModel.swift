@@ -259,6 +259,21 @@ final class TOSPlayerViewModel: NSObject {
     /// Stored handle for the in-flight Return YouTube Dislike fetch. Cancelled on dismiss.
     var rydTask: Task<Void, Never>?
 
+    // MARK: - Picture in Picture (iOS — see TOSPlayerViewModel+PictureInPicture.swift)
+
+    #if os(iOS)
+    /// True while the video is in the system Picture-in-Picture window. Updated by
+    /// stateDetectionJS's `webkitpresentationmodechanged` bridge message.
+    var isPictureInPictureActive: Bool = false
+    /// True when PiP was engaged automatically as the app left the foreground, so
+    /// returning to the app brings the video back inline into the player.
+    var didAutoEnterPictureInPicture: Bool = false
+    /// Held while the PiP window comes up so WebKit has time to start it before the
+    /// app suspends (see TOSPlayerViewModel+PictureInPicture.swift).
+    @ObservationIgnored var pipBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored var pipBackgroundTaskTimeout: Task<Void, Never>?
+    #endif
+
     // MARK: - Now Playing (see TOSPlayerViewModel+NowPlaying.swift)
 
     #if os(iOS)
@@ -532,6 +547,9 @@ final class TOSPlayerViewModel: NSObject {
         #if os(iOS)
         // Never leave the idle timer disabled after the player is torn down.
         UIApplication.shared.isIdleTimerDisabled = false
+        // Leave any active Picture-in-Picture window and release the background task
+        // holding the app alive for the PiP transition.
+        exitPictureInPictureIfActive()
         #endif
     }
 
@@ -883,6 +901,31 @@ final class TOSPlayerViewModel: NSObject {
                     if (cb) cb.postMessage(JSON.stringify(obj));
                 } catch(e) {}
             }
+
+            // Picture in Picture: report native presentation-mode changes back to
+            // Swift (drives the PiP button state and the inline restore on foreground).
+            function _inPictureInPicture() {
+                if (window.__tufeinPipEntering) return true;
+                var v = document.querySelector('video');
+                return !!(v && v.webkitPresentationMode === 'picture-in-picture');
+            }
+            document.addEventListener('webkitpresentationmodechanged', function(event) {
+                var video = event.target;
+                if (!video || !video.webkitPresentationMode) return;
+                postMsg({type: 'pipChange', mode: video.webkitPresentationMode});
+            }, true);
+
+            // While the video is in the PiP window (or WebKit is still bringing it
+            // up), mask the page-hidden events in the capture phase so YouTube does
+            // not pause playback on backgrounding. Window capture runs before the
+            // page's own listeners on document/target.
+            ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'blur'].forEach(function(type) {
+                window.addEventListener(type, function(event) {
+                    if ((event.target === window || event.target === document) && _inPictureInPicture()) {
+                        event.stopImmediatePropagation();
+                    }
+                }, true);
+            });
 
             // Page Visibility API — fires when the app backgrounds (hidden=true) or
             // returns to foreground (hidden=false). Used to distinguish iOS background

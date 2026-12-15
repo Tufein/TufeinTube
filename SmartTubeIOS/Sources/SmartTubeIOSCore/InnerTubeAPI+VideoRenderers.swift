@@ -1025,10 +1025,24 @@ extension InnerTubeAPI {
             return nil
         }()
 
-        // thumbnail: contentImage.thumbnailViewModel.image.thumbnails
+        // thumbnail: contentImage.thumbnailViewModel.image.sources (2026 WEB/Next
+        // lockups — `[{url,width,height}]`, no legacy `thumbnails` array) or the
+        // legacy `.thumbnails` list. Pick the largest candidate so related rows get
+        // the same crisp image the feed uses.
         let thumbVM = (lockup["contentImage"] as? [String: Any])?["thumbnailViewModel"] as? [String: Any]
-        let thumbnails = (thumbVM?["image"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
-        let thumbURL = thumbnails?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+        let thumbImage = thumbVM?["image"] as? [String: Any]
+        let thumbnailOptions =
+            (thumbImage?["sources"] as? [[String: Any]])
+            ?? (thumbImage?["thumbnails"] as? [[String: Any]])
+        let thumbURL: URL? = {
+            let best = thumbnailOptions?.max { lhs, rhs in
+                let lhsArea = ((lhs["width"] as? Int) ?? 0) * ((lhs["height"] as? Int) ?? 0)
+                let rhsArea = ((rhs["width"] as? Int) ?? 0) * ((rhs["height"] as? Int) ?? 0)
+                return lhsArea < rhsArea
+            }
+            guard let raw = best?["url"] as? String, !raw.isEmpty else { return nil }
+            return URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
+        }()
 
         // channelAvatarURL: metadata.lockupMetadataViewModel.image.decoratedAvatarViewModel.avatar.avatarViewModel.image.sources
         let channelAvatarURL: URL? = {
@@ -1061,14 +1075,14 @@ extension InnerTubeAPI {
             // Short) rather than every regular video — keeps this from flooding the
             // log while still catching #41's likely failure mode.
             let isVerticalThumbnail =
-                thumbnails?.contains {
+                thumbnailOptions?.contains {
                     let w = ($0["width"] as? Int) ?? 0
                     let h = ($0["height"] as? Int) ?? 0
                     return h > w && w > 0
                 } ?? false
             if isVerticalThumbnail {
                 tubeLog.notice(
-                    "lockupViewModel isShort=false but has portrait thumbnail (#41 diagnostic) id=\(videoId, privacy: .public) thumbDims=\(thumbnails?.map { "\($0["width"] ?? 0)x\($0["height"] ?? 0)" }.joined(separator: ",") ?? "nil", privacy: .public)"
+                    "lockupViewModel isShort=false but has portrait thumbnail (#41 diagnostic) id=\(videoId, privacy: .public) thumbDims=\(thumbnailOptions?.map { "\($0["width"] ?? 0)x\($0["height"] ?? 0)" }.joined(separator: ",") ?? "nil", privacy: .public)"
                 )
             }
         }

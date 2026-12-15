@@ -6,6 +6,18 @@
 
 ## Nieuw in deze bijgewerkte build (15 dec 2026)
 
+- **Mini-pop-up/PiP-speler:** als je de app verlaat terwijl de TOS-speler
+  speelt (ook vanuit de in-app mini-player), start de video automatisch in
+  het systeem-Picture-in-Picture-venster zodat je verder kunt kijken. Kom je
+  terug in de app, dan gaat de video weer inline in de speler. Daarnaast is
+  er een PiP-knop in de spelerbalk en een schakelaar in Instellingen > Player.
+  (Moet nog op de Mac gebouwd en op een echt toestel gerookt worden;
+  de simulator ondersteunt geen PiP.)
+- **Up-next-thumbnails gefixt:** de 2026 `/next`-lockups leveren thumbnails
+  in `thumbnailViewModel.image.sources` in plaats van het oudere
+  `thumbnails`-array. De parser leest nu beide en kiest de grootste
+  afbeelding; de Up-next-rij gebruikt bovendien de gecachte thumbnail-loader
+  met CDN-fallback.
 - **Views en uploadtijd op feedkaarten:** de Home-feed, abonnementen,
   kanaalvideo's en Shorts tonen weer weergaven en uploadleeftijd onder de
   kanaalnaam (`131K · 5mo ago`). Gefixt voor zowel de 2026 TVHTML5-tile-

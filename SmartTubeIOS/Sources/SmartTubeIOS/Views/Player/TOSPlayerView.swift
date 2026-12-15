@@ -622,6 +622,24 @@ public struct TOSPlayerView: View {
                 speedButton(vm: vm)
                 moreButton(vm: vm)
 
+                // Picture-in-Picture toggle — enters/exits the system PiP window.
+                // Auto-PiP also starts when leaving the app (TOSPlayerStateStore);
+                // this button makes PiP reachable without backgrounding first.
+                if store.settings.pipEnabled {
+                    Button {
+                        vm.togglePictureInPicture()
+                    } label: {
+                        Image(systemName: vm.isPictureInPictureActive ? AppSymbol.pipExit : AppSymbol.pipEnter)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(8)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .accessibilityIdentifier("tosPlayer.pipButton")
+                    .accessibilityLabel(
+                        vm.isPictureInPictureActive ? Text("Exit Picture in Picture") : Text("Picture in Picture"))
+                }
+
                 // Landscape lock — lets the user force landscape playback without
                 // disabling their device's portrait orientation lock. Ported from
                 // PlayerView+ControlElements.swift (the old AVPlayer pipeline) —

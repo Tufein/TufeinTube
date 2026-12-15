@@ -142,6 +142,8 @@ enum AppSymbol {
     static let nextChapter = "forward.end.alt.fill"
     static let thumbsUp = "hand.thumbsup"
     static let thumbsDown = "hand.thumbsdown"
+    static let pipEnter = "pip.enter"
+    static let pipExit = "pip.exit"
 
     // MARK: - Actions
     static let checkmark = "checkmark"

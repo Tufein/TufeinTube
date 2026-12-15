@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import SwiftUI
+import UIKit
 import SmartTubeIOSCore
 import os
 
@@ -82,9 +83,20 @@ public final class TOSPlayerStateStore {
     /// PlayerStateStore.dismissPlayerAction — see FullScreenPlayerDismissible.
     var dismissPlayerAction: (() -> Void)?
 
+    // MARK: - App lifecycle observer (Picture in Picture)
+
+    /// UIKit-level observer for willResignActive / didBecomeActive. Installed here
+    /// (not via SwiftUI scenePhase) because the full-screen TOS cover pauses the
+    /// presenting SwiftUI view's updates while it is on screen.
+    @ObservationIgnored private var pipLifecycleObserver: TOSPiPLifecycleObserver?
+
     // MARK: - Init
 
     public init() {
+        let observer = TOSPiPLifecycleObserver()
+        pipLifecycleObserver = observer
+        observer.store = self
+
         // Test-only: listen for the "takesnapshot" Darwin notification so
         // XCUITest can ask the running app to capture the WKWebView's
         // rendered content and write it to a known file path. The test
@@ -273,9 +285,36 @@ public final class TOSPlayerStateStore {
         tosStoreLog.notice("[TOSPlayerStateStore] expand — presentation set to .fullScreen")
     }
 
+    // MARK: - Picture in Picture (auto-enter when leaving the app)
+
+    /// Called from `TOSPiPLifecycleObserver` when UIKit is about to resign active
+    /// (Home swipe / app switcher / locking the phone). While the TOS player is
+    /// actively playing, ask WebKit to put the video into the system PiP window so
+    /// it keeps playing after the app is backgrounded.
+    func handleWillResignActiveForPictureInPicture() {
+        guard presentation != .hidden, let vm else { return }
+        guard vm.settings.pipEnabled else { return }
+        guard !vm.isPictureInPictureActive else { return }
+        guard vm.isReady else { return }
+        guard vm.playerState == .playing || vm.playerState == .buffering else { return }
+        tosStoreLog.notice(
+            "[TOSPlayerStateStore] willResignActive — requesting PiP for \(vm.videoId, privacy: .public)")
+        vm.enterPictureInPictureFromAppBackground()
+    }
+
+    /// Called when the app becomes active again: return an auto-entered PiP video
+    /// inline and lift WebKit's background media suspension (also covers the
+    /// in-app mini-player case, where TOSPlayerView is not mounted to see scenePhase).
+    func handleDidBecomeActiveForPictureInPicture() {
+        guard let vm else { return }
+        vm.handleAppBecameActiveFromBackground()
+        vm.handleForeground()
+    }
+
     /// Stop playback completely, release the WKWebView, and hide all player UI.
     public func stop() {
         tosStoreLog.notice("[TOSPlayerStateStore] stop — currentPresentation=\(String(describing: self.presentation))")
+        vm?.exitPictureInPictureIfActive()
         vm?.pause()
         vm?.saveProgress()
         vm?.clearNowPlayingInfo()
@@ -312,5 +351,43 @@ public final class TOSPlayerStateStore {
 // observer pointer to be passed to `CFNotificationCenterAddObserver`. Without
 // this object, the observer pattern leaks / misbehaves.
 private final class SnapshotObserver: NSObject {}
+
+// MARK: - TOSPiPLifecycleObserver
+//
+// UIKit-level app lifecycle observer for auto-PiP. Selector-based observers run on
+// the posting thread (main for UIApplication notifications); store access is
+// hopped onto the main actor explicitly so Swift 6 strict concurrency is happy.
+private final class TOSPiPLifecycleObserver: NSObject {
+    weak var store: TOSPlayerStateStore?
+
+    override init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(appWillResignActive(_:)),
+            name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(
+            self, selector: #selector(appDidBecomeActive(_:)),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func appWillResignActive(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            guard let store else { return }
+            store.handleWillResignActiveForPictureInPicture()
+        }
+    }
+
+    @objc private func appDidBecomeActive(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            guard let store else { return }
+            store.handleDidBecomeActiveForPictureInPicture()
+        }
+    }
+}
 
 #endif  // os(iOS)

@@ -39,7 +39,9 @@ private func makeLockupResponse(_ lockup: [String: Any]) -> [String: Any] {
     ]
 }
 
-private func makeLockup(videoId: String, rows: [[String: Any]]) -> [String: Any] {
+private func makeLockup(
+    videoId: String, rows: [[String: Any]], image: [String: Any]? = nil
+) -> [String: Any] {
     [
         "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
         "rendererContext": [
@@ -63,7 +65,7 @@ private func makeLockup(videoId: String, rows: [[String: Any]]) -> [String: Any]
         ],
         "contentImage": [
             "thumbnailViewModel": [
-                "image": ["thumbnails": [["url": "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg"]]]
+                "image": image ?? ["thumbnails": [["url": "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg"]]]
             ]
         ],
     ]
@@ -240,6 +242,45 @@ struct LockupMetadata2026Tests {
         #expect(video.viewCount == 1_200_000)
         #expect(video.publishedTimeText == "4 months ago")
         #expect(video.publishedAt != nil)
+    }
+
+    @Test("parseLockupViewModel reads 2026 thumbnail sources (no legacy thumbnails array)")
+    func lockupThumbnailSources2026() async throws {
+        let rows: [[String: Any]] = [
+            ["metadataParts": [["text": ["content": "Rick Astley"]]]]
+        ]
+        // Same shape as live /next lockups: contentImage.thumbnailViewModel.image.sources
+        // with {url,width,height} and no `thumbnails` key. Larger source listed first
+        // to prove we pick by area, not array order.
+        let image: [String: Any] = [
+            "sources": [
+                [
+                    "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?w=336",
+                    "width": 336, "height": 188,
+                ],
+                [
+                    "url": "https://i.ytimg.com/vi/yPYZpwSpKmA/hqdefault.jpg?w=168",
+                    "width": 168, "height": 94,
+                ],
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let group = try await api.parseVideoGroupForTesting(
+            makeLockupResponse(makeLockup(videoId: "yPYZpwSpKmA", rows: rows, image: image)), title: nil)
+        let video = try #require(group.videos.first)
+        #expect(video.thumbnailURL?.absoluteString.hasSuffix("w=336") == true)
+    }
+
+    @Test("parseLockupViewModel still reads legacy thumbnail thumbnails")
+    func lockupThumbnailLegacy() async throws {
+        let rows: [[String: Any]] = [
+            ["metadataParts": [["text": ["content": "Rick Astley"]]]]
+        ]
+        let api = InnerTubeAPI()
+        let group = try await api.parseVideoGroupForTesting(
+            makeLockupResponse(makeLockup(videoId: "legacylock", rows: rows)), title: nil)
+        let video = try #require(group.videos.first)
+        #expect(video.thumbnailURL?.absoluteString == "https://i.ytimg.com/vi/legacylock/hqdefault.jpg")
     }
 }
 

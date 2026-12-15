@@ -8874,6 +8874,17 @@
         }
       }
     },
+    "Exit Picture in Picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beeld in beeld sluiten"
+          }
+        }
+      }
+    },
     "Experimental": {
       "localizations": {
         "ar": {

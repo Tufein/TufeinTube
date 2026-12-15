@@ -935,16 +935,13 @@ private extension TOSWatchPageView {
 
     func relatedRow(_ related: Video) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            AsyncImage(url: related.thumbnailURL) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    Rectangle().fill(Color.white.opacity(0.06))
-                }
-            }
+            ThumbnailFillView(
+                primaryURL: related.thumbnailURL ?? related.highQualityThumbnailURL,
+                fallbackURLs: related.thumbnailFallbackURLs
+            )
             .frame(width: 148, height: 83)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Rectangle().fill(Color.white.opacity(0.06)))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.8)

@@ -37,6 +37,11 @@ extension TOSPlayerViewModel {
             surfaceTapControlsVisible = visible
             surfaceTapRevision += 1
 
+        #if os(iOS)
+        case "pipChange":
+            handlePictureInPictureModeChange((json["mode"] as? String) ?? "")
+        #endif
+
         case "ping":
             tosLog.notice("[ytCallback] JS<->Swift bridge ping received")
             CFNotificationCenterPostNotification(

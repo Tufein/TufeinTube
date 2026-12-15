@@ -221,6 +221,10 @@ public struct SettingsView: View {
 
             Toggle("Autoplay next video", isOn: $store.settings.autoplayEnabled)
             Toggle("Background Playback", isOn: $store.settings.backgroundPlaybackEnabled)
+            #if os(iOS)
+            Toggle("Picture in Picture", isOn: $store.settings.pipEnabled)
+                .accessibilityIdentifier("settings.pipEnabledToggle")
+            #endif
             Toggle("Keep Screen On While Playing", isOn: $store.settings.keepScreenOnEnabled)
                 .accessibilityIdentifier("settings.keepScreenOnToggle")
             #if !os(iOS)
