@@ -4,6 +4,9 @@ Een volwaardige native YouTube-client voor iPhone/iPad, als gebrande fork van
 [SmartTubeIOS](https://github.com/milika/SmartTubeIOS) (GPL-3.0). Geen advertenties,
 met o.a.:
 
+> **Roadmap:** zie [`TUFEIN-ROADMAP.md`](TUFEIN-ROADMAP.md) voor de volledige
+> planning, status per functie, kwaliteitslat en risico's.
+
 - **SponsorBlock per categorie** instelbaar (zie onderaan), inclusief skip-melding en undo
 - **Google-login**, Picture-in-Picture, Shorts, Home/Abonnementen/Zoeken/Geschiedenis
 - **HLS/DASH-streaming** tot hoge kwaliteit via de InnerTube-API

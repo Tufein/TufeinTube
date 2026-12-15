@@ -1,0 +1,325 @@
+# TufeinTube — volledige roadmap
+
+- **Laatst bijgewerkt:** 15 december 2026
+- **Huidige basis:** TufeinTube 1.2.x (fork van SmartTubeIOS, GPL-3.0)
+- **Doel:** een betrouwbare, native SwiftUI YouTube-client voor iPhone/iPad met
+  YouTube-pariteit, Vanced/ReVanced-achtige opties en een nette release/onderhoudsflow.
+- **Platforms:** iOS 17+ (primair), iPadOS; macOS/tvOS alleen voor zover upstream
+  dat al ondersteunt.
+
+> Let op: in Xcode staat `MARKETING_VERSION` nog op **5.6** (upstream) en
+> `CURRENT_PROJECT_VERSION` op 24, terwijl de Tufein-release Notes 1.2.x gebruiken.
+> Versie gelijktrekken is een fase-0-taak.
+
+---
+
+## 1. Waar we nu staan
+
+### 1.1 Statusoverzicht
+
+Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 platform- of embed-beperking
+
+| Gebied | Status | Toelichting |
+|---|---|---|
+| Build & installatie | 🟡 | Swift 6-concurrencyfout in de lockup-parser is opgelost; de eerstvolgende Mac-build moet dit bevestigen. |
+| Branding | ✅ | TufeinTube-naam, icoon, splash, donker thema, Liquid Glass, About-sectie, unieke bundle-ID's. |
+| Google-login | ✅ | TV-device-flow, token-refresh, Brand Accounts wisselen, uitloggen. |
+| Home-feed | ✅ | Home/Abonnementen geïnterlinieerd, shortsrij, kanaalfilter, paginering, views/datum op kaarten. |
+| Abonnementen / kanalen / geschiedenis | ✅ | TVHTML5-feeds, kanaalavatars, kanaalstatistieken, kanaal-Videos/Shorts. |
+| Zoeken | ✅ | Suggesties, zoekgeschiedenis en filters (sortering, uploaddatum, type, duur). |
+| Watch page | ✅ | Titel, views/datum, kanaalstats, like/dislike, share (met tijdstip), save, queue, playlist, beschrijving met timestamps, hoofdstukken, SponsorBlock-tijdlijn, comments (1 pagina), Up next. |
+| Speler | 🟡 | TOS-embed (WKWebView) met AVPlayer-fallback, HLS/DASH, PiP, achtergrondaudio, snelheid, ondertitels/audiotracks, slaaptimer, loop/shuffle, mini-player, landschap fullscreen. |
+| Advertentievrij | 🟡 | Belofte staat in README, maar de TOS-embed kan advertenties tonen. Dit moet op een echt apparaat geverifieerd en zo nodig technisch opgelost worden (zie 3.2 en 5). |
+| Shorts | 🟡 | Feed, aparte speler en metadata; ads/gedrag en kwaliteit nog verifiëren. |
+| SponsorBlock | ✅ | Per categorie skip/toast/nothing, undo, minimale lengte, kanaal-uitsluitingen, tijdlijn. |
+| DeArrow | ✅ | Titel- en thumbnail-overrides via cache. |
+| Return YouTube Dislike | ✅ | Community-dislikes + ratio-balk, schakelbaar in Settings, met cache/fallback. |
+| Kanaalpagina | 🟡 | Stats + video's + shorts; abonneren, extra tabs (Live/Playlists/About) en kanaalplaylists ontbreken. |
+| Abonneren op kanaal | ⛔ | Alleen lokale "Follow" zonder login; in-app subscribe/unsubscribe en bel-instellingen ontbreken. |
+| Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; maken/hernoemen/verwijderen/sorteren ontbreekt. |
+| Comments | 🟡 | Eerste pagina top-level comments (like-aantal wordt getoond); nog geen likes geven, replies, sortering, "show more" per thread of zelf plaatsen. |
+| Library | 🟡 | Subs, geschiedenis, playlists, RSS; een aparte "Liked videos"-sectie ontbreekt. |
+| Notificaties | ⛔ | Geen meldingen voor nieuwe uploads. |
+| Live streams / live chat | 🟡 | Live video's kunnen afspelen; live chat, DVR en live-specifieke UI ontbreken. |
+| Instellingen | ✅ | Uitgebreid: speler, interface, watch page, SponsorBlock, DeArrow, RYD, parental PIN, reset. |
+| Lokalisatie | 🟡 | UI is grotendeels Engels; alleen `Localizable.xcstrings` (en). Nederlandse UI/date-labels ontbreken. |
+| Toegankelijkheid / iPad | 🟡 | Accessibility-ID's en wat haptics; VoiceOver, Dynamic Type, contrast en iPad/Stage Manager nog uitwerken. |
+| Tests & CI | 🟡 | 115 testbestanden; `just test-unit` heeft een bestaande macOS/TOS-compileblokkade. Geen CI. |
+| Distributie | 🟡 | Zip + persoonlijke build; GitHub-repo bestaat maar is nog niet gevuld/getagd. Geen TestFlight/App Store-traject. |
+| Documentatie | ✅ | README, release notes, architectuur en deze roadmap. |
+
+### 1.2 Sterke punten om te behouden
+
+- Echte native SwiftUI-navigatie en -layout; geen WebView als app-shell.
+- Zeer complete watch page en instellingen voor een persoonlijke client.
+- SponsorBlock/DeArrow/RYD als differentiators.
+- Goede scheiding: `SmartTubeIOSCore` (Foundation-only modellen/API) en
+  `SmartTubeIOS` (SwiftUI/player).
+- Bestaande testcultuur (115 testbestanden) en uitvoerige documentatie.
+
+### 1.3 Belangrijkste risico's nu
+
+1. **Spelerstrategie:** TOS-embed is robuust tegen YouTube-blokkades, maar kan
+   advertenties tonen en beperkt kwaliteits-/ad-skip-controle. De AVPlayer-route
+   is native maar kwetsbaarder (DRM/live/URL-verloop).
+2. **Geen compile/CI in de agentomgeving:** elke build moet op de Mac worden
+   bevestigd; zonder CI blijven regressies lang onopgemerkt.
+3. **YouTube-schema's veranderen vaak:** TVHTML5/WEB-renderers kunnen zonder
+   waarschuwing wijzigen (zoals de views/datum-bug van december).
+4. **Third-party API's:** SponsorBlock, RYD en DeArrow kunnen tijdelijk uitvallen.
+5. **Signing/distributie:** Personal Team beperkt TestFlight/App Store en
+   extensies; GPL-3.0 en YouTube-merk/ToS vragen om duidelijke kaders.
+
+---
+
+## 2. Kwaliteitslat en Definition of Done
+
+Een release is pas "klaar" als:
+
+- [ ] Xcode-build slaagt op iPhone + simulator met **0 errors** (waarschuwingen
+      beoordeeld; geen nieuwe waarschuwingen in gewijzigde bestanden).
+- [ ] Geen handmatige `project.pbxproj`-wijzigingen; synchronized folders blijven werken.
+- [ ] `just format` en `just lint` slagen (of de bekende baseline is gedocumenteerd).
+- [ ] Unit tests voor de gewijzigde Core/parser-code slagen; nieuwe fixtures waar nodig.
+- [ ] Rooktest hieronder is op een echt apparaat uitgevoerd.
+- [ ] 1 uur afspelen, 10 min achtergrond, 20× roteren/mini-player en een
+      wifi↔5G-wissel zonder crash of audio-overlap.
+- [ ] README/release notes bijgewerkt; versie en tag kloppen.
+- [ ] Zip is reproduceerbaar, `testzip` OK, geen `.git`/secrets erin.
+- [ ] GPL-broncode staat openbaar (bij distributie).
+
+### Rooktest (elke release)
+
+1. Koud starten, splash en feed laden.
+2. Inloggen en kanaal wisselen (Brand Account).
+3. Home, Abonnementen, Geschiedenis, Kanalen, RSS.
+4. Zoeken + filters toepassen.
+5. Video openen, afspelen, pauzeren, spoelen, snelheid wijzigen.
+6. Like/dislike, RYD-ratio, share met tijdstip, opslaan in Watch Later.
+7. SponsorBlock-skip + undo; DeArrow-titel/thumbnail.
+8. Comments laden; beschrijving/timestamps; hoofdstukken.
+9. Up next / swipe next; queue en playlist.
+10. Shorts openen en sluiten.
+11. PiP aan/uit; achtergrondaudio; lock screen/Control Center.
+12. Mini-player minimaliseren, uitbreiden, sluiten.
+13. Roteren, landschap fullscreen, terug naar portret.
+14. Wifi uitzetten/tijdens playback wisselen; foutmelding en retry.
+15. Instellingen: alle nieuwe toggles aan/uit; parental PIN; reset.
+16. Kanaalpagina: stats, video's, shorts, follow/subscribe.
+17. App naar achtergrond en weer terug (audio, UI-state).
+18. Donker/licht thema en Dynamic Type (grote tekst).
+19. Interface in het Nederlands controleren (na fase 4).
+20. Zip/release-artifact en versienummer controleren.
+
+---
+
+## 3. Roadmap in fasen
+
+### Fase 0 — Groene build & release 1.2.1 (nu, 1–3 dagen)
+
+**Doel:** de huidige fixes veilig op je iPhone krijgen en een betrouwbaar
+releasepunt maken.
+
+| ID | Prio | Taak | Gereed als |
+|---|---|---|---|
+| T0.1 | P0 | Build groen krijgen na de `Sendable`-fix; eventuele resterende Swift 6-fouten oplossen. | Xcode: 0 errors op iPhone en simulator. |
+| T0.2 | P0 | Rooktest uitvoeren (zie §2) op een echt apparaat. | Alle 20 punten doorlopen; bevindingen genoteerd. |
+| T0.3 | P0 | Testsuite weer laten draaien: bestaande `just test-unit`-blokkade (macOS/TOS compile) oplossen of de Core-tests apart draaien. | Minimaal Core/parser-tests groen; nieuwe feed/RYD-tests groen. |
+| T0.4 | P0 | Versie gelijktrekken: `MARKETING_VERSION` 5.6 → Tufein-semver (bijv. 1.2.1), buildnummer ophogen, About/README/notes gelijk. | About toont dezelfde versie als de release notes. |
+| T0.5 | P0 | GitHub vullen: branch, README, roadmap, release notes, tag `v1.2.1`; zip opnieuw genereren. | `Tufein/TufeinTube` bevat de bron + tag; zip is reproduceerbaar. |
+| T0.6 | P1 | Waarschuwingsbeleid: ongebruikte variabele in `InnerTubeAPI+Player.swift`, "recommended settings" en Run Script-output beoordelen. | Bewust geaccepteerd of opgelost; geen verrassingen meer. |
+
+**Exit:** groene build, rooktest uitgevoerd, tag + zip klaar.
+
+---
+
+### Fase 1 — Stabiel dagelijks gebruik (1–2 weken)
+
+**Doel:** playback en netwerkfouten zouden "gewoon moeten werken", ook na
+langdurig gebruik en bij wisselende netwerken.
+
+| ID | Prio | Taak | Gereed als |
+|---|---|---|---|
+| T1.1 | P0 | **Spelerstrategie beslissen:** meet of de TOS-embed advertenties toont; test de AVPlayer/HLS-route op gewone, live- en muziekvideo's. Kies default + fallback en documenteer de trade-offs (ads, DRM, kwaliteit, stabiliteit). | Besluit in `docs/adr/`; ad-free-belofte klopt met de werkelijkheid of README wordt aangepast. |
+| T1.2 | P0 | Playback-hardening: audio-overlap, dubbele mini-player, WKWebView-lifecycle, netwerkverlies, achtergrond/lock screen, PiP, Now Playing. | 1 uur soak + 10 min achtergrond + 20× minimaliseren zonder crash/audio-bug. |
+| T1.3 | P1 | SponsorBlock-robuustheid: cache, undo, segmentgrenzen, kanaal-uitsluitingen en tests. | Bestaande + nieuwe SponsorBlock-tests groen; geen skip-lussen. |
+| T1.4 | P1 | API-resilience: opgenomen JSON-fixtures voor tile/lockup/videoRenderer/next, contracttests en duidelijke logs bij schemawijzigingen. | Nieuwe rendererwijziging faalt in een test, niet stil in de feed. |
+| T1.5 | P1 | Performance: thumbnail-cachegrenzen, launch-tijd, paginering, prefetch-throttling, geheugen op oudere toestellen (Instruments). | Geen geheugengroei bij 15 min scrollen; stabiele 60 fps-feed. |
+| T1.6 | P1 | Fout-/offline-UX: duidelijke retry, geen eeuwige spinners, API-fouten niet als lege feed tonen. | Vliegtuigmodus toont begrijpelijke melding + retry. |
+| T1.7 | P1 | iOS-pariteit voor kwaliteit/audio: kwaliteitskeuze en "remember quality" (voor zover de embed het toelaat), audio-only en ondertitelstijl. | Kwaliteit/audio-only werkt of is expliciet als embed-beperking gedocumenteerd. |
+
+**Exit:** dagelijks gebruik voelt stabiel; ad-free-besluit genomen; API-fixtures
+beschermen de feed.
+
+---
+
+### Fase 2 — YouTube-pariteit (3–6 weken)
+
+**Doel:** de app laten aanvoelen als de echte YouTube-app, niet als een
+video-player met een feed.
+
+| ID | Prio | Taak | Gereed als |
+|---|---|---|---|
+| T2.1 | P0 | **Abonneren/afmelden + bel-instellingen** op kanaalpagina en watch page (optimistische UI, foutrollback). | Ingelogd abonneren/afmelden werkt en overleeft herstart. |
+| T2.2 | P1 | Kanaalpagina-tabs: Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | Tabs laden echte data en pagineren correct. |
+| T2.3 | P1 | Playlistbeheer: maken, hernoemen, verwijderen, volgorde wijzigen en video's verplaatsen. | Volledige CRUD op eigen playlists. |
+| T2.4 | P1 | Comments uitbreiden: paginering, replies, likes, sortering (top/new) en "meer antwoorden". | Minimaal 100 comments + replies leesbaar; duidelijke lege/uitgeschakelde staat. |
+| T2.5 | P1 | Zoekresultaten: kanalen en playlists als resultaattype, doorklikken en "did you mean". | Zoeken op kanaal/playlist werkt naast video's. |
+| T2.6 | P1 | Library: "Liked videos" en geschiedenisbeheer (wissen, item verwijderen). | Liked-videos-sectie en wis-actie werken. |
+| T2.7 | P2 | Notificaties voor nieuwe uploads via RSS-polling (geen push-backend): lokale melding + badge. | Inschakelbaar per kanaal; geen dubbele meldingen. |
+| T2.8 | P2 | Live: live-badges, DVR/seek, read-only live chat, "live now" in abonnementen. | Live-video opent met stabiele playback en chatpaneel. |
+| T2.9 | P2 | Watch page-uitbreiding: end screens, playlistpaneel en "watch on YouTube" waar de embed dit toelaat. | Functioneel of expliciet als embed-beperking vastgelegd. |
+
+**Exit:** abonneren, kanaaltabs, playlists en comments voelen compleet; de
+app is voor dagelijks gebruik niet meer afhankelijk van de browser.
+
+---
+
+### Fase 3 — Vanced/ReVanced-achtige features (parallel, 2–4 weken)
+
+**Doel:** de power-user-opties die Vanced/ReVanced populair maken, zonder de
+UI vol te zetten met knoppen op video's. Alles hoort in **Instellingen** of in
+het bestaande player-menu.
+
+**Al klaar:** Return YouTube Dislike (counts + ratio), SponsorBlock,
+DeArrow, achtergrond/PiP, snelheid, slaaptimer, loop/shuffle, hide shorts/
+premieres/watched, kanaalfilter, incognito per video, keep-screen-on,
+beschrijving verbergen.
+
+| ID | Prio | Taak | Gereed als |
+|---|---|---|---|
+| T3.1 | P1 | Instelbare dubbele-tik-seek en houd-vast-voor-2× (5/10/15/20/30 s). | Werkt in portret en landschap; instelling persistent. |
+| T3.2 | P1 | Gebaren instelbaar: gevoeligheid, links/rechts voor volume/helderheid, HUD. | Gebaren aan/uit en gevoeligheid instelbaar; geen conflict met scrollen. |
+| T3.3 | P1 | Snelheid onthouden per kanaal/video (naast de globale standaard). | Nieuw filmpje start met de gekozen snelheid; reset mogelijk. |
+| T3.4 | P1 | Standaardkwaliteit + "remember quality" op iOS (via embed of AVPlayer-route). | Keuze overleeft video's/herstart of is gedocumenteerd als embed-beperking. |
+| T3.5 | P2 | Native-only opties: end cards/watermerk/ambient verbergen, HDR/AV1/H.264-keuze. | Alleen aanbieden op de AVPlayer-route; anders verbergen met uitleg. |
+| T3.6 | P2 | Globaal incognito / geschiedenis pauzeren (naast per-video incognito). | Schakelaar in Settings; geen history-writes zolang actief. |
+| T3.7 | P2 | RYD-uitbreiding: exacte aantallen/percentage tonen, ratio-stijl kiezen. | Instelbaar; fallback blijft netjes. |
+| T3.8 | P2 | SponsorBlock/RYD/DeArrow-statuspaneel in Settings (API-health, cache wissen). | Gebruiker ziet of een dienst tijdelijk uitligt en kan retry'en. |
+
+**Exit:** de belangrijkste Vanced/ReVanced-verwachtingen zitten in Settings;
+geen extra knoppen op de feedkaarten.
+
+---
+
+### Fase 4 — UX, toegankelijkheid & lokalisatie (2–3 weken)
+
+**Doel:** de app voelt persoonlijk, Nederlands en toegankelijk; ook op iPad.
+
+| ID | Prio | Taak | Gereed als |
+|---|---|---|---|
+| T4.1 | P1 | **Nederlandse localisatie** van de UI, foutmeldingen, datums en relatieve labels ("Vandaag", "Gepland: …", "5 mnd geleden"). | Taal volgt systeem; Nederlands is compleet genoeg voor dagelijks gebruik. |
+| T4.2 | P1 | VoiceOver-labels, Dynamic Type, contrast en "reduce motion". | VoiceOver kan feed → video → watch page doorlopen; grote tekst breekt layouts niet. |
+| T4.3 | P1 | iPad/Stage Manager: grootteklassen, split view, kolommen, toetsenbord/muis. | Watch page + feed bruikbaar in landscape en mult-task. |
+| T4.4 | P1 | Onboarding en privacy-uitleg: Google-login, SponsorBlock/RYD/DeArrow als externe diensten, geen affiliatie met YouTube. | Bij eerste start duidelijk wat de app doet en welke data waarheen gaat. |
+| T4.5 | P1 | Empty/error/loading-states en skeletons consistent maken. | Geen kale "0 videos"-schermen zonder uitleg/retry. |
+| T4.6 | P2 | Instellingen doorzoekbaar maken en per sectie kunnen resetten. | Zoeken vindt elke toggle; reset raakt alleen de sectie. |
+| T4.7 | P2 | Thema's/OLED-zwart, alternatieve iconen, accentkleuren afronden. | Minimaal donker/licht/OLED werken zonder contrastproblemen. |
+
+**Exit:** Nederlandse, toegankelijke app die ook op iPad goed voelt.
+
+---
+
+### Fase 5 — Distributie, onderhoud & juridisch (doorlopend)
+
+**Doel:** helder maken hoe TufeinTube veilig en legaal bij gebruikers komt en
+blijft werken als YouTube verandert.
+
+| ID | Prio | Taak | Gereed als |
+|---|---|---|---|
+| T5.1 | P0 | GPL-3.0-naleving: broncode openbaar, notices, geen niet-vrije assets; duidelijke "geen affiliatie met YouTube/Google"-disclaimer. | GitHub bevat bron + LICENSE + notices; README vermeldt GPL en disclaimer. |
+| T5.2 | P0 | Distributiekeuze: persoonlijke zip/AltStore/SideStore vs TestFlight (betaald account) vs App Store (realistisch niet, i.v.m. YouTube-ToS/ad-blocking). | Besluit gedocumenteerd; installatie-instructies kloppen. |
+| T5.3 | P1 | CI op GitHub Actions (macOS): format, lint, Core-tests en simulator-build. | Elke push/PR heeft een groene of duidelijke falende check. |
+| T5.4 | P1 | Releasecadans: maandelijks API-compatibiliteit checken, versie/tag/changelog, fixture-updates. | Minimaal één release per kwartaal + hotfix-flow bij YouTube-wijzigingen. |
+| T5.5 | P2 | Optionele crashrapportage/diagnostics met privacyverklaring; analytics standaard uit. | Alleen met expliciete opt-in; reset/verwijderen mogelijk. |
+| T5.6 | P2 | Community: issue-template, bijdragerichtlijnen, roadmap bijwerken, bekende beperkingen. | Nieuwe bijdragen kunnen zonder contextverlies starten. |
+
+**Exit:** voorspelbare releases en een onderhoudsproces dat niet van één Mac
+afhankelijk is.
+
+---
+
+### Fase 6 — Later / parkeerplaats
+
+Deze items zijn interessant maar pas zinvol na fase 1–3:
+
+- macOS/tvOS-pariteit (upstream targets bestaan al).
+- Widgets, App Intents/Siri, Share- en Safari-extensie afronden.
+- AirPlay (native) en eventueel Chromecast.
+- Downloads (grote juridische/opslagimpact; nu bewust uitgecompileerd).
+- Live chat schrijven, comments plaatsen, kanaalmemberships.
+- Watch party/synchroniseren, CarPlay, Apple Watch-remote.
+- Meerdere accounts naast Brand Accounts, profielen.
+- Geavanceerde aanbevelingsfilters en "not interested"-geschiedenis.
+
+---
+
+## 4. Tijdlijn en mijlpalen
+
+| Mijlpaal | Periode | Resultaat |
+|---|---|---|
+| **M0 — Groene build** | 15–19 dec 2026 | Build 0 errors, rooktest, tag `v1.2.1`, zip. |
+| **M1 — Stabiel** | 20 dec – 5 jan | Playback/API hardening, tests + eerste CI, ad-free-besluit. |
+| **M2 — Pariteit** | jan 2027 | Abonneren, kanaaltabs, playlists, comments, library. |
+| **M3 — Power user** | feb 2027 | Vanced/ReVanced-opties, kwaliteit, gestures, RYD-uitbreiding. |
+| **M4 — Polish** | feb–mrt 2027 | Nederlandse UI, iPad, VoiceOver, onboarding. |
+| **M5 — Releaseflow** | mrt 2027 | CI, distributie, GPL/notices, releasecadans. |
+| **M6 — Verder** | Q2 2027 | Live, notificaties, mac/tvOS, parked features. |
+
+> De planning is relatief: elke YouTube-schemawijziging of Swift/Xcode-update
+> kan een hotfix vragen. M0 en M1 hebben voorrang boven nieuwe features.
+
+---
+
+## 5. Risico's en mitigaties
+
+| Risico | Kans | Impact | Mitigatie |
+|---|---|---|---|
+| YouTube wijzigt InnerTube-renderers | Hoog | Feed/zoeken/metadata breekt | Fixtures + contracttests, small parserfuncties, snelle hotfix-flow, logs met rendererkeys. |
+| TOS-embed toont ads of blokkeert | Middel | "Ad-free"-belofte en playback | Eerst meten; AVPlayer/HLS-route als fallback/default; besluit documenteren; README aanpassen als nodig. |
+| Geen compile/CI in agentomgeving | Zeker | Regressies pas laat zichtbaar | Mac-build als harde gate + GitHub Actions macOS-workflow. |
+| WKWebView-geheugen/langzame start | Middel | Crash of traagheid | Lifecycle-hygiëne, view-hergebruik, soak-tests, Instruments. |
+| Third-party API down (SB/RYD/DeArrow) | Middel | Ontbrekende features | Cache, korte time-out, UI verbergen i.p.v. fout tonen, retry. |
+| Personal Team / signing | Hoog | Geen TestFlight/App Store | Zip/SideStore voor nu; betaald account beslissen vóór TestFlight. |
+| GPL/merk/ToS | Middel | Juridische claims | Bron openbaar, duidelijke disclaimer, geen YouTube-logo's als eigen merk, persoonlijk gebruik. |
+| Versie-/doc-drift | Middel | Verwarrende releases | Eén semver-bron, releasechecklist, tag + notes. |
+
+---
+
+## 6. Nu beslissen (koppelingen naar de roadmap)
+
+1. **Spelerstrategie:** blijven we TOS-embed als default gebruiken (robuust,
+   mogelijk ads) of investeren we in de native AVPlayer-route (ad-free, meer
+   werk/risico)? Dit bepaalt T1.1 en T3.5.
+2. **Distributie:** persoonlijke zip/SideStore, of een betaald developeraccount
+   voor TestFlight/App Store? Dit bepaalt T5.2 en de extensies.
+3. **Localisatie:** Nederlands als eerste extra taal (aanbevolen) of alleen Engels?
+4. **Ad-free:** mag de README "geen advertenties" blijven zeggen voordat T1.1
+   is afgerond? Zo niet, tot die tijd "ad-free waar de gebruikte speler dit toelaat".
+5. **Scope:** eerst YouTube-pariteit (fase 2) of eerst Vanced-opties (fase 3)?
+   Aanbevolen: fase 2 eerst, omdat abonneren/kanaaltabs dagelijks gebruik raken.
+
+---
+
+## 7. Eerstvolgende vijf acties
+
+1. **Mac:** nieuwe zip downloaden, Clean Build Folder, Run; eventuele
+   resterende buildfouten terugkoppelen.
+2. **Mac:** rooktest uitvoeren en bijzonderheden noteren (ads, audio, rotate,
+   achtergrond, RYD).
+3. **Code:** `just test-unit`-blokkade oplossen en de nieuwe feed/RYD-tests
+   draaien; daarna GitHub Actions toevoegen.
+4. **Code:** abonneren/afmelden + kanaaltabs als eerste pariteitslice bouwen.
+5. **Release:** versie gelijktrekken, GitHub vullen en `v1.2.1` taggen met
+   bijgewerkte README/release notes en zip.
+
+---
+
+## 8. Definition of Done per fase (kort)
+
+- **Fase 0:** build groen + rooktest + tag.
+- **Fase 1:** 1 uur soak, netwerk-/achtergrondtest, API-fixtures, ad-free-besluit.
+- **Fase 2:** abonneren, kanaaltabs, playlists en comments functioneel.
+- **Fase 3:** Vanced-opties in Settings, geen UI-rommel op kaarten.
+- **Fase 4:** Nederlandse UI, VoiceOver/Dynamic Type, iPad werkbaar.
+- **Fase 5:** CI groen, GPL/disclaimer,release- en hotfixflow vastgelegd.
