@@ -108,7 +108,10 @@ uitgangspunt.
   toont de volledige beschrijving en statistieken.
 - **Playlistbeheer:** nieuwe privéplaylist maken (met de huidige video),
   en bestaande playlists hernoemen of verwijderen via het menu in de
-  playlist-picker; Watch Later/Liked Videos zijn beschermd.
+  playlist-picker; Watch Later/Liked Videos zijn beschermd. Volgorde
+  wijzigen doe je met Move Up/Move Down in je eigen playlists.
+- **Reacties plaatsen:** top-level reacties en antwoorden plaatsen vanaf
+  de watch page (met foutmelding als YouTube weigert).
 - **Nederlands + Engels:** de UI-stringcatalogus is tweetalig gevuld
   (Nederlands automatisch vertaald; native review en datumlabels volgen).
   De app volgt de systeemtaal.

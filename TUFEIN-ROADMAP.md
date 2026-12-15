@@ -51,7 +51,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | Return YouTube Dislike | ✅ | Community-dislikes + ratio-balk, schakelbaar in Settings, met cache/fallback. |
 | Kanaalpagina | 🟡 | Stats + **tabs Videos/Shorts/Live/Playlists/About** in code; playlists openen in `PlaylistView`; About toont beschrijving/stats uit kanaalmetadata (geen joined-date/totaalviews). Wacht op Mac-build. |
 | Abonneren op kanaal | 🟡 | **Subscribe/afmelden in code** op kanaalpagina en watch page (optimistische UI + rollback, status uit kanaalheader//next); bel-instellingen ontbreken nog; wacht op Mac-build/rooktest. |
-| Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; **nieuwe privéplaylist maken (met video), hernoemen en verwijderen** in de playlist-picker. Lege playlist maken, volgorde wijzigen en beheer vanuit Library ontbreken nog. Wacht op Mac-build. |
+| Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; **nieuwe privéplaylist maken (met video), hernoemen en verwijderen** in de playlist-picker; **volgorde wijzigen** (Move Up/Down in PlaylistView). Lege playlist maken en beheer vanuit Library ontbreken nog. Wacht op Mac-build. |
 | Comments | 🟡 | Eerste pagina + **meer pagina's laden** + **reply-threads** + **likes geven** (optimistisch, TV `perform_comment_action`, like-status uit TV-votes) + **sortering Top/Nieuwste** in code; echte like-counts uit toolbar-entities. Nog geen reacties plaatsen. Wacht op Mac-build. |
 | Library | 🟡 | Subs, geschiedenis, playlists, RSS; een aparte "Liked videos"-sectie ontbreekt. |
 | Notificaties | ⛔ | Geen meldingen voor nieuwe uploads. |
@@ -182,11 +182,12 @@ video-player met een feed.
 | T2.1b | P0 | **Bel-instellingen** (alleen meldingen / gepersonaliseerd / geen) naast de subscribe-knop. Vereist nog een ingelogde sample van de opaque `params`/`secondaryParams` van `notification/modify_channel_preference`. | Bell-menu werkt en overleeft herstart. |
 | T2.2 | P1 | **Kanaalpagina-tabs:** Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | **In code gereed**; wacht op Mac-build + rooktest. About gebruikt kanaalmetadata; joined-date/totaalviews volgen later. |
 | T2.3a | P1 | **Playlist maken (met video), hernoemen en verwijderen** via de playlist-picker (`playlist/create`, `playlist/delete`, `ACTION_SET_PLAYLIST_NAME`). | **In code gereed**; wacht op Mac-build + rooktest. Systeem-playlists (WL/LL) zijn beschermd. |
-| T2.3b | P1 | Playlistbeheer afronden: lege playlist maken, volgorde wijzigen (`ACTION_MOVE_VIDEO_AFTER`), beheer vanaf Library en playlistcover/omschrijving. | Volledige CRUD + sorteren op eigen playlists vanuit Library. |
+| T2.3b | P1 | **Playlist-volgorde wijzigen:** Move Up/Down in PlaylistView via `ACTION_MOVE_VIDEO_AFTER` (optimistisch, rollback bij fout), alleen voor eigen playlists. | **In code gereed**; wacht op Mac-build + ingelogde rooktest. |
+| T2.3c | P1 | Playlistbeheer afronden: lege playlist maken, beheer vanaf Library en playlistcover/omschrijving. | Volledige CRUD + sorteren op eigen playlists vanuit Library. |
 | T2.4a | P1 | **Comments-paginering:** "Load more comments" met echte tokens, deduplicatie en foutretry. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4b | P1 | **Reply-threads:** "View N replies", antwoorden laden, "Show more replies", verbergen en retry; reply-counts en like-status uit toolbar-entities. | **In code gereed**; wacht op Mac-build + rooktest. |
 | T2.4c | P1 | **Comment-likes + sortering:** like/unlike (ook op replies) via `comment/perform_comment_action` met protobuf-action, optimistische UI/rollback, en Top/Nieuwste-sortering via `sortFilterSubMenuRenderer`-tokens. | **In code gereed**; wacht op Mac-build + ingelogde rooktest. |
-| T2.4d | P2 | Reacties zelf plaatsen (`comment/create_comment`) en dislike-status tonen. | Nieuwe reactie verschijnt na plaatsen; duidelijke foutmelding bij weigering. |
+| T2.4d | P1 | **Reacties plaatsen:** top-level composer (`comment/create_comment` met geconstrueerde protobuf-params) en reply-composer (`comment/create_comment_reply` met server-params, fallback geconstrueerd), met foutmelding in de UI. | **In code gereed**; wacht op Mac-build + ingelogde rooktest. Dislike-status van comments volgt later. |
 | T2.5 | P1 | Zoekresultaten: kanalen en playlists als resultaattype, doorklikken en "did you mean". | Zoeken op kanaal/playlist werkt naast video's. |
 | T2.6 | P1 | Library: "Liked videos" en geschiedenisbeheer (wissen, item verwijderen). | Liked-videos-sectie en wis-actie werken. |
 | T2.7 | P2 | Notificaties voor nieuwe uploads via RSS-polling (geen push-backend): lokale melding + badge. | Inschakelbaar per kanaal; geen dubbele meldingen. |

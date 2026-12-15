@@ -59,6 +59,7 @@ public protocol InnerTubeAPIProtocol: AnyObject, Sendable {
     func createPlaylist(title: String, videoIds: [String]) async throws -> String?
     func deletePlaylist(playlistId: String) async throws
     func renamePlaylist(playlistId: String, name: String) async throws
+    func movePlaylistVideo(playlistId: String, setVideoId: String, predecessorSetVideoId: String) async throws
     func sendFeedback(token: String) async throws
     /// On-demand feedback when no pre-fetched token is available (TV-client home feed).
     /// `iconType` is one of `"NOT_INTERESTED"`, `"DISLIKE"`, or `"BLOCK_CHANNEL"`.
@@ -114,6 +115,7 @@ public extension InnerTubeAPIProtocol {
     func createPlaylist(title: String, videoIds: [String]) async throws -> String? { nil }
     func deletePlaylist(playlistId: String) async throws {}
     func renamePlaylist(playlistId: String, name: String) async throws {}
+    func movePlaylistVideo(playlistId: String, setVideoId: String, predecessorSetVideoId: String) async throws {}
 }
 
 // MARK: - InnerTubeAPI conformance

@@ -98,6 +98,26 @@ extension InnerTubeAPI {
         tubeLog.notice("renamePlaylist playlistId=\(playlistId, privacy: .public)")
     }
 
+    /// Moves a playlist entry directly after another entry (requires authentication).
+    /// Uses `browse/edit_playlist` with `ACTION_MOVE_VIDEO_AFTER`:
+    /// `setVideoId` is the entry to move, `movedSetVideoIdPredecessor` is the entry
+    /// it should follow (same shape as YouTube.js PlaylistManager.moveVideo).
+    public func movePlaylistVideo(
+        playlistId: String, setVideoId: String, predecessorSetVideoId: String
+    ) async throws {
+        var body = makeBody(client: tvClientContext)
+        body["playlistId"] = playlistId
+        body["actions"] = [
+            [
+                "action": "ACTION_MOVE_VIDEO_AFTER",
+                "setVideoId": setVideoId,
+                "movedSetVideoIdPredecessor": predecessorSetVideoId,
+            ]
+        ]
+        _ = try await postTV(endpoint: "browse/edit_playlist", body: body)
+        tubeLog.notice("movePlaylistVideo playlistId=\(playlistId, privacy: .public)")
+    }
+
     // MARK: - Private playlist parser
 
     private func parsePlaylists(from json: [String: Any]) throws -> [PlaylistInfo] {

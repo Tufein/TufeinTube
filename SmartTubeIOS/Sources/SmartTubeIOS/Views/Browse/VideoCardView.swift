@@ -32,6 +32,10 @@ public struct VideoCardView: View {
     /// iOS call sites continue using their own tap handlers; this is only invoked
     /// from the `#else` (tvOS) modifier block below.
     public var onSelect: (() -> Void)? = nil
+    /// Playlist reorder actions shown in the card menu when set (PlaylistView passes
+    /// these only for editable playlists and stops at the list boundaries).
+    public var onMoveUp: (() -> Void)? = nil
+    public var onMoveDown: (() -> Void)? = nil
 
     @Environment(AuthService.self) private var authService
     @Environment(SettingsStore.self) private var store
@@ -65,11 +69,16 @@ public struct VideoCardView: View {
         currentPlaylistId ?? video.playlistId
     }
 
-    public init(video: Video, compact: Bool = false, currentPlaylistId: String? = nil, onSelect: (() -> Void)? = nil) {
+    public init(
+        video: Video, compact: Bool = false, currentPlaylistId: String? = nil, onSelect: (() -> Void)? = nil,
+        onMoveUp: (() -> Void)? = nil, onMoveDown: (() -> Void)? = nil
+    ) {
         self.video = video
         self.compact = compact
         self.currentPlaylistId = currentPlaylistId
         self.onSelect = onSelect
+        self.onMoveUp = onMoveUp
+        self.onMoveDown = onMoveDown
     }
 
     // MARK: - Shared card content (tasks + context menu)
@@ -340,6 +349,16 @@ public struct VideoCardView: View {
                 } label: {
                     Label("Move to Playlist", systemImage: "arrow.right.circle")
                 }
+            }
+        }
+        if let onMoveUp {
+            Button { onMoveUp() } label: {
+                Label("Move Up", systemImage: "arrow.up")
+            }
+        }
+        if let onMoveDown {
+            Button { onMoveDown() } label: {
+                Label("Move Down", systemImage: "arrow.down")
             }
         }
         Button {

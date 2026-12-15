@@ -39,8 +39,12 @@
 - **Playlistbeheer:** in de "Copy/Move to Playlist"-sheet kun je nu een
   nieuwe privéplaylist maken (met de huidige video erin), en bestaande
   playlists hernoemen of verwijderen via het ellipsis-menu. Watch Later en
-  Liked Videos zijn beschermd tegen hernoemen/verwijderen. (Moet nog op de
-  Mac gebouwd en gerookt worden.)
+  Liked Videos zijn beschermd tegen hernoemen/verwijderen. In een eigen
+  playlist kun je de volgorde wijzigen met Move Up/Move Down in het
+  kaartmenu. (Moet nog op de Mac gebouwd en gerookt worden.)
+- **Reacties plaatsen:** op de watch page kun je nu zelf top-level
+  reacties en antwoorden plaatsen (inclusief foutmelding in de UI).
+  (Moet nog op de Mac gebouwd en gerookt worden; vereist login.)
 - **Nederlandse localisatie:** de stringcatalogus is voor 320/321 keys
   van Nederlandse vertalingen voorzien (EN blijft de bron). De vertalingen
   zijn automatisch gegenereerd en moeten nog door een Nederlandstalige

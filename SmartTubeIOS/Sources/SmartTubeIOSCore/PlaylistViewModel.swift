@@ -83,6 +83,62 @@ public final class PlaylistViewModel {
         }
     }
 
+    // MARK: - Reordering
+
+    /// True when this playlist can be reordered by the signed-in user.
+    public var canReorder: Bool {
+        !playlistId.isEmpty && playlistId != "WL" && playlistId != "LL"
+            && playlistId != CurrentQueueStore.playlistID
+    }
+
+    public func moveUp(at index: Int) {
+        Task { await moveUpAsync(at: index) }
+    }
+
+    public func moveDown(at index: Int) {
+        Task { await moveDownAsync(at: index) }
+    }
+
+    func moveUpAsync(at index: Int) async {
+        guard videos.indices.contains(index), canReorder else { return }
+        if index >= 2 {
+            await performMove(movedIndex: index, predecessorIndex: index - 2)
+        } else if index == 1 {
+            // Moving to the first position: move the current first entry after this one.
+            await performMove(movedIndex: 0, predecessorIndex: 1)
+        }
+    }
+
+    func moveDownAsync(at index: Int) async {
+        guard videos.indices.contains(index), canReorder, index + 1 < videos.count else { return }
+        await performMove(movedIndex: index, predecessorIndex: index + 1)
+    }
+
+    private func performMove(movedIndex: Int, predecessorIndex: Int) async {
+        guard videos.indices.contains(movedIndex), videos.indices.contains(predecessorIndex),
+            movedIndex != predecessorIndex
+        else { return }
+        guard let movedSetVideoId = videos[movedIndex].setVideoId, !movedSetVideoId.isEmpty,
+            let predecessorSetVideoId = videos[predecessorIndex].setVideoId, !predecessorSetVideoId.isEmpty
+        else { return }
+        let original = videos
+        let moved = videos.remove(at: movedIndex)
+        let predecessorPos = videos.firstIndex(where: { $0.setVideoId == predecessorSetVideoId }) ?? predecessorIndex
+        videos.insert(moved, at: predecessorPos + 1)
+        playlistLog.notice("moveVideo playlist=\(self.playlistId) moved=\(movedSetVideoId) after=\(predecessorSetVideoId)")
+        do {
+            try await api.movePlaylistVideo(
+                playlistId: playlistId,
+                setVideoId: movedSetVideoId,
+                predecessorSetVideoId: predecessorSetVideoId
+            )
+        } catch {
+            videos = original
+            self.error = error
+            playlistLog.notice("moveVideo failed — reverted: \(error.localizedDescription)")
+        }
+    }
+
     public func loadMoreIfNeeded(lastVideo: Video) {
         guard let last = videos.last, last.id == lastVideo.id,
             nextPageToken != nil, !isLoading

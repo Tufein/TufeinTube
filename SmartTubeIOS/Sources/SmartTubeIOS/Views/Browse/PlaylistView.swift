@@ -99,6 +99,7 @@ public struct PlaylistView: View {
                         #if os(tvOS)
                         VideoCardView(
                             video: video, compact: true, currentPlaylistId: playlistId,
+                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video),
                             onSelect: {
                                 Task { @MainActor in
                                     let captured = displayVideos
@@ -114,7 +115,9 @@ public struct PlaylistView: View {
                         .accessibilityIdentifier("video.card.\(video.id)")
                         .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
                         #else
-                        VideoCardView(video: video, compact: true, currentPlaylistId: playlistId)
+                        VideoCardView(
+                            video: video, compact: true, currentPlaylistId: playlistId,
+                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video))
                             .padding(.horizontal)
                             .padding(.vertical, 6)
                             .accessibilityIdentifier("video.card.\(video.id)")
@@ -151,6 +154,7 @@ public struct PlaylistView: View {
                             ForEach(rowVideos) { video in
                                 VideoCardView(
                                     video: video, compact: false, currentPlaylistId: playlistId,
+                                    onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video),
                                     onSelect: {
                                         Task { @MainActor in
                                             let captured = displayVideos
@@ -186,7 +190,9 @@ public struct PlaylistView: View {
                     spacing: videoGridRowSpacing
                 ) {
                     ForEach(displayVideos) { video in
-                        VideoCardView(video: video, compact: false, currentPlaylistId: playlistId)
+                        VideoCardView(
+                            video: video, compact: false, currentPlaylistId: playlistId,
+                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video))
                             .accessibilityIdentifier("video.card.\(video.id)")
                             .onTapGesture {
                                 #if os(iOS)
@@ -226,6 +232,24 @@ public struct PlaylistView: View {
 
     private var displayVideos: [Video] {
         vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
+    }
+
+    private var canEditOrder: Bool {
+        auth.isSignedIn && vm.canReorder
+    }
+
+    private func moveUpAction(for video: Video) -> (() -> Void)? {
+        guard canEditOrder, video.setVideoId != nil,
+            let index = vm.videos.firstIndex(where: { $0.id == video.id }), index > 0
+        else { return nil }
+        return { vm.moveUp(at: index) }
+    }
+
+    private func moveDownAction(for video: Video) -> (() -> Void)? {
+        guard canEditOrder, video.setVideoId != nil,
+            let index = vm.videos.firstIndex(where: { $0.id == video.id }), index + 1 < vm.videos.count
+        else { return nil }
+        return { vm.moveDown(at: index) }
     }
 
     private var emptyState: some View {
