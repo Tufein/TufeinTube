@@ -4,6 +4,9 @@ import SmartTubeIOS
 import SmartTubeIOSCore
 import SwiftUI
 import os
+#if canImport(UserNotifications)
+import UserNotifications
+#endif
 #if os(iOS)
 import CoreSpotlight
 #endif
@@ -90,6 +93,11 @@ struct AppEntry: App {
         #endif
         #if ENABLE_DOWNLOADS
         _cardDownloadService = State(initialValue: VideoDownloadService(api: api))
+        #endif
+        #if canImport(UserNotifications)
+        // Upload notifications: show banners in the foreground and forward taps
+        // to the deep-link handling below.
+        UNUserNotificationCenter.current().delegate = ChannelNotificationCenterDelegate.shared
         #endif
         #if os(iOS)
         // Task #353: keep the Home Screen widget's snapshot in step with the Home page.
@@ -339,6 +347,10 @@ struct AppEntry: App {
                     .onAppear {
                         enableShortsIfNeeded()
                         signOutIfNeeded()
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .tufeinOpenVideoFromNotification)) { note in
+                        guard let videoId = note.userInfo?["videoId"] as? String, !videoId.isEmpty else { return }
+                        openVideo(Video(id: videoId, title: "", channelTitle: ""))
                     }
                     #if os(iOS)
                 .alert(item: $watchLaterAlert) { item in

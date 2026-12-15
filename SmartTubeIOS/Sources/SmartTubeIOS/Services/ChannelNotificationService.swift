@@ -8,6 +8,39 @@ import UserNotifications
 
 private let notificationLog = Logger(subsystem: "com.void.smarttube.app", category: "ChannelNotifications")
 
+public extension Notification.Name {
+    /// Posted when the user taps a channel-upload notification. userInfo: ["videoId"].
+    static let tufeinOpenVideoFromNotification = Notification.Name("com.tufein.openVideoFromNotification")
+}
+
+#if canImport(UserNotifications)
+/// Notification center delegate: shows banners in the foreground and forwards taps
+/// on upload notifications to the app's deep-link handling (AppEntry).
+public final class ChannelNotificationCenterDelegate: NSObject, UNUserNotificationCenterDelegate {
+    public static let shared = ChannelNotificationCenterDelegate()
+
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
+    }
+
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if let videoId = response.notification.request.content.userInfo["videoId"] as? String, !videoId.isEmpty {
+            NotificationCenter.default.post(
+                name: .tufeinOpenVideoFromNotification, object: nil, userInfo: ["videoId": videoId])
+        }
+        completionHandler()
+    }
+}
+#endif
+
 // MARK: - ChannelNotificationService
 
 /// Foreground-only upload notifications: while the app is active, polls the public

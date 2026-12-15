@@ -191,7 +191,7 @@ video-player met een feed.
 | T2.5 | P1 | Zoekresultaten: kanalen en playlists als resultaattype, doorklikken en "did you mean". | Zoeken op kanaal/playlist werkt naast video's. |
 | T2.6 | P1 | Library: "Liked videos" en geschiedenisbeheer (wissen, item verwijderen). | Liked-videos-sectie en wis-actie werken. |
 | T2.7a | P2 | **Notificaties voor nieuwe uploads via RSS-polling (foreground):** opt-in in Settings, baseline per kanaal, max 3 meldingen per kanaal per poll, geen dubbele meldingen via seen-store. | **In code gereed**; wacht op Mac-build + rooktest (toestemmingsvraag). |
-| T2.7b | P2 | Notificaties verfijnen: per-kanaal aan/uit, badge-teller, tik-op-melding deep link, optioneel achtergrond-pollen (BGTask). | Inschakelbaar per kanaal; melding opent de video. |
+| T2.7b | P2 | Notificaties verfijnen: per-kanaal aan/uit, badge-teller, optioneel achtergrond-pollen (BGTask). Tik-op-melding deep link is **in code gereed** (delegate → `openVideo`). | Inschakelbaar per kanaal; melding opent de video. |
 | T2.8 | P2 | Live: live-badges, DVR/seek, read-only live chat, "live now" in abonnementen. | Live-video opent met stabiele playback en chatpaneel. |
 | T2.9 | P2 | Watch page-uitbreiding: end screens, playlistpaneel en "watch on YouTube" waar de embed dit toelaat. | Functioneel of expliciet als embed-beperking vastgelegd. |
 
