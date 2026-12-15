@@ -107,6 +107,9 @@ public struct AppSettings: Codable {
     /// When `true` (default), fetches community dislike estimates from Return YouTube
     /// Dislike and shows dislike counts + a like/dislike ratio bar on the watch page.
     public var returnYouTubeDislikeEnabled: Bool
+    /// When `true`, the app checks subscribed/followed channels for new uploads while
+    /// in the foreground and posts local notifications (opt-in; no background polling).
+    public var channelNotificationsEnabled: Bool
     /// When `true` (default), keeps the screen awake while a TOS video is playing.
     public var keepScreenOnEnabled: Bool
 
@@ -342,6 +345,7 @@ public struct AppSettings: Codable {
         watchPageShowDescription = true
         hapticsEnabled = true
         returnYouTubeDislikeEnabled = true
+        channelNotificationsEnabled = false
         keepScreenOnEnabled = true
         historyState = .enabled
         sponsorBlockEnabled = true
@@ -442,6 +446,7 @@ extension AppSettings {
         case watchPageShowDescription
         case hapticsEnabled
         case returnYouTubeDislikeEnabled
+        case channelNotificationsEnabled
         case keepScreenOnEnabled
         case historyState
         case sponsorBlockEnabled
@@ -533,6 +538,8 @@ extension AppSettings {
         hapticsEnabled = c.safeDecode(Bool.self, forKey: .hapticsEnabled, default: d.hapticsEnabled)
         returnYouTubeDislikeEnabled = c.safeDecode(
             Bool.self, forKey: .returnYouTubeDislikeEnabled, default: d.returnYouTubeDislikeEnabled)
+        channelNotificationsEnabled = c.safeDecode(
+            Bool.self, forKey: .channelNotificationsEnabled, default: d.channelNotificationsEnabled)
         keepScreenOnEnabled = c.safeDecode(
             Bool.self, forKey: .keepScreenOnEnabled, default: d.keepScreenOnEnabled)
         historyState = c.safeDecode(HistoryState.self, forKey: .historyState, default: d.historyState)

@@ -28783,6 +28783,28 @@
           }
         }
       }
+    },
+    "Notify About New Uploads": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meldingen voor nieuwe uploads"
+          }
+        }
+      }
+    },
+    "New video": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nieuwe video"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

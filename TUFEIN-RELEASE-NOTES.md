@@ -54,7 +54,11 @@
 - **Speler-instellingen:** de seek-intervallen (terug/vooruit) zijn nu ook
   op iOS instelbaar, en de TOS-speler onthoudt je snelheid per kanaal.
   Datumlabels op kaarten en de watch page volgen nu de systeemtaal
-  (bijv. Nederlands “5 maanden geleden”).
+  (bijv. Nederlands “5 maanden geleden”, “Gepland: …”).
+- **Upload-meldingen (opt-in):** met “Notify About New Uploads” in
+  Instellingen controleert de app bij het openen van de app je kanalen op
+  nieuwe video's en stuurt een lokale melding. Geen achtergrond-push.
+  (Moet nog op de Mac gebouwd en gerookt worden.)
 - **Nederlandse localisatie:** de stringcatalogus is voor 320/321 keys
   van Nederlandse vertalingen voorzien (EN blijft de bron). De vertalingen
   zijn automatisch gegenereerd en moeten nog door een Nederlandstalige

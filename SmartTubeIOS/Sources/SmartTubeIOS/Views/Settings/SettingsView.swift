@@ -247,6 +247,13 @@ public struct SettingsView: View {
             }
             Toggle("Sync to iCloud", isOn: $store.settings.iCloudSyncEnabled)
                 .accessibilityIdentifier("settings.iCloudSyncToggle")
+            Toggle("Notify About New Uploads", isOn: $store.settings.channelNotificationsEnabled)
+                .accessibilityIdentifier("settings.channelNotificationsToggle")
+                .onChange(of: store.settings.channelNotificationsEnabled) { _, enabled in
+                    if enabled {
+                        Task { await ChannelNotificationService.requestAuthorizationIfNeeded() }
+                    }
+                }
         } header: {
             Text("General")
         } footer: {

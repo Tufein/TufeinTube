@@ -585,6 +585,41 @@ struct CommentRepliesParsingTests {
     }
 }
 
+// MARK: - Channel notification seen store
+
+@Suite("Channel notification seen store")
+struct ChannelNotificationSeenStoreTests {
+
+    @Test("New IDs are feed order minus seen, baseline/max-capping work")
+    func seenStoreBehavior() throws {
+        let suite = "seen-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(ChannelNotificationSeenStore.hasBaseline(for: "UC1", defaults: defaults) == false)
+        #expect(
+            ChannelNotificationSeenStore.newVideoIDs(feedIDs: ["a", "b", "c"], seen: ["b"]) == ["a", "c"])
+
+        ChannelNotificationSeenStore.markSeen(ids: ["a", "b"], for: "UC1", defaults: defaults)
+        #expect(ChannelNotificationSeenStore.hasBaseline(for: "UC1", defaults: defaults))
+        #expect(ChannelNotificationSeenStore.seenIDs(for: "UC1", defaults: defaults) == ["a", "b"])
+
+        ChannelNotificationSeenStore.markSeen(ids: ["b", "c"], for: "UC1", defaults: defaults)
+        #expect(ChannelNotificationSeenStore.seenIDs(for: "UC1", defaults: defaults) == ["a", "b", "c"])
+        #expect(
+            ChannelNotificationSeenStore.newVideoIDs(feedIDs: ["c", "d"], seen: ["a", "b", "c"]) == ["d"])
+    }
+
+    @Test("Channel notification setting defaults off and round-trips")
+    func channelNotificationsDefaultOff() throws {
+        #expect(AppSettings().channelNotificationsEnabled == false)
+        var settings = AppSettings()
+        settings.channelNotificationsEnabled = true
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        #expect(decoded.channelNotificationsEnabled == true)
+    }
+}
+
 // MARK: - Channel tabs (Shorts / Live / Playlists)
 
 @Suite("Channel tab parsers")

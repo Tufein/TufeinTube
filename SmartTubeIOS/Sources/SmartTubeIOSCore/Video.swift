@@ -181,20 +181,22 @@ public extension Video {
                 return nil
             }
             let cal = Calendar.current
+            let isDutch = Locale.autoupdatingCurrent.language.languageCode?.identifier == "nl"
+            let scheduledPrefix = isDutch ? "Gepland" : "Scheduled"
             let timeFmt = DateFormatter()
             timeFmt.locale = .autoupdatingCurrent
             timeFmt.timeStyle = .short
             if cal.isDateInToday(date) {
-                return "Scheduled: Today, \(timeFmt.string(from: date))"
+                return "\(scheduledPrefix): \(isDutch ? "Vandaag" : "Today"), \(timeFmt.string(from: date))"
             }
             if cal.isDateInTomorrow(date) {
-                return "Scheduled: Tomorrow, \(timeFmt.string(from: date))"
+                return "\(scheduledPrefix): \(isDutch ? "Morgen" : "Tomorrow"), \(timeFmt.string(from: date))"
             }
             let dateFmt = DateFormatter()
             dateFmt.locale = .autoupdatingCurrent
             dateFmt.dateStyle = .medium
             dateFmt.timeStyle = .short
-            return "Scheduled: \(dateFmt.string(from: date))"
+            return "\(scheduledPrefix): \(dateFmt.string(from: date))"
         }
         guard let date = publishedAt else {
             // Fallback: show the raw API text even if the date string couldn't be parsed

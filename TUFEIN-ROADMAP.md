@@ -54,7 +54,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; **nieuwe privéplaylist maken (met video), hernoemen en verwijderen** in de playlist-picker; **volgorde wijzigen** (Move Up/Down in PlaylistView). Lege playlist maken en beheer vanuit Library ontbreken nog. Wacht op Mac-build. |
 | Comments | 🟡 | Eerste pagina + **meer pagina's laden** + **reply-threads** + **likes geven** (optimistisch, TV `perform_comment_action`, like-status uit TV-votes) + **sortering Top/Nieuwste** in code; echte like-counts uit toolbar-entities. Nog geen reacties plaatsen. Wacht op Mac-build. |
 | Library | 🟡 | Subs, geschiedenis, playlists, RSS; een aparte "Liked videos"-sectie ontbreekt. |
-| Notificaties | ⛔ | Geen meldingen voor nieuwe uploads. |
+| Notificaties | 🟡 | **Foreground-polling in code:** opt-in schakelaar; bij app-activering worden abonnementen/lokale follows via kanaal-RSS gepolled (15 min throttle, baseline zonder spam) en nieuwe uploads als lokale meldingen getoond. Geen achtergrond-push; tik op melding opent (nog) geen deep link. Wacht op Mac-build. |
 | Live streams / live chat | 🟡 | Live video's kunnen afspelen; live chat, DVR en live-specifieke UI ontbreken. |
 | Instellingen | ✅ | Uitgebreid: speler, interface, watch page, SponsorBlock, DeArrow, RYD, parental PIN, reset. |
 | Lokalisatie | 🟡 | **Engels + Nederlands:** stringcatalogus volledig gevuld (361 keys, 360 NL; native review nodig). Relatieve datumlabels zijn nu locale-bewust via `RelativeDateTimeFormatter` (feed + watch page); “Scheduled:”-prefix en resterende hardcoded strings moeten nog. |
@@ -190,7 +190,8 @@ video-player met een feed.
 | T2.4d | P1 | **Reacties plaatsen + dislikes:** top-level composer (`comment/create_comment` met geconstrueerde protobuf-params), reply-composer (`comment/create_comment_reply` met server-params, fallback geconstrueerd), comment-dislike-toggle (type 4, tri-state met like) en dislike-status uit TV-votes. | **In code gereed**; wacht op Mac-build + ingelogde rooktest. |
 | T2.5 | P1 | Zoekresultaten: kanalen en playlists als resultaattype, doorklikken en "did you mean". | Zoeken op kanaal/playlist werkt naast video's. |
 | T2.6 | P1 | Library: "Liked videos" en geschiedenisbeheer (wissen, item verwijderen). | Liked-videos-sectie en wis-actie werken. |
-| T2.7 | P2 | Notificaties voor nieuwe uploads via RSS-polling (geen push-backend): lokale melding + badge. | Inschakelbaar per kanaal; geen dubbele meldingen. |
+| T2.7a | P2 | **Notificaties voor nieuwe uploads via RSS-polling (foreground):** opt-in in Settings, baseline per kanaal, max 3 meldingen per kanaal per poll, geen dubbele meldingen via seen-store. | **In code gereed**; wacht op Mac-build + rooktest (toestemmingsvraag). |
+| T2.7b | P2 | Notificaties verfijnen: per-kanaal aan/uit, badge-teller, tik-op-melding deep link, optioneel achtergrond-pollen (BGTask). | Inschakelbaar per kanaal; melding opent de video. |
 | T2.8 | P2 | Live: live-badges, DVR/seek, read-only live chat, "live now" in abonnementen. | Live-video opent met stabiele playback en chatpaneel. |
 | T2.9 | P2 | Watch page-uitbreiding: end screens, playlistpaneel en "watch on YouTube" waar de embed dit toelaat. | Functioneel of expliciet als embed-beperking vastgelegd. |
 

@@ -180,6 +180,7 @@ struct AppEntry: App {
                         consumeDeepLinkFromLaunchArgs()
                         authService.handleForeground()
                         browseViewModel.refreshIfStale()
+                        pollChannelNotifications()
                     }
                 }
                 .onAppear {
@@ -318,6 +319,7 @@ struct AppEntry: App {
                             consumeBotGuardProbeFromLaunchArgs()
                             authService.handleForeground()
                             browseViewModel.refreshIfStale()
+                            pollChannelNotifications()
                             consumePendingRSSFeedURL()
                             #if os(iOS)
                             consumePendingWatchLaterID()
@@ -587,6 +589,22 @@ struct AppEntry: App {
     /// through the full Library UI. The first video is also opened via deeplink
     /// so the player starts automatically. Fires only once per launch.
     @MainActor
+    /// Foreground upload check (opt-in setting): polls subscribed + locally
+    /// followed channels via RSS and posts local notifications for new videos.
+    private func pollChannelNotifications() {
+        Task {
+            let local = await LocalSubscriptionStore.shared.allChannels()
+            var channels = browseViewModel.subscribedChannels.map { (id: $0.id, title: $0.title) }
+            for channel in local where !channels.contains(where: { $0.id == channel.id }) {
+                channels.append((id: channel.id, title: channel.title))
+            }
+            await ChannelNotificationService.pollIfNeeded(
+                channels: channels,
+                enabled: settingsStore.settings.channelNotificationsEnabled
+            )
+        }
+    }
+
     private func consumeQueueInjectFromLaunchArgs() {
         guard !queueInjectConsumed else { return }
         let args = ProcessInfo.processInfo.arguments
