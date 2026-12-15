@@ -332,6 +332,122 @@ struct ChannelSubscriptionStateTests {
     }
 }
 
+// MARK: - Comment replies
+
+@Suite("Comment replies parsing")
+struct CommentRepliesParsingTests {
+
+    @Test("Reply threads map top-level comment IDs to reply continuation tokens")
+    func replyTokenMapping() async {
+        let json: [String: Any] = [
+            "onResponseReceivedEndpoints": [
+                [
+                    "reloadContinuationItemsCommand": [
+                        "continuationItems": [
+                            [
+                                "commentThreadRenderer": [
+                                    "commentViewModel": [
+                                        "commentViewModel": ["commentId": "comment-1"]
+                                    ],
+                                    "replies": [
+                                        "commentRepliesRenderer": [
+                                            "contents": [
+                                                [
+                                                    "continuationItemRenderer": [
+                                                        "continuationEndpoint": [
+                                                            "continuationCommand": ["token": "reply-token-1"]
+                                                        ]
+                                                    ]
+                                                ]
+                                            ]
+                                        ]
+                                    ],
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let tokens = await api.parseCommentReplyTokensForTesting(json)
+        #expect(tokens["comment-1"] == "reply-token-1")
+        #expect(tokens.count == 1)
+    }
+
+    @Test("Entity parsing reads toolbar counts, replyLevel and reply tokens")
+    func entityRepliesParsing() async throws {
+        let json: [String: Any] = [
+            "frameworkUpdates": [
+                "entityBatchUpdate": [
+                    "mutations": [
+                        [
+                            "payload": [
+                                "engagementToolbarStateEntityPayload": [
+                                    "key": "ts1",
+                                    "likeState": "TOOLBAR_LIKE_STATE_LIKED",
+                                ]
+                            ]
+                        ],
+                        [
+                            "payload": [
+                                "commentEntityPayload": [
+                                    "properties": [
+                                        "commentId": "comment-1",
+                                        "content": ["content": "Top level"],
+                                        "publishedTime": "1 day ago",
+                                        "replyLevel": 0,
+                                        "toolbarStateKey": "ts1",
+                                    ],
+                                    "author": [
+                                        "displayName": "@top",
+                                        "avatarThumbnailUrl": "https://example.com/a.jpg",
+                                    ],
+                                    "toolbar": [
+                                        "likeCountLiked": "12",
+                                        "likeCountNotliked": "11",
+                                        "replyCount": "3",
+                                    ],
+                                ]
+                            ]
+                        ],
+                        [
+                            "payload": [
+                                "commentEntityPayload": [
+                                    "properties": [
+                                        "commentId": "comment-1.r1",
+                                        "content": ["content": "A reply"],
+                                        "publishedTime": "1 hour ago",
+                                        "replyLevel": 1,
+                                    ],
+                                    "author": ["displayName": "@reply"],
+                                    "toolbar": ["likeCountNotliked": "4"],
+                                ]
+                            ]
+                        ],
+                    ]
+                ]
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let comments = await api.parseCommentsForTesting(json, replyTokens: ["comment-1": "reply-token-1"])
+        #expect(comments.count == 2)
+        let top = try #require(comments.first)
+        #expect(top.id == "comment-1")
+        #expect(top.likeCount == "12")
+        #expect(top.isLiked == true)
+        #expect(top.replyCount == 3)
+        #expect(top.replyLevel == 0)
+        #expect(top.replyToken == "reply-token-1")
+        let reply = try #require(comments.last)
+        #expect(reply.id == "comment-1.r1")
+        #expect(reply.likeCount == "4")
+        #expect(reply.replyCount == nil)
+        #expect(reply.replyLevel == 1)
+        #expect(reply.replyToken == nil)
+    }
+}
+
 // MARK: - Channel tabs (Shorts / Live / Playlists)
 
 @Suite("Channel tab parsers")
@@ -576,6 +692,35 @@ struct CommentsPaginationTests {
         let api = InnerTubeAPI()
         let token = await api.parseCommentsNextPageTokenForTesting(json)
         #expect(token == "page-two-token")
+    }
+
+    @Test("Reply pages read token from continuationItemRenderer.button.buttonRenderer.command")
+    func replyShowMoreToken() async {
+        let json: [String: Any] = [
+            "onResponseReceivedEndpoints": [
+                [
+                    "appendContinuationItemsAction": [
+                        "continuationItems": [
+                            ["commentViewModel": ["commentViewModel": ["commentId": "r1"]]],
+                            [
+                                "continuationItemRenderer": [
+                                    "button": [
+                                        "buttonRenderer": [
+                                            "command": [
+                                                "continuationCommand": ["token": "more-replies-token"]
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ],
+                        ]
+                    ]
+                ]
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let token = await api.parseCommentsNextPageTokenForTesting(json)
+        #expect(token == "more-replies-token")
     }
 
     @Test("No continuation item yields nil")

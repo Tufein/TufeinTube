@@ -52,7 +52,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | Kanaalpagina | 🟡 | Stats + **tabs Videos/Shorts/Live/Playlists/About** in code; playlists openen in `PlaylistView`; About toont beschrijving/stats uit kanaalmetadata (geen joined-date/totaalviews). Wacht op Mac-build. |
 | Abonneren op kanaal | 🟡 | **Subscribe/afmelden in code** op kanaalpagina en watch page (optimistische UI + rollback, status uit kanaalheader//next); bel-instellingen ontbreken nog; wacht op Mac-build/rooktest. |
 | Playlists | 🟡 | Bestaande playlists bekijken, video toevoegen/verwijderen/kopiëren/verplaatsen; maken/hernoemen/verwijderen/sorteren ontbreekt. |
-| Comments | 🟡 | Eerste pagina + **meer pagina's laden** in code (like-aantal wordt getoond); nog geen likes geven, replies, sortering, "show more" per thread of zelf plaatsen. Wacht op Mac-build. |
+| Comments | 🟡 | Eerste pagina + **meer pagina's laden** + **reply-threads** (View N replies, meer antwoorden, verbergen) in code; echte like-counts/status uit toolbar-entities. Nog geen likes geven, sortering of zelf plaatsen. Wacht op Mac-build. |
 | Library | 🟡 | Subs, geschiedenis, playlists, RSS; een aparte "Liked videos"-sectie ontbreekt. |
 | Notificaties | ⛔ | Geen meldingen voor nieuwe uploads. |
 | Live streams / live chat | 🟡 | Live video's kunnen afspelen; live chat, DVR en live-specifieke UI ontbreken. |
@@ -183,7 +183,8 @@ video-player met een feed.
 | T2.2 | P1 | **Kanaalpagina-tabs:** Videos, Shorts, Live, Playlists, About; kanaalplaylists openen. | **In code gereed**; wacht op Mac-build + rooktest. About gebruikt kanaalmetadata; joined-date/totaalviews volgen later. |
 | T2.3 | P1 | Playlistbeheer: maken, hernoemen, verwijderen, volgorde wijzigen en video's verplaatsen. | Volledige CRUD op eigen playlists. |
 | T2.4a | P1 | **Comments-paginering:** "Load more comments" met echte tokens, deduplicatie en foutretry. | **In code gereed**; wacht op Mac-build + rooktest. |
-| T2.4b | P1 | Comments uitbreiden: replies, likes geven, sortering (top/new) en "meer antwoorden". | Minimaal 100 comments + replies leesbaar; duidelijke lege/uitgeschakelde staat. |
+| T2.4b | P1 | **Reply-threads:** "View N replies", antwoorden laden, "Show more replies", verbergen en retry; reply-counts en like-status uit toolbar-entities. | **In code gereed**; wacht op Mac-build + rooktest. |
+| T2.4c | P1 | Comments uitbreiden: likes geven, sortering (top/new), reply-likes en zelf plaatsen. | Likes/sortering werken; duidelijke lege/uitgeschakelde staat. |
 | T2.5 | P1 | Zoekresultaten: kanalen en playlists als resultaattype, doorklikken en "did you mean". | Zoeken op kanaal/playlist werkt naast video's. |
 | T2.6 | P1 | Library: "Liked videos" en geschiedenisbeheer (wissen, item verwijderen). | Liked-videos-sectie en wis-actie werken. |
 | T2.7 | P2 | Notificaties voor nieuwe uploads via RSS-polling (geen push-backend): lokale melding + badge. | Inschakelbaar per kanaal; geen dubbele meldingen. |
@@ -327,9 +328,9 @@ bepaald na de advertentiemeting in T1.1; de spelerkeuze zelf staat vast.
    achtergrond, RYD); vooral de advertentiemeting voor T1.1.
 3. **Code:** `just test-unit`-blokkade oplossen en de nieuwe feed/RYD-tests
    draaien; daarna GitHub Actions toevoegen.
-4. **Code (parallel):** abonneren/afmelden, comments-paginering en
-   kanaaltabs zijn in code gereed; nu replies/likes, playlistbeheer en
-   gestures/speed-memory als volgende slices.
+4. **Code (parallel):** abonneren/afmelden, comments-paginering,
+   comment-replies en kanaaltabs zijn in code gereed; nu comment-likes/
+   sortering, playlistbeheer en gestures/speed-memory als volgende slices.
 5. **Release:** versie gelijktrekken, GitHub vullen en `v1.2.1` taggen met
    bijgewerkte README/release notes en zip. De EN/NL-stringcatalogus is gevuld;
    volgende stap is native review + datumlabels.

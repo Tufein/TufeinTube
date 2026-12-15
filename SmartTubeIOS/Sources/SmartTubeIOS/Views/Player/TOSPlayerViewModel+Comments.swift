@@ -21,5 +21,19 @@ extension TOSPlayerViewModel {
     func loadMoreComments() {
         comments.loadMore(videoId: videoId)
     }
+
+    // MARK: Reply threads
+
+    func toggleCommentReplies(for comment: Comment) {
+        comments.toggleReplies(for: comment)
+    }
+
+    func loadMoreCommentReplies(for commentId: String) {
+        comments.loadMoreReplies(for: commentId)
+    }
+
+    func retryCommentReplies(for commentId: String) {
+        comments.retryReplies(for: commentId)
+    }
 }
 #endif  // !os(tvOS)

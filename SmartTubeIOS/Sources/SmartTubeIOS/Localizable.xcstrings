@@ -28530,6 +28530,72 @@
           }
         }
       }
+    },
+    "View %lld replies": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk %lld antwoorden"
+          }
+        }
+      }
+    },
+    "View 1 reply": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk 1 antwoord"
+          }
+        }
+      }
+    },
+    "View replies": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekijk antwoorden"
+          }
+        }
+      }
+    },
+    "Hide replies": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwoorden verbergen"
+          }
+        }
+      }
+    },
+    "Show more replies": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer antwoorden tonen"
+          }
+        }
+      }
+    },
+    "Loading replies…": {
+      "extractionState": "manual",
+      "localizations": {
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwoorden laden…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

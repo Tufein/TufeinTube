@@ -365,7 +365,7 @@ struct TOSWatchPageView: View {
                 } else {
                     let loadedComments = vm.comments.comments
                     ForEach(showAllComments ? loadedComments : Array(loadedComments.prefix(4))) { comment in
-                        CommentRowView(comment: comment)
+                        commentThread(comment, vm: vm)
                             .transition(.opacity)
                     }
                     if loadedComments.count > 4 {
@@ -471,6 +471,88 @@ private extension TOSWatchPageView {
                 "channelId": channelId, "channelTitle": vm?.channelTitle ?? currentVideo.channelTitle
             ]
         )
+    }
+
+    // MARK: Comment threads
+
+    @ViewBuilder
+    func commentThread(_ comment: Comment, vm: TOSPlayerViewModel) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            CommentRowView(comment: comment)
+            if comment.replyLevel == 0, comment.replyToken != nil {
+                replySection(for: comment, vm: vm)
+            }
+        }
+    }
+
+    @ViewBuilder
+    func replySection(for comment: Comment, vm: TOSPlayerViewModel) -> some View {
+        let expanded = vm.comments.isRepliesExpanded(for: comment.id)
+        let replies = vm.comments.replies(for: comment.id)
+        let loading = vm.comments.isLoadingReplies(for: comment.id)
+        let failed = vm.comments.replyLoadFailed(for: comment.id)
+        VStack(alignment: .leading, spacing: 8) {
+            if expanded {
+                if loading && replies.isEmpty {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Loading replies…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.leading, 46)
+                } else if failed && replies.isEmpty {
+                    Button {
+                        vm.retryCommentReplies(for: comment.id)
+                    } label: {
+                        Text("Retry")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(mint)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 46)
+                } else {
+                    ForEach(replies) { reply in
+                        CommentRowView(comment: reply)
+                            .padding(.leading, 44)
+                    }
+                    if vm.comments.hasMoreReplies(for: comment.id) && !loading {
+                        Button {
+                            vm.loadMoreCommentReplies(for: comment.id)
+                        } label: {
+                            Text("Show more replies")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(mint)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, 46)
+                        .accessibilityIdentifier("tosWatchPage.loadMoreReplies.\(comment.id)")
+                    }
+                    if loading {
+                        ProgressView().controlSize(.small).padding(.leading, 46)
+                    }
+                }
+            }
+            Button {
+                vm.toggleCommentReplies(for: comment)
+            } label: {
+                Text(replyToggleTitle(for: comment, expanded: expanded))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(mint)
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 46)
+            .accessibilityIdentifier("tosWatchPage.repliesToggle.\(comment.id)")
+        }
+    }
+
+    func replyToggleTitle(for comment: Comment, expanded: Bool) -> LocalizedStringKey {
+        if expanded { return "Hide replies" }
+        if let count = comment.replyCount {
+            if count == 1 { return "View 1 reply" }
+            if count > 1 { return LocalizedStringKey("View \(count) replies") }
+        }
+        return "View replies"
     }
 
     // MARK: Action pills

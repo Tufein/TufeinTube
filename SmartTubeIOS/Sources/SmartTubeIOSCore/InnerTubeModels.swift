@@ -78,6 +78,37 @@ public struct Comment: Sendable, Identifiable {
     public let likeCount: String
     public let publishedTime: String
     public let isLiked: Bool
+    /// Number of replies as reported by YouTube (nil when the comment has no
+    /// reply count, e.g. replies themselves or comments with replies disabled).
+    public let replyCount: Int?
+    /// 0 for top-level comments, 1+ for replies.
+    public let replyLevel: Int
+    /// Continuation token to fetch the first page of replies (top-level comments only).
+    public let replyToken: String?
+
+    public init(
+        id: String,
+        author: String,
+        authorAvatarURL: URL?,
+        text: String,
+        likeCount: String,
+        publishedTime: String,
+        isLiked: Bool,
+        replyCount: Int? = nil,
+        replyLevel: Int = 0,
+        replyToken: String? = nil
+    ) {
+        self.id = id
+        self.author = author
+        self.authorAvatarURL = authorAvatarURL
+        self.text = text
+        self.likeCount = likeCount
+        self.publishedTime = publishedTime
+        self.isLiked = isLiked
+        self.replyCount = replyCount
+        self.replyLevel = replyLevel
+        self.replyToken = replyToken
+    }
 }
 
 /// One page of top-level comments. `nextPageToken` is nil when YouTube has no

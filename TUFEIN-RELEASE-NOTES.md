@@ -26,7 +26,9 @@
   volgen in een latere slice.
 - **Comments:** op de watch page kun je nu meer reacties laden dan de
   eerste pagina ("Load more comments"), met deduplicatie en retry bij een
-  fout. Replies, likes en sortering volgen in een latere slice.
+  fout. Ook kun je reply-threads openen ("View N replies"), meer antwoorden
+  laden en ze weer verbergen; like-counts en like-status komen uit de echte
+  toolbar-entities. Likes geven en sortering volgen in een latere slice.
   (Moet nog op de Mac gebouwd en gerookt worden.)
 - **Kanaaltabs:** de kanaalpagina heeft nu tabs voor Videos, Shorts, Live,
   Playlists en About. Shorts/Live/Playlists komen uit de echte
