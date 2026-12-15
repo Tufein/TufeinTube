@@ -32,6 +32,12 @@ public struct NextInfo: Sendable, Codable {
     public let shortDescription: String?
     public let publishedTimeText: String?
     public let ownerAvatarURL: URL?
+    /// Compact like count shown on YouTube's like button (e.g. "19M") — the
+    /// buttonViewModel title inside segmentedLikeDislikeButtonViewModel.
+    public let likeCountText: String?
+    /// Channel subscriber count from videoOwnerRenderer.subscriberCountText
+    /// (e.g. "4.57M subscribers").
+    public let ownerSubscriberCountText: String?
 
     public init(
         relatedVideos: [Video],
@@ -40,7 +46,9 @@ public struct NextInfo: Sendable, Codable {
         viewCountText: String? = nil,
         shortDescription: String? = nil,
         publishedTimeText: String? = nil,
-        ownerAvatarURL: URL? = nil
+        ownerAvatarURL: URL? = nil,
+        likeCountText: String? = nil,
+        ownerSubscriberCountText: String? = nil
     ) {
         self.relatedVideos = relatedVideos
         self.likeStatus = likeStatus
@@ -49,6 +57,8 @@ public struct NextInfo: Sendable, Codable {
         self.shortDescription = shortDescription
         self.publishedTimeText = publishedTimeText
         self.ownerAvatarURL = ownerAvatarURL
+        self.likeCountText = likeCountText
+        self.ownerSubscriberCountText = ownerSubscriberCountText
     }
 }
 

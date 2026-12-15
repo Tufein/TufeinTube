@@ -1,0 +1,324 @@
+import Foundation
+import Testing
+
+@testable import SmartTubeIOSCore
+
+// MARK: - Helpers
+
+/// Wraps a TVHTML5 tileRenderer in the minimal browse envelope parseVideoGroup walks.
+private func makeTVTileResponse(_ tile: [String: Any]) -> [String: Any] {
+    [
+        "contents": [
+            "sectionListRenderer": [
+                "contents": [
+                    [
+                        "itemSectionRenderer": [
+                            "contents": [["tileRenderer": tile]]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+    ]
+}
+
+/// Wraps a WEB lockupViewModel in the minimal browse envelope parseVideoGroup walks.
+private func makeLockupResponse(_ lockup: [String: Any]) -> [String: Any] {
+    [
+        "contents": [
+            "sectionListRenderer": [
+                "contents": [
+                    [
+                        "itemSectionRenderer": [
+                            "contents": [["lockupViewModel": lockup]]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+    ]
+}
+
+private func makeLockup(videoId: String, rows: [[String: Any]]) -> [String: Any] {
+    [
+        "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+        "rendererContext": [
+            "commandContext": [
+                "onTap": [
+                    "innertubeCommand": [
+                        "watchEndpoint": ["videoId": videoId]
+                    ]
+                ]
+            ]
+        ],
+        "metadata": [
+            "lockupMetadataViewModel": [
+                "title": ["content": "Lockup Video"],
+                "metadata": [
+                    "contentMetadataViewModel": [
+                        "metadataRows": rows
+                    ]
+                ],
+            ]
+        ],
+        "contentImage": [
+            "thumbnailViewModel": [
+                "image": ["thumbnails": [["url": "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg"]]]
+            ]
+        ],
+    ]
+}
+
+// MARK: - 2026 TVHTML5 tile metadata
+
+@Suite("2026 TVHTML5 tile metadata — views + upload age on one line")
+struct TVTileMetadataTests {
+
+    private func make2026Tile() -> [String: Any] {
+        [
+            "contentType": "TILE_CONTENT_TYPE_VIDEO",
+            "onSelectCommand": ["watchEndpoint": ["videoId": "pXC_PYeB6F8"]],
+            "metadata": [
+                "tileMetadataRenderer": [
+                    "title": ["simpleText": "Live at The O2"],
+                    "lines": [
+                        [
+                            "lineRenderer": [
+                                "items": [
+                                    ["lineItemRenderer": ["text": ["runs": [["text": "Rick Astley"]]]]],
+                                    ["lineItemRenderer": ["text": ["simpleText": " \u{00A0} "]]],
+                                    ["lineItemRenderer": ["icon": ["iconType": "PLAY_ARROW_OUTLINED"]]],
+                                    [
+                                        "lineItemRenderer": [
+                                            "text": [
+                                                "accessibility": ["accessibilityData": ["label": "131 thousand views"]],
+                                                "simpleText": "131K",
+                                            ]
+                                        ]
+                                    ],
+                                    ["lineItemRenderer": ["text": ["simpleText": " "]]],
+                                    [
+                                        "lineItemRenderer": [
+                                            "text": [
+                                                "accessibility": ["accessibilityData": ["label": "5 months ago"]],
+                                                "simpleText": "5mo ago",
+                                            ]
+                                        ]
+                                    ],
+                                ]
+                            ]
+                        ]
+                    ],
+                ]
+            ],
+            "header": [
+                "tileHeaderRenderer": [
+                    "thumbnail": ["thumbnails": [["url": "https://i.ytimg.com/vi/pXC_PYeB6F8/mqdefault.jpg"]]]
+                ]
+            ],
+        ]
+    }
+
+    @Test("parseTileRenderer extracts views and compact relative date from line 0")
+    func tile2026SingleLine_parsesViewsAndDate() async throws {
+        let api = InnerTubeAPI()
+        let group = try await api.parseVideoGroupForTesting(makeTVTileResponse(make2026Tile()), title: nil)
+        let video = try #require(group.videos.first)
+        #expect(video.channelTitle == "Rick Astley")
+        #expect(video.viewCount == 131_000)
+        #expect(video.publishedTimeText == "5mo ago")
+        let publishedAt = try #require(video.publishedAt, "5mo ago should parse to a Date")
+        #expect(abs(publishedAt.timeIntervalSinceNow + TimeInterval(5 * 30 * 86_400)) < TimeInterval(2 * 86_400))
+        #expect(video.relativeUploadLabel == "5mo ago")
+    }
+
+    @Test("parseTileRenderer still handles the older second-line metadata layout")
+    func tileLegacySecondLine_stillParsesViews() async throws {
+        let tile: [String: Any] = [
+            "contentType": "TILE_CONTENT_TYPE_VIDEO",
+            "onSelectCommand": ["watchEndpoint": ["videoId": "legacyvid"]],
+            "metadata": [
+                "tileMetadataRenderer": [
+                    "title": ["simpleText": "Legacy Tile"],
+                    "lines": [
+                        ["lineRenderer": ["items": [["lineItemRenderer": ["text": ["simpleText": "Channel"]]]]]],
+                        [
+                            "lineRenderer": [
+                                "items": [
+                                    ["lineItemRenderer": ["text": ["simpleText": "1.2K views"]]],
+                                    ["lineItemRenderer": ["text": ["simpleText": "2 years ago"]]],
+                                ]
+                            ]
+                        ],
+                    ],
+                ]
+            ],
+            "header": [
+                "tileHeaderRenderer": [
+                    "thumbnail": ["thumbnails": [["url": "https://i.ytimg.com/vi/legacyvid/mqdefault.jpg"]]]
+                ]
+            ],
+        ]
+        let api = InnerTubeAPI()
+        let group = try await api.parseVideoGroupForTesting(makeTVTileResponse(tile), title: nil)
+        let video = try #require(group.videos.first)
+        #expect(video.viewCount == 1_200)
+        #expect(video.publishedTimeText == "2 years ago")
+        #expect(video.publishedAt != nil)
+    }
+}
+
+// MARK: - 2026 WEB lockup metadata
+
+@Suite("2026 WEB lockup metadata — compact dates and single-row channel listings")
+struct LockupMetadata2026Tests {
+
+    @Test("parseLockupViewModel reads compact views/date and channel title from two rows")
+    func lockupTwoRows_compactMetadata() async throws {
+        let rows: [[String: Any]] = [
+            ["metadataParts": [["text": ["content": "Rick Astley"]]]],
+            [
+                "metadataParts": [
+                    [
+                        "text": ["content": "210M"],
+                        "accessibilityLabel": "210 million views",
+                        "leadingIcon": ["name": "PLAY_ARROW_OUTLINED"],
+                    ],
+                    ["text": ["content": "17y ago"], "accessibilityLabel": "17 years ago"],
+                ]
+            ],
+        ]
+        let api = InnerTubeAPI()
+        let group = try await api.parseVideoGroupForTesting(
+            makeLockupResponse(makeLockup(videoId: "yPYZpwSpKmA", rows: rows)), title: nil)
+        let video = try #require(group.videos.first)
+        #expect(video.channelTitle == "Rick Astley")
+        #expect(video.viewCount == 210_000_000)
+        #expect(video.publishedTimeText == "17y ago")
+        let publishedAt = try #require(video.publishedAt, "17y ago should parse to a Date")
+        #expect(abs(publishedAt.timeIntervalSinceNow + TimeInterval(17 * 365 * 86_400)) < TimeInterval(30 * 86_400))
+    }
+
+    @Test("parseLockupViewModel handles channel Videos tab single row (views + date, no channel)")
+    func lockupSingleRow_channelVideosTab() async throws {
+        let rows: [[String: Any]] = [
+            [
+                "metadataParts": [
+                    ["text": ["content": "27K views"]],
+                    ["text": ["content": "2 weeks ago"]],
+                ]
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let group = try await api.parseVideoGroupForTesting(
+            makeLockupResponse(makeLockup(videoId: "chanvid", rows: rows)), title: nil)
+        let video = try #require(group.videos.first)
+        #expect(video.channelTitle == "")
+        #expect(video.viewCount == 27_000)
+        #expect(video.publishedTimeText == "2 weeks ago")
+        #expect(video.publishedAt != nil)
+    }
+
+    @Test("parseLockupViewModel keeps working with the legacy '4 months ago' wording")
+    func lockupLegacyFullDate() async throws {
+        let rows: [[String: Any]] = [
+            ["metadataParts": [["text": ["content": "Channel Name"]]]],
+            [
+                "metadataParts": [
+                    ["text": ["content": "1.2M views"]],
+                    ["text": ["content": "4 months ago"]],
+                ]
+            ],
+        ]
+        let api = InnerTubeAPI()
+        let group = try await api.parseVideoGroupForTesting(
+            makeLockupResponse(makeLockup(videoId: "legacylock", rows: rows)), title: nil)
+        let video = try #require(group.videos.first)
+        #expect(video.viewCount == 1_200_000)
+        #expect(video.publishedTimeText == "4 months ago")
+        #expect(video.publishedAt != nil)
+    }
+}
+
+// MARK: - Channel stats + watch metadata
+
+@Suite("Channel stats and video stats helpers")
+struct ChannelStatsTests {
+
+    @Test("Channel.statsLine combines subscribers and video count")
+    func channelStatsLine() {
+        let channel = Channel(
+            id: "UCuAXFkgsw1L7xaCfnd5JJOw",
+            title: "Rick Astley",
+            subscriberCount: "4.57M subscribers",
+            videoCount: "445 videos",
+            handle: "@RickAstleyYT"
+        )
+        #expect(channel.statsLine == "4.57M subscribers · 445 videos")
+        #expect(channel.handle == "@RickAstleyYT")
+    }
+
+    @Test("Channel.statsLine is nil when no stats are known")
+    func channelStatsLineEmpty() {
+        let channel = Channel(id: "UCtest", title: "Test")
+        #expect(channel.statsLine == nil)
+    }
+
+    @Test("Relative upload label falls back to raw API text when date failed to parse")
+    func relativeUploadLabelRawFallback() {
+        let video = Video(id: "v", title: "T", channelTitle: "C", publishedTimeText: "5mo ago")
+        #expect(video.relativeUploadLabel == "5mo ago")
+    }
+
+    @Test("Live view count displays as watching")
+    func liveViewCountWatching() {
+        let video = Video(id: "v", title: "T", channelTitle: "C", viewCount: 1_500, isLive: true)
+        #expect(video.formattedViewCount == "1.5K watching")
+    }
+}
+
+// MARK: - Return YouTube Dislike
+
+@Suite("Return YouTube Dislike")
+struct ReturnYouTubeDislikeTests {
+
+    @Test("Vote decodes the live RYD payload and computes ratio fractions")
+    func voteDecodingAndFractions() throws {
+        let json = """
+            {
+                "id": "dQw4w9WgXcQ",
+                "likes": 19540904,
+                "dislikes": 522869,
+                "rating": 4.895758589373993,
+                "viewCount": 1846800963,
+                "deleted": false
+            }
+            """.data(using: .utf8)!
+        let vote = try JSONDecoder().decode(ReturnYouTubeDislikeVote.self, from: json)
+        #expect(vote.id == "dQw4w9WgXcQ")
+        #expect(vote.likeCount == 19_540_904)
+        #expect(vote.dislikeCount == 522_869)
+        #expect(vote.totalVotes == 20_063_773)
+        #expect(abs(vote.likeFraction - 0.9739) < 0.001)
+        #expect(abs(vote.likeFraction + vote.dislikeFraction - 1.0) < 0.000_001)
+    }
+
+    @Test("Deleted / empty payloads do not produce a ratio")
+    func deletedVoteHasZeroTotal() throws {
+        let json = """
+            { "deleted": true }
+            """.data(using: .utf8)!
+        let vote = try JSONDecoder().decode(ReturnYouTubeDislikeVote.self, from: json)
+        #expect(vote.deleted == true)
+        #expect(vote.totalVotes == 0)
+        #expect(vote.likeFraction == 0)
+    }
+
+    @Test("New settings default on so RYD, keep-screen-on and description work out of the box")
+    func newSettingsDefaults() {
+        let settings = AppSettings()
+        #expect(settings.returnYouTubeDislikeEnabled)
+        #expect(settings.keepScreenOnEnabled)
+        #expect(settings.watchPageShowDescription)
+    }
+}

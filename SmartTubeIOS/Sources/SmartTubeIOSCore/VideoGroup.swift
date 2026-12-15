@@ -148,6 +148,10 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
     public var description: String?
     public var thumbnailURL: URL?
     public var subscriberCount: String?
+    /// Display string from YouTube (e.g. "445 videos"), shown next to the subscriber count.
+    public var videoCount: String?
+    /// Channel handle including the leading "@" (e.g. "@RickAstleyYT").
+    public var handle: String?
     public var isSubscribed: Bool
 
     public init(
@@ -156,6 +160,8 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
         description: String? = nil,
         thumbnailURL: URL? = nil,
         subscriberCount: String? = nil,
+        videoCount: String? = nil,
+        handle: String? = nil,
         isSubscribed: Bool = false
     ) {
         self.id = id
@@ -163,7 +169,17 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
         self.description = description
         self.thumbnailURL = thumbnailURL
         self.subscriberCount = subscriberCount
+        self.videoCount = videoCount
+        self.handle = handle
         self.isSubscribed = isSubscribed
+    }
+
+    /// "4.57M subscribers · 445 videos" for channel headers and list rows.
+    public var statsLine: String? {
+        let parts = [subscriberCount, videoCount]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

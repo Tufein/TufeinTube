@@ -457,26 +457,22 @@ public struct VideoCardView: View {
                         .lineLimit(2)
                         .accessibilityIdentifier("video.card.title")
 
-                    HStack(spacing: 4) {
-                        if !video.channelTitle.isEmpty {
-                            Text(video.channelTitle)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .onTapGesture { openChannelIfAvailable() }
-                                .accessibilityIdentifier("video.card.channelName")
-                        }
-                        if !secondaryMetadataLine.isEmpty {
-                            if !video.channelTitle.isEmpty {
-                                Text("·")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(secondaryMetadataLine)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                    // Channel name and metadata each get their own line (YouTube style)
+                    // so a long channel name can never squeeze the views/upload date away.
+                    if !video.channelTitle.isEmpty {
+                        Text(video.channelTitle)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .onTapGesture { openChannelIfAvailable() }
+                            .accessibilityIdentifier("video.card.channelName")
+                    }
+                    if !secondaryMetadataLine.isEmpty {
+                        Text(secondaryMetadataLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("video.card.metadata")
                     }
                 }
 
@@ -529,17 +525,20 @@ public struct VideoCardView: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(2)
                     .accessibilityIdentifier("video.card.title")
-                Text(video.channelTitle)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .onTapGesture { openChannelIfAvailable() }
-                    .accessibilityIdentifier("video.card.channelName")
+                if !video.channelTitle.isEmpty {
+                    Text(video.channelTitle)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .onTapGesture { openChannelIfAvailable() }
+                        .accessibilityIdentifier("video.card.channelName")
+                }
                 if !secondaryMetadataLine.isEmpty {
                     Text(secondaryMetadataLine)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
+                        .accessibilityIdentifier("video.card.metadata")
                 }
             }
             Spacer(minLength: 0)

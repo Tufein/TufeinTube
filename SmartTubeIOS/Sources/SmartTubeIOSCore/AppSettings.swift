@@ -97,8 +97,15 @@ public struct AppSettings: Codable {
     public var watchPageShowRelated: Bool
     /// When `true` (default), shows the SponsorBlock badge on the watch page.
     public var watchPageShowSponsorInfo: Bool
+    /// When `true` (default), shows the video description block on the watch page.
+    public var watchPageShowDescription: Bool
     /// When `true` (default), action buttons and chapter selections provide haptic feedback.
     public var hapticsEnabled: Bool
+    /// When `true` (default), fetches community dislike estimates from Return YouTube
+    /// Dislike and shows dislike counts + a like/dislike ratio bar on the watch page.
+    public var returnYouTubeDislikeEnabled: Bool
+    /// When `true` (default), keeps the screen awake while a TOS video is playing.
+    public var keepScreenOnEnabled: Bool
 
     // MARK: General
 
@@ -309,7 +316,10 @@ public struct AppSettings: Codable {
         watchPageShowComments = true
         watchPageShowRelated = true
         watchPageShowSponsorInfo = true
+        watchPageShowDescription = true
         hapticsEnabled = true
+        returnYouTubeDislikeEnabled = true
+        keepScreenOnEnabled = true
         historyState = .enabled
         sponsorBlockEnabled = true
         // Default actions mirror Android's SponsorBlockData defaults:
@@ -405,7 +415,10 @@ extension AppSettings {
         case watchPageShowComments
         case watchPageShowRelated
         case watchPageShowSponsorInfo
+        case watchPageShowDescription
         case hapticsEnabled
+        case returnYouTubeDislikeEnabled
+        case keepScreenOnEnabled
         case historyState
         case sponsorBlockEnabled
         case sponsorBlockActions
@@ -489,7 +502,13 @@ extension AppSettings {
             Bool.self, forKey: .watchPageShowRelated, default: d.watchPageShowRelated)
         watchPageShowSponsorInfo = c.safeDecode(
             Bool.self, forKey: .watchPageShowSponsorInfo, default: d.watchPageShowSponsorInfo)
+        watchPageShowDescription = c.safeDecode(
+            Bool.self, forKey: .watchPageShowDescription, default: d.watchPageShowDescription)
         hapticsEnabled = c.safeDecode(Bool.self, forKey: .hapticsEnabled, default: d.hapticsEnabled)
+        returnYouTubeDislikeEnabled = c.safeDecode(
+            Bool.self, forKey: .returnYouTubeDislikeEnabled, default: d.returnYouTubeDislikeEnabled)
+        keepScreenOnEnabled = c.safeDecode(
+            Bool.self, forKey: .keepScreenOnEnabled, default: d.keepScreenOnEnabled)
         historyState = c.safeDecode(HistoryState.self, forKey: .historyState, default: d.historyState)
         sponsorBlockEnabled = c.safeDecode(Bool.self, forKey: .sponsorBlockEnabled, default: d.sponsorBlockEnabled)
         sponsorBlockActions = c.safeDecode(

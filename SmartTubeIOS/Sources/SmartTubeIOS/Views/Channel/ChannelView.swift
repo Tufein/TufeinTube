@@ -268,15 +268,21 @@ public struct ChannelView: View {
             .frame(width: 72, height: 72)
             .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(channel.title)
                     .font(.title2)
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("channel.title")
-                if let subs = channel.subscriberCount {
-                    Text(subs)
+                if let handle = channel.handle, !handle.isEmpty {
+                    Text(handle)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                if let stats = channel.statsLine {
+                    Text(stats)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("channel.stats")
                 }
                 if let desc = channel.description, !desc.isEmpty {
                     Text(desc)

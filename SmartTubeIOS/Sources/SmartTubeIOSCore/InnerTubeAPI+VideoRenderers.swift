@@ -3,6 +3,17 @@ import os
 
 private let tubeLog = Logger(subsystem: appSubsystem, category: "InnerTube")
 
+/// Flattened lockup metadata part (channel name, view count, relative date, …).
+private struct LockupMetadataPart {
+    let text: String
+    let accessibility: String?
+    let commandRuns: [[String: Any]]?
+    /// True when a bare compact token ("210M") may be a view count: later metadata
+    /// rows, or parts carrying a play icon / "views" accessibility label. Prevents a
+    /// numeric channel name in row 0 (e.g. "311") from being mistaken for a view count.
+    let allowBareViewCount: Bool
+}
+
 // MARK: - Video renderer parsers
 
 extension InnerTubeAPI {
@@ -52,6 +63,14 @@ extension InnerTubeAPI {
             if let dict = obj as? [String: Any] {
                 if let vr = dict["videoRenderer"] as? [String: Any], let v = parseVideoRenderer(vr) {
                     videos.append(v)
+                } else if let lockup = dict["lockupViewModel"] as? [String: Any],
+                    let v = parseLockupViewModel(lockup)
+                {
+                    videos.append(v)
+                } else if let shortsLockup = dict["shortsLockupViewModel"] as? [String: Any],
+                    let v = parseShortsLockupViewModel(shortsLockup)
+                {
+                    videos.append(v)
                 } else if let ri = dict["richItemRenderer"] as? [String: Any],
                     let content = ri["content"] as? [String: Any]
                 {
@@ -61,6 +80,14 @@ extension InnerTubeAPI {
                         videos.append(v)
                     } else if let reel = content["reelItemRenderer"] as? [String: Any],
                         let v = parseReelItemRenderer(reel)
+                    {
+                        videos.append(v)
+                    } else if let lockup = content["lockupViewModel"] as? [String: Any],
+                        let v = parseLockupViewModel(lockup)
+                    {
+                        videos.append(v)
+                    } else if let shortsLockup = content["shortsLockupViewModel"] as? [String: Any],
+                        let v = parseShortsLockupViewModel(shortsLockup)
                     {
                         videos.append(v)
                     } else {
@@ -465,6 +492,78 @@ extension InnerTubeAPI {
         return false
     }
 
+    // MARK: – TVHTML5 tile metadata (views + upload age)
+
+    /// Extracts view count and relative upload date from `tileMetadataRenderer.lines`.
+    /// 2026 TVHTML5 packs channel name, play icon, view count and age into the FIRST
+    /// line (`[ChannelName, spacer, PLAY_ARROW_OUTLINED, "131K", spacer, "5mo ago"]`),
+    /// while older responses used a second line. Scanning every line while skipping
+    /// the leading channel item covers both shapes. The trailing item's accessibility
+    /// label ("5 months ago", "131 thousand views") is used as a fallback.
+    private func extractTileMetadata(
+        from tileMetadata: [String: Any], channelTitle: String
+    ) -> (viewCount: Int?, publishedAt: Date?, publishedTimeText: String?, isUpcoming: Bool) {
+        var viewCount: Int? = nil
+        var publishedAt: Date? = nil
+        var publishedTimeText: String? = nil
+        var isUpcoming = false
+        guard let lines = tileMetadata["lines"] as? [[String: Any]] else {
+            return (nil, nil, nil, false)
+        }
+        for (lineIndex, line) in lines.enumerated() {
+            guard let items = (line["lineRenderer"] as? [String: Any])?["items"] as? [[String: Any]] else {
+                continue
+            }
+            var sawPlayIcon = false
+            for (itemIndex, item) in items.enumerated() {
+                guard let lineItem = item["lineItemRenderer"] as? [String: Any] else { continue }
+                if let iconType = (lineItem["icon"] as? [String: Any])?["iconType"] as? String {
+                    if iconType.contains("PLAY") { sawPlayIcon = true }
+                    continue
+                }
+                guard let text = lineItem["text"] as? [String: Any] else { continue }
+                let display = extractText(text)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let accessibility =
+                    ((text["accessibility"] as? [String: Any])?["accessibilityData"] as? [String: Any])?["label"]
+                    as? String
+                let candidates = [display, accessibility].compactMap { $0 }.filter { !$0.isEmpty }
+                guard !candidates.isEmpty else { continue }
+                // The first item of the first line is the channel/artist name — never
+                // a view count or date, even if the name happens to contain digits.
+                let isChannelItem = lineIndex == 0 && itemIndex == 0
+                if !isChannelItem {
+                    if publishedAt == nil {
+                        for candidate in candidates {
+                            if let date = parseRelativeDate(candidate) {
+                                publishedAt = date
+                                publishedTimeText = display?.isEmpty == false ? display : candidate
+                                break
+                            }
+                            if let date = parseScheduledDate(candidate) {
+                                publishedAt = date
+                                publishedTimeText = display?.isEmpty == false ? display : candidate
+                                isUpcoming = true
+                                break
+                            }
+                        }
+                    }
+                    if viewCount == nil {
+                        for candidate in candidates {
+                            if candidate == channelTitle { continue }
+                            let allowBare = sawPlayIcon || lineIndex > 0
+                            if let count = parseViewCountToken(candidate, allowBareNumber: allowBare) {
+                                viewCount = count
+                                break
+                            }
+                        }
+                    }
+                }
+                if sawPlayIcon && viewCount != nil { sawPlayIcon = false }
+            }
+        }
+        return (viewCount, publishedAt, publishedTimeText, isUpcoming)
+    }
+
     // MARK: – TVHTML5 tileRenderer parser (Android TileItem methodology)
     // Mirrors: TileItem.getVideoId(), getTitle(), getThumbnails(), getBadgeText(), getChannelId()
     private func parseTileRenderer(_ tile: [String: Any]) -> Video? {
@@ -664,37 +763,17 @@ extension InnerTubeAPI {
             "tileRenderer id=\(videoId, privacy: .public) tileStyle=\(tile["style"] as? String ?? "nil", privacy: .public) reelEp=\(reelWatchEndpoint != nil, privacy: .public) overlayStyle=\(overlayStyle, privacy: .public) dur=\(durationStr, privacy: .public) vertThumb=\(isVerticalThumbnail, privacy: .public) ustreamerShorts=\(isUstreamerShorts, privacy: .public) → isShort=\(isShort, privacy: .public)"
         )
 
-        // publishedAt: best-effort from tileMetadata lines (second line may contain "2 years ago")
-        var publishedTimeText: String? = nil
-        var isUpcoming: Bool = false
-        let publishedAt: Date? = {
-            guard let lines = tileMetadata?["lines"] as? [[String: Any]], lines.count > 1 else { return nil }
-            for line in lines.dropFirst() {
-                guard let items = (line["lineRenderer"] as? [String: Any])?["items"] as? [[String: Any]] else {
-                    continue
-                }
-                for item in items {
-                    guard let text = (item["lineItemRenderer"] as? [String: Any])?["text"] as? [String: Any],
-                        let str = extractText(text)
-                    else { continue }
-                    if let date = parseRelativeDate(str) {
-                        publishedTimeText = str
-                        tubeLog.notice(
-                            "tileRenderer id=\(videoId, privacy: .public) publishedTimeText='\(str, privacy: .public)'")
-                        return date
-                    }
-                    // Upcoming/scheduled: "Scheduled for 5/27/26, 4:00 PM"
-                    if let date = parseScheduledDate(str) {
-                        publishedTimeText = str
-                        isUpcoming = true
-                        return date
-                    }
-                }
-            }
-            tubeLog.notice(
-                "tileRenderer id=\(videoId, privacy: .public) publishedTimeText=nil (no date in tileMetadata)")
-            return nil
-        }()
+        // Views + upload age: 2026 TVHTML5 keeps both on the first metadata line next
+        // to the channel name; older tiles use a second line. Shared scanner handles both.
+        let parsedTileMeta = tileMetadata.map {
+            extractTileMetadata(from: $0, channelTitle: channelTitle)
+        } ?? (viewCount: nil, publishedAt: nil, publishedTimeText: nil, isUpcoming: false)
+        let viewCount = parsedTileMeta.viewCount
+        let publishedAt = parsedTileMeta.publishedAt
+        let publishedTimeText = parsedTileMeta.publishedTimeText
+        let isUpcoming = parsedTileMeta.isUpcoming
+        tubeLog.notice(
+            "tileRenderer id=\(videoId, privacy: .public) views=\(viewCount ?? -1, privacy: .public) publishedTimeText='\(publishedTimeText ?? "nil", privacy: .public)'")
 
         // Members-only: drop tiles for membership-gated content before they enter the feed.
         // YouTube surfaces these in home/subs/history but they are unplayable without a channel
@@ -707,9 +786,10 @@ extension InnerTubeAPI {
             if isMembersOnlyVideo(overlays: overlays, badges: tileMetadata?["badges"] as? [[String: Any]]) {
                 return true
             }
-            // Signal 3: secondary metadata line text (badge text shown next to channel name/date)
-            if let lines = tileMetadata?["lines"] as? [[String: Any]], lines.count > 1 {
-                for line in lines.dropFirst() {
+            // Signal 3: metadata line text/badge ("Members only") in any line — 2026
+            // tiles carry badges on the first line together with channel/views/date.
+            if let lines = tileMetadata?["lines"] as? [[String: Any]] {
+                for line in lines {
                     guard let items = (line["lineRenderer"] as? [String: Any])?["items"] as? [[String: Any]] else {
                         continue
                     }
@@ -739,24 +819,7 @@ extension InnerTubeAPI {
             channelId: channelId,
             thumbnailURL: thumbURL,
             duration: duration,
-            viewCount: {
-                // BUG-011 fix: extract viewCount from tileMetadata lines instead of hardcoding nil.
-                // The second line (index 1) typically contains "N views" or compact "1.2K views".
-                guard let lines = tileMetadata?["lines"] as? [[String: Any]] else { return nil }
-                for line in lines.dropFirst() {
-                    guard let items = (line["lineRenderer"] as? [String: Any])?["items"] as? [[String: Any]] else {
-                        continue
-                    }
-                    for item in items {
-                        guard let text = (item["lineItemRenderer"] as? [String: Any])?["text"] as? [String: Any],
-                            let str = extractText(text)
-                        else { continue }
-                        if parseRelativeDate(str) != nil { continue }
-                        if let count = extractNumber(str) { return count }
-                    }
-                }
-                return nil
-            }(),
+            viewCount: viewCount,
             publishedAt: publishedAt,
             publishedTimeText: publishedTimeText,
             isLive: isLive,
@@ -834,7 +897,7 @@ extension InnerTubeAPI {
         return false
     }
 
-    private func parseLockupViewModel(_ lockup: [String: Any]) -> Video? {
+    func parseLockupViewModel(_ lockup: [String: Any]) -> Video? {
         // videoId: rendererContext.commandContext.onTap.innertubeCommand.{watchEndpoint|reelWatchEndpoint}.videoId
         // Shorts use reelWatchEndpoint; regular videos use watchEndpoint.
         guard let rendererContext = lockup["rendererContext"] as? [String: Any],
@@ -864,36 +927,66 @@ extension InnerTubeAPI {
         let metaContentVM = (lockupMeta?["metadata"] as? [String: Any])?["contentMetadataViewModel"] as? [String: Any]
         let metaRows = metaContentVM?["metadataRows"] as? [[String: Any]] ?? []
 
-        let channelTitle: String = {
-            guard let firstRow = metaRows.first,
-                let parts = firstRow["metadataParts"] as? [[String: Any]],
-                let firstPart = parts.first,
-                let text = firstPart["text"] as? [String: Any]
-            else { return "" }
-            return text["content"] as? String ?? extractText(text) ?? ""
-        }()
+        // Metadata parts flattened across every row. 2026 shapes:
+        //  • Home/Next: row 0 = channel name, row 1 = ["210M" (accessibility "210 million
+        //    views", leadingIcon PLAY_ARROW_OUTLINED), "17y ago" (accessibility "17 years ago")]
+        //  • Channel Videos tab: a SINGLE row ["27K views", "2 weeks ago"] — no channel row.
+        // Scanning all rows/parts (instead of dropping row 0) handles both.
+        var metadataParts: [LockupMetadataPart] = []
+        for (rowIndex, row) in metaRows.enumerated() {
+            guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
+            for part in parts {
+                guard let text = part["text"] as? [String: Any] else { continue }
+                let str = (text["content"] as? String ?? extractText(text) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let acc = part["accessibilityLabel"] as? String
+                let cmds = text["commandRuns"] as? [[String: Any]]
+                let accLower = (acc ?? "").lowercased()
+                let leadingIcon = (part["leadingIcon"] as? [String: Any])?["name"] as? String ?? ""
+                let allowBare =
+                    rowIndex > 0 || accLower.contains("view") || accLower.contains("watch") || leadingIcon.contains("PLAY")
+                if !str.isEmpty || !(acc ?? "").isEmpty {
+                    metadataParts.append(
+                        LockupMetadataPart(
+                            text: str, accessibility: acc, commandRuns: cmds, allowBareViewCount: allowBare))
+                }
+            }
+        }
+        var channelTitle = ""
+        for part in metadataParts {
+            guard !part.text.isEmpty else { continue }
+            if parseRelativeDate(part.text) != nil || parseScheduledDate(part.text) != nil { continue }
+            if parseViewCountToken(part.text, allowBareNumber: part.allowBareViewCount) != nil { continue }
+            channelTitle = part.text
+            break
+        }
 
-        // channelId: watchEndpoint.channelId (primary) or reelWatchEndpoint.channelId or
-        // lockupMetadataViewModel.metadata.contentMetadataViewModel.metadataRows[].metadataParts[]
-        //   .text.commandRuns[].onTap.innertubeCommand.browseEndpoint.browseId (fallback)
+        // channelId: watchEndpoint.channelId (primary) or reelWatchEndpoint.channelId,
+        // commandRuns[...].browseEndpoint.browseId, or the avatar's rendererContext
+        // browseEndpoint (verified on live 2026 lockup responses).
         let channelId: String? =
             (watchEndpoint?["channelId"] as? String)
             ?? (reelEndpoint?["channelId"] as? String)
             ?? {
-                for row in metaRows {
-                    guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
-                    for part in parts {
-                        guard let text = part["text"] as? [String: Any],
-                            let commandRuns = text["commandRuns"] as? [[String: Any]]
+                for part in metadataParts {
+                    guard let commandRuns = part.commandRuns else { continue }
+                    for run in commandRuns {
+                        guard let cmd = (run["onTap"] as? [String: Any])?["innertubeCommand"] as? [String: Any],
+                            let browseId = (cmd["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
+                            browseId.hasPrefix("UC")
                         else { continue }
-                        for run in commandRuns {
-                            guard let cmd = (run["onTap"] as? [String: Any])?["innertubeCommand"] as? [String: Any],
-                                let browseId = (cmd["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
-                                browseId.hasPrefix("UC")
-                            else { continue }
-                            return browseId
-                        }
+                        return browseId
                     }
+                }
+                let imageDict = lockupMeta?["image"] as? [String: Any]
+                if let decorated = imageDict?["decoratedAvatarViewModel"] as? [String: Any],
+                    let onTap = (decorated["rendererContext"] as? [String: Any])
+                        .flatMap({ ($0["commandContext"] as? [String: Any])?["onTap"] as? [String: Any] }),
+                    let cmd = onTap["innertubeCommand"] as? [String: Any],
+                    let browseId = (cmd["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
+                    browseId.hasPrefix("UC")
+                {
+                    return browseId
                 }
                 return nil
             }()
@@ -946,40 +1039,42 @@ extension InnerTubeAPI {
             }
         }
 
-        let publishedMeta: (date: Date, text: String)? = {
-            for row in metaRows.dropFirst() {
-                guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
-                for part in parts {
-                    guard let text = part["text"] as? [String: Any],
-                        let str = text["content"] as? String ?? extractText(text)
-                    else { continue }
-                    if let date = parseRelativeDate(str) { return (date, str) }
+        var publishedAt: Date? = nil
+        var publishedTimeText: String? = nil
+        var viewCount: Int? = nil
+        for part in metadataParts {
+            let candidates = [part.text, part.accessibility].compactMap { $0 }.filter { !$0.isEmpty }
+            if publishedAt == nil {
+                for candidate in candidates {
+                    if let date = parseRelativeDate(candidate) {
+                        publishedAt = date
+                        publishedTimeText = part.text.isEmpty ? candidate : part.text
+                        break
+                    }
+                    if let date = parseScheduledDate(candidate) {
+                        publishedAt = date
+                        publishedTimeText = part.text.isEmpty ? candidate : part.text
+                        break
+                    }
                 }
             }
-            return nil
-        }()
-        let publishedAt = publishedMeta?.date
-        let publishedTimeText = publishedMeta?.text
+            if viewCount == nil {
+                for candidate in candidates {
+                    if candidate == channelTitle { continue }
+                    if parseRelativeDate(candidate) != nil || parseScheduledDate(candidate) != nil { continue }
+                    if let count = parseViewCountToken(candidate, allowBareNumber: part.allowBareViewCount) {
+                        viewCount = count
+                        break
+                    }
+                }
+            }
+        }
 
         return Video(
             id: videoId, title: title, channelTitle: channelTitle, channelId: channelId,
             channelAvatarURL: channelAvatarURL,
             thumbnailURL: thumbURL, duration: findOverlayDuration(in: lockup),
-            viewCount: {
-                // BUG-011 fix: extract viewCount from contentMetadataViewModel metadataRows.
-                // Row index 1 (second row) often contains "N views" or compact count.
-                for row in metaRows.dropFirst() {
-                    guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
-                    for part in parts {
-                        guard let text = part["text"] as? [String: Any],
-                            let str = text["content"] as? String ?? extractText(text)
-                        else { continue }
-                        if parseRelativeDate(str) != nil { continue }
-                        if let count = extractNumber(str) { return count }
-                    }
-                }
-                return nil
-            }(),
+            viewCount: viewCount,
             publishedAt: publishedAt,
             publishedTimeText: publishedTimeText,
             isLive: containsLiveBadge(in: lockup), isShort: isShort, badges: []
@@ -1336,7 +1431,7 @@ extension InnerTubeAPI {
     //   viewCount: overlayMetadata.secondaryText.content  (e.g. "3.3K views")
     //   thumbnail: onTap.innertubeCommand.reelWatchEndpoint.thumbnail.thumbnails[-1].url
     //              or thumbnailViewModel.image.sources[-1].url as fallback
-    private func parseShortsLockupViewModel(_ r: [String: Any]) -> Video? {
+    func parseShortsLockupViewModel(_ r: [String: Any]) -> Video? {
         // videoId — from reelWatchEndpoint inside onTap.innertubeCommand
         guard let onTap = r["onTap"] as? [String: Any],
             let command = onTap["innertubeCommand"] as? [String: Any],

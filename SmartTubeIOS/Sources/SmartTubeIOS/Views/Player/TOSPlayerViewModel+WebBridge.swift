@@ -106,6 +106,7 @@ extension TOSPlayerViewModel {
         case "stateChange":
             let raw = (json["state"] as? Int) ?? 999
             playerState = YTPlayerState(raw: raw)
+            refreshIdleTimerForPlayback()
             tosLog.debug("[ytCallback] stateChange → \(raw)")
             #if os(iOS)
             updateNowPlayingPlayback()

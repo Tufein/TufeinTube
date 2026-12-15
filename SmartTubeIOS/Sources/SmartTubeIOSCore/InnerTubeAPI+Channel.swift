@@ -171,10 +171,21 @@ extension InnerTubeAPI {
         tubeLog.notice(
             "parseChannel header=\(header != nil ? "found" : "nil", privacy: .public) title='\(title, privacy: .public)'"
         )
-        let description =
+        let pageHeaderVM = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any]
+        let headerDescription =
             header
             .flatMap { $0["description"] as? [String: Any] }
             .flatMap { extractText($0) }
+        // 2026 WEB pageHeaderRenderer:
+        // content.pageHeaderViewModel.description.descriptionPreviewViewModel.description.content
+        let pageHeaderDescription = pageHeaderVM
+            .flatMap { $0["description"] as? [String: Any] }
+            .flatMap { $0["descriptionPreviewViewModel"] as? [String: Any] }
+            .flatMap { $0["description"] as? [String: Any] }
+            .flatMap { $0["content"] as? String }
+        let description = [headerDescription, pageHeaderDescription]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
         // avatar: c4TabbedHeaderRenderer uses avatar.thumbnails, pageHeaderRenderer uses banner or content avatar
         let thumbURL: URL? = {
             // c4TabbedHeaderRenderer path
@@ -201,7 +212,35 @@ extension InnerTubeAPI {
             }
             return nil
         }()
-        let subscribers = header.flatMap { $0["subscriberCountText"] as? [String: Any] }.flatMap { extractText($0) }
+        // Channel statistics (like YouTube): subscribers, video count, handle.
+        // c4TabbedHeaderRenderer exposes subscriberCountText / videosCountText at the
+        // header root; 2026 pageHeaderRenderer puts them in pageHeaderViewModel metadata
+        // rows (row 0 "@handle", row 1 "4.57M subscribers", "445 videos"), so classify
+        // each part by its text instead of relying on fixed positions.
+        var subscribers = header.flatMap { $0["subscriberCountText"] as? [String: Any] }.flatMap { extractText($0) }
+        var videoCount = header.flatMap { $0["videosCountText"] as? [String: Any] }.flatMap { extractText($0) }
+        var handle: String? = nil
+        let metadataContent = (pageHeaderVM?["metadata"] as? [String: Any])?["contentMetadataViewModel"]
+            as? [String: Any]
+        if let rows = metadataContent?["metadataRows"] as? [[String: Any]] {
+            for row in rows {
+                guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
+                for part in parts {
+                    guard let text = part["text"] as? [String: Any] else { continue }
+                    let raw = (text["content"] as? String ?? extractText(text) ?? "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !raw.isEmpty else { continue }
+                    let lower = raw.lowercased()
+                    if raw.hasPrefix("@") {
+                        if handle == nil { handle = raw }
+                    } else if lower.contains("subscriber") {
+                        if subscribers == nil || subscribers?.isEmpty == true { subscribers = raw }
+                    } else if lower.contains("video") {
+                        if videoCount == nil || videoCount?.isEmpty == true { videoCount = raw }
+                    }
+                }
+            }
+        }
 
         // Prefer the canonical UC… channelId from channelMetadataRenderer.externalId over
         // the browseId parameter — when a @handle is passed as browseId the parameter is
@@ -226,7 +265,9 @@ extension InnerTubeAPI {
             title: title,
             description: description,
             thumbnailURL: thumbURL,
-            subscriberCount: subscribers
+            subscriberCount: subscribers,
+            videoCount: videoCount,
+            handle: handle
         )
         let videoGroup = try parseVideoGroup(from: json, title: title)
         return (channel, videoGroup)
@@ -359,16 +400,41 @@ extension InnerTubeAPI {
             let thumbSources: [[String: Any]]? = primaryThumb ?? secondaryThumb
             let thumbURL = thumbSources?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
 
-            let subscriberCount =
-                (renderer["subscriberCountText"] as? [String: Any])
-                .flatMap { extractText($0) }
-                ?? (renderer["videoCountText"] as? [String: Any]).flatMap { extractText($0) }
+            // 2026 search channelRenderer swapped the labels: subscriberCountText holds the
+            // "@handle" and videoCountText holds "4.57M subscribers"; older responses put
+            // the subscriber count in subscriberCountText and "445 videos" in videoCountText.
+            // Classify by content so both shapes populate the right fields.
+            var handle: String? = nil
+            var subscriberCount: String? = nil
+            var videoCount: String? = nil
+            for rawText in [
+                (renderer["subscriberCountText"] as? [String: Any]).flatMap { extractText($0) },
+                (renderer["videoCountText"] as? [String: Any]).flatMap { extractText($0) },
+            ] {
+                guard let raw = rawText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+                    continue
+                }
+                let lower = raw.lowercased()
+                if raw.hasPrefix("@") {
+                    handle = raw
+                } else if lower.contains("subscriber") {
+                    subscriberCount = raw
+                } else if lower.contains("video") {
+                    videoCount = raw
+                } else if subscriberCount == nil {
+                    subscriberCount = raw
+                }
+            }
+            let description = (renderer["descriptionSnippet"] as? [String: Any]).flatMap { extractText($0) }
 
             return Channel(
                 id: channelId,
                 title: title,
+                description: description,
                 thumbnailURL: thumbURL,
-                subscriberCount: subscriberCount
+                subscriberCount: subscriberCount,
+                videoCount: videoCount,
+                handle: handle
             )
         }
 

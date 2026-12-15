@@ -131,28 +131,46 @@ extension InnerTubeAPI {
     func parseRelativeDate(_ text: String) -> Date? {
         let stripped =
             text
-            .replacingOccurrences(of: #"^(Streamed|Premiered|Started)\s+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(
+                of: #"^(Streamed|Premiered|Started|Scheduled)\s+"#, with: "", options: [.regularExpression, .caseInsensitive]
+            )
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
-        let pattern = #"(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-            let match = regex.firstMatch(in: stripped, range: NSRange(stripped.startIndex..., in: stripped)),
-            let valueRange = Range(match.range(at: 1), in: stripped),
-            let unitRange = Range(match.range(at: 2), in: stripped),
-            let value = Int(stripped[valueRange])
+        // Collapse runs of whitespace so "5  months  ago" also matches.
+        let normalized = stripped.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        if normalized == "just now" || normalized == "now" { return Date.now }
+        // Full English ("5 months ago"), Dutch ("5 maanden geleden"), and the compact
+        // 2026 WEB/TV format ("5mo ago", "17y ago", "3w ago", "2d ago", "4h ago", "12m ago").
+        // Compact "m" = minutes and "mo" = months, matching YouTube's lockup/tile metadata.
+        let fullPattern =
+            #"(\d+)\s*(second|minute|hour|day|week|month|year|seconde|minuut|uur|dag|maand|jaar|mnd|jaren|dagen|weken|maanden|minuten|seconden)s?\s+(?:ago|geleden)\b"#
+        let compactPattern = #"(\d+)\s*(mo|mos|yr|yrs|s|m|h|d|w|y)\s+ago\b"#
+        var match: NSTextCheckingResult?
+        for pattern in [fullPattern, compactPattern] {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                let found = regex.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized))
+            else { continue }
+            match = found
+            break
+        }
+        guard let match,
+            let valueRange = Range(match.range(at: 1), in: normalized),
+            let unitRange = Range(match.range(at: 2), in: normalized),
+            let value = Int(normalized[valueRange])
         else {
             tubeLog.notice("parseRelativeDate '\(text, privacy: .public)' → no regex match")
             return nil
         }
-        let unit = String(stripped[unitRange])
+        let unit = String(normalized[unitRange])
         let seconds: TimeInterval
         switch unit {
-        case "second": seconds = TimeInterval(value)
-        case "minute": seconds = TimeInterval(value * 60)
-        case "hour": seconds = TimeInterval(value * 3_600)
-        case "day": seconds = TimeInterval(value * 86_400)
-        case "week": seconds = TimeInterval(value * 7 * 86_400)
-        case "month": seconds = TimeInterval(value * 30 * 86_400)
-        case "year": seconds = TimeInterval(value * 365 * 86_400)
+        case "second", "seconden", "seconde", "s": seconds = TimeInterval(value)
+        case "minute", "minuten", "minuut", "m": seconds = TimeInterval(value * 60)
+        case "hour", "uur", "h": seconds = TimeInterval(value * 3_600)
+        case "day", "dagen", "dag", "d": seconds = TimeInterval(value * 86_400)
+        case "week", "weken", "w": seconds = TimeInterval(value * 7 * 86_400)
+        case "month", "maanden", "maand", "mnd", "mo", "mos": seconds = TimeInterval(value * 30 * 86_400)
+        case "year", "jaren", "jaar", "y", "yr", "yrs": seconds = TimeInterval(value * 365 * 86_400)
         default: return nil
         }
         let result = Date(timeIntervalSinceNow: -seconds)
@@ -187,6 +205,55 @@ extension InnerTubeAPI {
         let digits = text.replacingOccurrences(of: ",", with: "")
             .components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
         return digits.isEmpty ? nil : Int(digits)
+    }
+
+    /// Extracts a view/watch count from one metadata text item, as used by the 2026
+    /// TVHTML5 tile metadata ("131K" next to a play icon) and WEB lockup metadata
+    /// ("210M", "27K views"). Relative dates, durations and arbitrary labels are rejected.
+    /// - Parameter allowBareNumber: when `true`, a compact token without "views"/
+    ///   "watching" (e.g. "131K") is accepted. Callers only pass `true` for items that
+    ///   follow a play icon or live in a view-count metadata slot.
+    func parseViewCountToken(_ text: String, allowBareNumber: Bool) -> Int? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        // Never turn a relative date ("5mo ago") into a number.
+        if lower.contains("ago") || lower.contains("geleden") { return nil }
+        if lower.contains("view") || lower.contains("watch") {
+            // Accessibility labels spell out the multiplier ("131 thousand views",
+            // "210 million views"); normalise them to K/M/B before extractNumber.
+            var normalized = trimmed
+            for (word, suffix) in [("thousand", "K"), ("million", "M"), ("billion", "B")]
+            where lower.contains(word) {
+                normalized = normalized.replacingOccurrences(of: word, with: suffix, options: .caseInsensitive)
+                break
+            }
+            return extractNumber(normalized)
+        }
+        guard allowBareNumber else { return nil }
+        // Strict whole-token match: optional thousands separators, optional K/M/B suffix.
+        // Prevents titles / durations ("12:34") / multi-word labels from matching.
+        let pattern = #"^\s*([\d][\d.,]*)\s*([KkMmBb])?\s*$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+            let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+            let numRange = Range(match.range(at: 1), in: trimmed)
+        else { return nil }
+        let numStr = trimmed[numRange].replacingOccurrences(of: ",", with: "")
+        guard let value = Double(numStr) else { return nil }
+        let suffix: String
+        if let suffixRange = Range(match.range(at: 2), in: trimmed) {
+            suffix = trimmed[suffixRange].uppercased()
+        } else {
+            suffix = ""
+        }
+        let multiplier: Double
+        switch suffix {
+        case "K": multiplier = 1_000
+        case "M": multiplier = 1_000_000
+        case "B": multiplier = 1_000_000_000
+        default: multiplier = 1
+        }
+        return Int(value * multiplier)
     }
 }
 

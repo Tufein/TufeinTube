@@ -187,6 +187,12 @@ final class TOSPlayerViewModel: NSObject {
     var resolvedPublishedTimeText: String?
     var resolvedDescription: String?
     var resolvedOwnerAvatarURL: URL?
+    /// Compact like count from `/next` (e.g. "19M").
+    var resolvedLikeCountText: String?
+    /// Channel subscriber count from `/next` (e.g. "4.57M subscribers").
+    var resolvedOwnerSubscriberCountText: String?
+    /// Community dislike estimate from Return YouTube Dislike (when enabled).
+    var rydVote: ReturnYouTubeDislikeVote?
     /// Playlist context passed from `Video.playlistId`/`playlistIndex`. Non-nil
     /// when the video was opened from the CurrentQueue or a YouTube playlist.
     let playlistId: String?
@@ -246,6 +252,8 @@ final class TOSPlayerViewModel: NSObject {
     /// Stored handle for the in-flight fetchRelatedVideos Task. Cancelled on full dismiss
     /// to prevent a late @Observable mutation after TOSPlayerView teardown.
     var navigationTask: Task<Void, Never>?
+    /// Stored handle for the in-flight Return YouTube Dislike fetch. Cancelled on dismiss.
+    var rydTask: Task<Void, Never>?
 
     // MARK: - Now Playing (see TOSPlayerViewModel+NowPlaying.swift)
 
@@ -490,6 +498,19 @@ final class TOSPlayerViewModel: NSObject {
     /// Called from `TOSPlayerView.onAppear`. Mirrors `PlaybackViewModel.updateSettings(_:)`.
     func updateSettings(_ newSettings: AppSettings) {
         settings = newSettings
+        refreshIdleTimerForPlayback()
+    }
+
+    /// Keeps the screen awake while playing when "Keep Screen On While Playing" is
+    /// enabled (settings.keepScreenOnEnabled). No-op on platforms without UIKit.
+    func refreshIdleTimerForPlayback() {
+        #if os(iOS)
+        let shouldKeepOn =
+            settings.keepScreenOnEnabled && (playerState == .playing || playerState == .buffering)
+        if UIApplication.shared.isIdleTimerDisabled != shouldKeepOn {
+            UIApplication.shared.isIdleTimerDisabled = shouldKeepOn
+        }
+        #endif
     }
 
     // MARK: - Lifecycle
@@ -501,6 +522,11 @@ final class TOSPlayerViewModel: NSObject {
     func cancel() {
         sponsorTask?.cancel()
         navigationTask?.cancel()
+        rydTask?.cancel()
+        #if os(iOS)
+        // Never leave the idle timer disabled after the player is torn down.
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
     }
 
     /// Called when the app returns to the foreground (TOSPlayerView's scenePhase observer).
@@ -568,6 +594,9 @@ final class TOSPlayerViewModel: NSObject {
         // `webView`) at any moment — [weak self] would race losing the webView
         // reference before pauseAllMediaPlayback() is even called, silently
         // reintroducing the exact bug this method exists to fix.
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
         Task {
             await self.webView.pauseAllMediaPlayback()
             tosLog.notice(

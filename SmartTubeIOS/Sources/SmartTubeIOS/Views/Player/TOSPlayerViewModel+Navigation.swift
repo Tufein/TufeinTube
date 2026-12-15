@@ -173,6 +173,8 @@ extension TOSPlayerViewModel {
         if publishedTimeText == nil { resolvedPublishedTimeText = info.publishedTimeText }
         if videoDescription == nil { resolvedDescription = info.shortDescription }
         if let url = info.ownerAvatarURL { resolvedOwnerAvatarURL = url }
+        if let likeCount = info.likeCountText, !likeCount.isEmpty { resolvedLikeCountText = likeCount }
+        if let subs = info.ownerSubscriberCountText, !subs.isEmpty { resolvedOwnerSubscriberCountText = subs }
     }
 
     /// Removes the current video and any already-seen videos from a candidate list.

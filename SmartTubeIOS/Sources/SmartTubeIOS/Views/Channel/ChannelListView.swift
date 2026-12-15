@@ -52,6 +52,13 @@ struct ChannelListView: View {
 private struct ChannelListRow: View {
     let channel: Channel
 
+    private var subtitle: String {
+        [channel.handle, channel.statsLine]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             avatar
@@ -59,10 +66,12 @@ private struct ChannelListRow: View {
                 Text(channel.title.isEmpty ? "Unknown channel" : channel.title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                if let count = channel.subscriberCount {
-                    Text(count)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("channel.row.stats")
                 }
             }
             Spacer()

@@ -99,6 +99,26 @@ uitgangspunt.
   Instellingen > Watch Page > Show SponsorBlock Info). De About-sectie in
   Instellingen opent met het TufeinTube-logo, links naar deze fork op GitHub
   én upstream SmartTubeIOS, plus de GPL-3.0-licentievermelding.
+- **Weergaven & uploadleeftijd op elke feedkaart (15 dec):** de Home-feed,
+  abonnementen, kanaalvideo's en Shorts-kaarten tonen nu de views en de
+  uploadtijd onder de kanaalnaam, in YouTube-notatie (`131K`, `5mo ago`,
+  `17y ago`). De parser leest de 2026-indeling van zowel TVHTML5-tiles
+  (alles op één regel) als WEB-lockups (één of twee regels), plus de
+  compacte datumnotatie en een fallback naar de ruwe API-tekst.
+- **Kanaalstatistieken (15 dec):** de kanaalkop toont de `@handle`, het
+  aantal abonnees en het aantal video's (bijv. `4.57M subscribers · 445 videos`),
+  inclusief kanaalbeschrijving en avatar; de watch page-kanaalrij toont het
+  aantal abonnees en het like-knopje het echte like-aantal van YouTube.
+- **Return YouTube Dislike (15 dec):** schakelbaar onder **Instellingen >
+  Return YouTube Dislike**. Op de watch page zie je dan de geschatte
+  dislike-count naast de duim-omlaag-knop en een like/dislike-ratiobalk
+  (mint = likes, rood = dislikes); de likes komen uit YouTube zelf, de
+  dislikes uit `returnyoutubedislikeapi.com` (met cache en nette fallback
+  als de API niet bereikbaar is).
+- **Extra Vanced/ReVanced-achtige opties (15 dec):**
+  **Instellingen > Player > Keep Screen On While Playing** houdt het scherm
+  wakker tijdens afspelen, en **Instellingen > Watch Page > Show Description**
+  verbergt desgewenst het beschrijvingsblok.
 
 ## Vereisten
 

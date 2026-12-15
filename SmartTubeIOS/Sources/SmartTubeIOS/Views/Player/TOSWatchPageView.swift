@@ -72,6 +72,34 @@ struct TOSWatchPageView: View {
         vm?.videoDescription ?? vm?.resolvedDescription ?? currentVideo.description ?? ""
     }
 
+    private var channelSubtitleText: String {
+        if let raw = vm?.resolvedOwnerSubscriberCountText {
+            let subs = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !subs.isEmpty { return subs }
+        }
+        return "Channel"
+    }
+
+    /// Return YouTube Dislike vote, only exposed when the feature toggle is on.
+    private var rydVote: ReturnYouTubeDislikeVote? {
+        guard store.settings.returnYouTubeDislikeEnabled else { return nil }
+        return vm?.rydVote
+    }
+
+    /// Like count: YouTube's own compact like count from `/next` (e.g. "19M") first,
+    /// falling back to Return YouTube Dislike's estimate if `/next` had no count.
+    private var likeCountText: String? {
+        if let resolved = vm?.resolvedLikeCountText, !resolved.isEmpty { return resolved }
+        if let vote = rydVote, vote.likeCount > 0 { return Video.compactCount(vote.likeCount) }
+        return nil
+    }
+
+    /// Dislike count (community estimate) — only available when RYD is enabled.
+    private var dislikeCountText: String? {
+        guard let vote = rydVote, vote.dislikeCount > 0 else { return nil }
+        return Video.compactCount(vote.dislikeCount)
+    }
+
     private let pageBackground = Color(red: 0.024, green: 0.031, blue: 0.051)
     private let mint = Color(red: 0.369, green: 0.918, blue: 0.831)
 
@@ -80,8 +108,13 @@ struct TOSWatchPageView: View {
             VStack(alignment: .leading, spacing: 18) {
                 titleBlock
                 channelRow
-                if store.settings.watchPageShowActions { actionRow }
-                descriptionBlock
+                if store.settings.watchPageShowActions {
+                    actionRow
+                    if let vote = rydVote, vote.totalVotes > 0 {
+                        dislikeRatioBar(vote)
+                    }
+                }
+                if store.settings.watchPageShowDescription { descriptionBlock }
                 sponsorTimelineSection
                 if store.settings.watchPageShowChapters { chaptersSection }
                 if store.settings.watchPageShowComments { commentsSection }
@@ -99,6 +132,10 @@ struct TOSWatchPageView: View {
         .task(id: vm?.videoId) {
             guard store.settings.watchPageShowComments else { return }
             vm?.loadComments()
+        }
+        .task(id: "\(vm?.videoId ?? "")|\(store.settings.returnYouTubeDislikeEnabled)") {
+            guard store.settings.returnYouTubeDislikeEnabled else { return }
+            vm?.loadReturnYouTubeDislike()
         }
         .sheet(item: $playlistPickerMode) { mode in
             PlaylistPickerSheet(
@@ -146,9 +183,11 @@ struct TOSWatchPageView: View {
                 Text(vm?.channelTitle ?? currentVideo.channelTitle)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                Text("Channel")
+                Text(channelSubtitleText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("tosWatchPage.channelSubtitle")
             }
 
             Spacer(minLength: 0)
@@ -394,12 +433,22 @@ private extension TOSWatchPageView {
                 vm?.like()
                 haptic()
             } label: {
-                Image(systemName: vm?.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(vm?.likeStatus == .like ? mint : Color.primary)
-                    .frame(width: 46, height: 36)
+                HStack(spacing: 5) {
+                    Image(systemName: vm?.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    if let count = likeCountText {
+                        Text(count)
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(vm?.likeStatus == .like ? mint : Color.primary)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("tosWatchPage.likeButton")
 
             Rectangle()
                 .fill(Color.white.opacity(0.16))
@@ -409,15 +458,46 @@ private extension TOSWatchPageView {
                 vm?.dislike()
                 haptic()
             } label: {
-                Image(systemName: vm?.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(vm?.likeStatus == .dislike ? mint : Color.primary)
-                    .frame(width: 46, height: 36)
+                HStack(spacing: 5) {
+                    Image(systemName: vm?.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                    if let count = dislikeCountText {
+                        Text(count)
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(vm?.likeStatus == .dislike ? mint : Color.primary)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("tosWatchPage.dislikeButton")
         }
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+    }
+
+    /// Like/dislike ratio bar shown under the action pills when Return YouTube
+    /// Dislike data is available (mint = likes, red = dislikes).
+    func dislikeRatioBar(_ vote: ReturnYouTubeDislikeVote) -> some View {
+        let likeFraction = max(0.0, min(1.0, vote.likeFraction))
+        return GeometryReader { geo in
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(mint)
+                    .frame(width: geo.size.width * CGFloat(likeFraction))
+                Rectangle()
+                    .fill(Color(red: 1.0, green: 0.27, blue: 0.23))
+            }
+        }
+        .frame(height: 3)
+        .clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+        .accessibilityElement()
+        .accessibilityLabel("\(vote.likeCount) likes, \(vote.dislikeCount) dislikes")
+        .accessibilityIdentifier("tosWatchPage.dislikeRatioBar")
     }
 
     var saveButton: some View {

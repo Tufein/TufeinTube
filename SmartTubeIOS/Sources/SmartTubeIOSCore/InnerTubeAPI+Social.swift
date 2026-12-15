@@ -192,7 +192,8 @@ extension InnerTubeAPI {
             return NextInfo(
                 relatedVideos: videos, likeStatus: status, chapters: chapters,
                 viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
-                publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL
+                publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
+                likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText
             )
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
@@ -205,7 +206,8 @@ extension InnerTubeAPI {
             return NextInfo(
                 relatedVideos: videos, likeStatus: .none, chapters: chapters,
                 viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
-                publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL
+                publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
+                likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText
             )
         }
     }
@@ -220,6 +222,38 @@ extension InnerTubeAPI {
         var shortDescription: String?
         var publishedTimeText: String?
         var ownerAvatarURL: URL?
+        var ownerSubscriberCountText: String?
+        var likeCountText: String?
+    }
+
+    /// Extracts the like count title ("19M") from a WEB `/next` like button view model.
+    /// Shape (verified live 2026): `segmentedLikeDislikeButtonViewModel.likeButtonViewModel.
+    /// likeButtonViewModel.toggleButtonViewModel.toggleButtonViewModel.defaultButtonViewModel.
+    /// buttonViewModel.{iconName: "LIKE", title: "19M"}`. Depth-capped search tolerates the
+    /// redundant nesting and returns only a title containing digits (never "Like").
+    private func extractLikeButtonTitle(from json: [String: Any]) -> String? {
+        var found: String? = nil
+        func search(_ obj: Any, depth: Int) {
+            guard found == nil, depth < 16 else { return }
+            if let dict = obj as? [String: Any] {
+                if let button = dict["buttonViewModel"] as? [String: Any],
+                    let icon = button["iconName"] as? String, icon.hasPrefix("LIKE"),
+                    let title = button["title"] as? String,
+                    title.rangeOfCharacter(from: .decimalDigits) != nil
+                {
+                    found = title
+                    return
+                }
+                for value in dict.values { search(value, depth: depth + 1) }
+            } else if let array = obj as? [Any] {
+                for item in array { search(item, depth: depth + 1) }
+            }
+        }
+        if let segmented = json["segmentedLikeDislikeButtonViewModel"] {
+            search(segmented, depth: 0)
+        }
+        if found == nil { search(json, depth: 0) }
+        return found
     }
 
     /// Fetches the first page of top-level comments for a video.
@@ -280,15 +314,28 @@ extension InnerTubeAPI {
                             as? String
                         result.shortDescription = [desc, attributed].compactMap { $0 }.first { !$0.isEmpty }
                     }
-                    if result.ownerAvatarURL == nil,
-                        let owner = (secondary["owner"] as? [String: Any])?["videoOwnerRenderer"]
-                            as? [String: Any],
-                        let thumbs = (owner["thumbnail"] as? [String: Any])?["thumbnails"]
-                            as? [[String: Any]],
-                        let raw = thumbs.last?["url"] as? String
+                    if let owner = (secondary["owner"] as? [String: Any])?["videoOwnerRenderer"]
+                        as? [String: Any]
                     {
-                        result.ownerAvatarURL = URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
+                        if result.ownerAvatarURL == nil,
+                            let thumbs = (owner["thumbnail"] as? [String: Any])?["thumbnails"]
+                                as? [[String: Any]],
+                            let raw = thumbs.last?["url"] as? String
+                        {
+                            result.ownerAvatarURL = URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
+                        }
+                        // Verified live 2026: videoOwnerRenderer.subscriberCountText.simpleText
+                        // = "4.57M subscribers".
+                        if result.ownerSubscriberCountText == nil,
+                            let subs = (owner["subscriberCountText"] as? [String: Any]).flatMap({ extractText($0) }),
+                            !subs.isEmpty
+                        {
+                            result.ownerSubscriberCountText = subs
+                        }
                     }
+                }
+                if result.likeCountText == nil, let segmented = dict["segmentedLikeDislikeButtonViewModel"] {
+                    result.likeCountText = extractLikeButtonTitle(from: ["segmentedLikeDislikeButtonViewModel": segmented])
                 }
                 for child in dict.values { walk(child, depth: depth + 1) }
             } else if let array = obj as? [Any] {
@@ -296,6 +343,9 @@ extension InnerTubeAPI {
             }
         }
         walk(json)
+        if result.likeCountText == nil {
+            result.likeCountText = extractLikeButtonTitle(from: json)
+        }
         return result
     }
 
@@ -345,7 +395,9 @@ extension InnerTubeAPI {
     }
 
     /// Parses related / suggested videos from a `/next` response.
-    /// Related videos appear as `compactVideoRenderer` in `secondaryResults`.
+    /// Older responses use `compactVideoRenderer`; 2026 WEB `/next` delivers the
+    /// related list as `lockupViewModel` (with views/relative date in its metadata
+    /// rows). Supports both, plus WEB `videoRenderer` and Shorts lockups.
     private func parseRelatedVideos(from json: [String: Any]) -> [Video] {
         var videos: [Video] = []
         var rendererKeysFound: Set<String> = []
@@ -355,6 +407,18 @@ extension InnerTubeAPI {
                 // Collect any *Renderer keys for diagnostics
                 for k in dict.keys where k.hasSuffix("Renderer") { rendererKeysFound.insert(k) }
                 if let r = dict["compactVideoRenderer"] as? [String: Any],
+                    let v = parseVideoRenderer(r)
+                {
+                    videos.append(v)
+                } else if let r = dict["lockupViewModel"] as? [String: Any],
+                    let v = parseLockupViewModel(r)
+                {
+                    videos.append(v)
+                } else if let r = dict["shortsLockupViewModel"] as? [String: Any],
+                    let v = parseShortsLockupViewModel(r)
+                {
+                    videos.append(v)
+                } else if let r = dict["videoRenderer"] as? [String: Any],
                     let v = parseVideoRenderer(r)
                 {
                     videos.append(v)

@@ -45,6 +45,7 @@ public struct SettingsView: View {
             generalSection
             uiSection
             watchPageSection
+            returnYouTubeDislikeSection
             sponsorBlockSection
             deArrowSection
             parentalControlsSection
@@ -220,6 +221,8 @@ public struct SettingsView: View {
 
             Toggle("Autoplay next video", isOn: $store.settings.autoplayEnabled)
             Toggle("Background Playback", isOn: $store.settings.backgroundPlaybackEnabled)
+            Toggle("Keep Screen On While Playing", isOn: $store.settings.keepScreenOnEnabled)
+                .accessibilityIdentifier("settings.keepScreenOnToggle")
             #if !os(iOS)
             Toggle("Prefer H.264 Codec", isOn: $store.settings.preferH264)
                 .accessibilityIdentifier("settings.preferH264Toggle")
@@ -364,11 +367,29 @@ public struct SettingsView: View {
             Toggle("Show Comments", isOn: $store.settings.watchPageShowComments)
             Toggle("Show Up Next", isOn: $store.settings.watchPageShowRelated)
             Toggle("Show SponsorBlock Info", isOn: $store.settings.watchPageShowSponsorInfo)
+            Toggle("Show Description", isOn: $store.settings.watchPageShowDescription)
+                .accessibilityIdentifier("settings.watchPageShowDescriptionToggle")
             Toggle("Haptics", isOn: $store.settings.hapticsEnabled)
         } header: {
             Text("Watch Page")
         } footer: {
             Text("Controls what the YouTube-style video page shows below the player in portrait.")
+        }
+    }
+
+    // MARK: - Return YouTube Dislike
+
+    private var returnYouTubeDislikeSection: some View {
+        @Bindable var store = store
+        return Section {
+            Toggle("Return YouTube Dislike", isOn: $store.settings.returnYouTubeDislikeEnabled)
+                .accessibilityIdentifier("settings.returnYouTubeDislikeToggle")
+        } header: {
+            Text("Return YouTube Dislike")
+        } footer: {
+            Text(
+                "Shows community-estimated dislike counts and a like/dislike ratio bar on the watch page. Data by returnyoutubedislikeapi.com."
+            )
         }
     }
 

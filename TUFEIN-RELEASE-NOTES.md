@@ -1,8 +1,30 @@
 # TufeinTube 1.2.0 — release notes
 
-- **Versie:** 1.2.0
-- **Datum:** 2026-12-14
+- **Versie:** 1.2.0 (bijgewerkt 15 december 2026)
+- **Datum:** 2026-12-15
 - **Basis:** gebrande fork van SmartTubeIOS (milika), GPL-3.0
+
+## Nieuw in deze bijgewerkte build (15 dec 2026)
+
+- **Views en uploadtijd op feedkaarten:** de Home-feed, abonnementen,
+  kanaalvideo's en Shorts tonen weer weergaven en uploadleeftijd onder de
+  kanaalnaam (`131K · 5mo ago`). Gefixt voor zowel de 2026 TVHTML5-tile-
+  metadata (views/datum staan in dezelfde eerste regel als de kanaalnaam)
+  als de WEB-lockup-metadata (één regel op de kanaalvideo's, twee regels op
+  Home/Next), inclusief compacte datums (`5mo ago`, `17y ago`, `3w ago`) en
+  Nederlandse varianten.
+- **Kanaalstatistieken:** kanaalkop met `@handle`, abonnees en aantal video's
+  (`4.57M subscribers · 445 videos`), kanaalbeschrijving/avatar, en het
+  abonneeaantal + like-aantal op de watch page.
+- **Return YouTube Dislike:** instelbaar onder Instellingen > Return YouTube
+  Dislike. Toont de geschatte dislikes en een like/dislike-ratiobalk op de
+  watch page (bron: returnyoutubedislikeapi.com, met cache).
+- **Extra opties:** "Keep Screen On While Playing" (Instellingen > Player)
+  en "Show Description" (Instellingen > Watch Page).
+- **Fix kanaalvideo's/Shorts:** de lockup-parser laat de eerste metadata-regel
+  niet meer weg, zodat video's in de kanaal-Videos-tab en gerelateerde
+  video's ook views/datum krijgen; de Shorts-parser herkent nu ook
+  `lockupViewModel`/`shortsLockupViewModel` in shelves.
 
 ## Hoogtepunten
 

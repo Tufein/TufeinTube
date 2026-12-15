@@ -139,7 +139,8 @@ public extension Video {
 
     var formattedViewCount: String {
         guard let viewCount else { return "" }
-        return "\(Self.compactCount(viewCount)) views"
+        if isLive { return "\(Self.compactCount(viewCount)) watching" }
+        return "\(Self.compactCount(viewCount)) \(viewCount == 1 ? "view" : "views")"
     }
 
     /// 999 -> "999", 1_250 -> "1.2K", 12_500 -> "12K", 1_250_000 -> "1.2M"
@@ -175,7 +176,10 @@ public extension Video {
         guard !isLive else { return nil }
         // Upcoming/scheduled: show when the stream starts instead of an upload date.
         if isUpcoming {
-            guard let date = publishedAt else { return nil }
+            guard let date = publishedAt else {
+                if let raw = publishedTimeText, !raw.isEmpty { return raw }
+                return nil
+            }
             let cal = Calendar.current
             let timeFmt = DateFormatter()
             timeFmt.locale = .autoupdatingCurrent
@@ -192,7 +196,17 @@ public extension Video {
             dateFmt.timeStyle = .short
             return "Scheduled: \(dateFmt.string(from: date))"
         }
-        guard let date = publishedAt else { return nil }
+        guard let date = publishedAt else {
+            // Fallback: show the raw API text even if the date string couldn't be parsed
+            // (e.g. a future/translated compact format) instead of showing nothing.
+            if let raw = publishedTimeText, !raw.isEmpty {
+                let cleaned = raw.replacingOccurrences(
+                    of: #"^(Streamed|Premiered|Started)\s+"#, with: "", options: .regularExpression
+                ).trimmingCharacters(in: .whitespaces)
+                if !cleaned.isEmpty { return cleaned }
+            }
+            return nil
+        }
         let elapsed = now.timeIntervalSince(date)
         if elapsed < 86_400 { return "Today" }
         let days = Int(elapsed / 86_400)
