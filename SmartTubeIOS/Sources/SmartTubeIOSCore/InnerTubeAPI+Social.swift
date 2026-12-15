@@ -279,22 +279,30 @@ extension InnerTubeAPI {
     }
 
     /// Fetches the first page of top-level comments for a video.
-    /// Uses the WEB client: calls `/next` with the videoId to extract the
-    /// comments continuation token from `engagementPanels`, then fetches comments.
-    /// Returns an empty page when comments are disabled or the token is absent.
-    public func fetchCommentsPage(videoId: String) async throws -> CommentsPage {
+    /// Uses the WEB client: calls `/next` with the videoId to extract the comments
+    /// continuation token (and the Top/Newest sort tokens) from `engagementPanels`,
+    /// then fetches comments. Returns an empty page when comments are disabled.
+    public func fetchCommentsPage(videoId: String, sort: CommentSort? = nil) async throws -> CommentsPage {
         var body = makeBody(client: webClientContext)
         body["videoId"] = videoId
         let nextData = try await post(endpoint: "next", body: body)
-        guard let token = parseCommentsContinuationToken(from: nextData) else {
+        let sortTokens = parseCommentSortTokens(from: nextData)
+        let availableSorts = CommentSort.allCases.filter { sortTokens[$0] != nil }
+        let requested = sort ?? .top
+        let token =
+            sortTokens[requested]
+            ?? sortTokens[.top]
+            ?? parseCommentsContinuationToken(from: nextData)
+        guard let token else {
             tubeLog.notice("fetchCommentsPage: no comments token for videoId=\(videoId, privacy: .public)")
-            return CommentsPage(comments: [], nextPageToken: nil)
+            return CommentsPage(comments: [], nextPageToken: nil, availableSorts: availableSorts)
         }
         let page = try await fetchCommentsPage(continuationToken: token)
         tubeLog.notice(
-            "fetchCommentsPage videoId=\(videoId, privacy: .public) → \(page.comments.count, privacy: .public) comments, more=\(page.nextPageToken != nil, privacy: .public)"
+            "fetchCommentsPage videoId=\(videoId, privacy: .public) sort=\(requested.rawValue, privacy: .public) → \(page.comments.count, privacy: .public) comments, more=\(page.nextPageToken != nil, privacy: .public)"
         )
-        return page
+        return CommentsPage(
+            comments: page.comments, nextPageToken: page.nextPageToken, availableSorts: availableSorts)
     }
 
     /// Fetches the next page of top-level comments using a token returned by the
@@ -305,8 +313,63 @@ extension InnerTubeAPI {
         let data = try await post(endpoint: "next", body: body)
         let replyTokens = parseCommentReplyTokens(from: data)
         let comments = parseComments(from: data, replyTokens: replyTokens)
+        let commentsWithVotes = await applyingTVCommentVotes(to: comments, continuationToken: continuationToken)
         let nextToken = parseCommentsNextPageToken(from: data)
-        return CommentsPage(comments: comments, nextPageToken: nextToken)
+        return CommentsPage(comments: commentsWithVotes, nextPageToken: nextToken)
+    }
+
+    /// Likes or unlikes a comment (requires authentication).
+    /// YouTube's comment toolbar uses `comment/perform_comment_action` with an opaque
+    /// protobuf action string: `{1: type (5=like), 2: 2, 3: commentId, 5: videoId,
+    /// 6: 0, 7: undo, 23: " "}`, base64 encoded with `=` → `%3D`. Shape mirrored from
+    /// the WEB toolbar command (also used by OmegaTube's account client).
+    public func setCommentLiked(videoId: String, commentId: String, liked: Bool) async throws {
+        let actionParam = Self.commentActionParams(
+            actionType: 5, undo: !liked, videoId: videoId, commentId: commentId)
+        var body = makeBody(client: tvClientContext)
+        body["actions"] = [actionParam]
+        let data = try await postTV(endpoint: "comment/perform_comment_action", body: body)
+        if let results = data["actionResults"] as? [[String: Any]],
+            let status = results.first?["status"] as? String,
+            status != "STATUS_SUCCEEDED"
+        {
+            throw APIError.unavailable("YouTube refused the comment action (\(status)).")
+        }
+        tubeLog.notice(
+            "setCommentLiked commentId=\(commentId, privacy: .public) liked=\(liked, privacy: .public)")
+    }
+
+    /// Builds the protobuf action parameter for `comment/perform_comment_action`.
+    nonisolated static func commentActionParams(
+        actionType: Int, undo: Bool, videoId: String, commentId: String
+    ) -> String {
+        func appendVarint(_ value: UInt64, to data: inout Data) {
+            var v = value
+            while v >= 0x80 {
+                data.append(UInt8((v & 0x7f) | 0x80))
+                v >>= 7
+            }
+            data.append(UInt8(v))
+        }
+        func appendVarintField(_ field: Int, _ value: UInt64, to data: inout Data) {
+            appendVarint(UInt64(field) << 3, to: &data)
+            appendVarint(value, to: &data)
+        }
+        func appendStringField(_ field: Int, _ value: String, to data: inout Data) {
+            let bytes = Array(value.utf8)
+            appendVarint((UInt64(field) << 3) | 2, to: &data)
+            appendVarint(UInt64(bytes.count), to: &data)
+            data.append(contentsOf: bytes)
+        }
+        var data = Data()
+        appendVarintField(1, UInt64(actionType), to: &data)
+        appendVarintField(2, 2, to: &data)
+        appendStringField(3, commentId, to: &data)
+        appendStringField(5, videoId, to: &data)
+        appendVarintField(6, 0, to: &data)
+        appendVarintField(7, undo ? 1 : 0, to: &data)
+        appendStringField(23, " ", to: &data)
+        return data.base64EncodedString().replacingOccurrences(of: "=", with: "%3D")
     }
 
     /// Backwards-compatible first-page fetch (used by older call sites/tests).
@@ -320,6 +383,10 @@ extension InnerTubeAPI {
     }
 
     /// Testing hooks for reply-token extraction and entity parsing.
+    func parseCommentSortTokensForTesting(_ json: [String: Any]) -> [CommentSort: String] {
+        parseCommentSortTokens(from: json)
+    }
+
     func parseCommentReplyTokensForTesting(_ json: [String: Any]) -> [String: String] {
         parseCommentReplyTokens(from: json)
     }
@@ -695,6 +762,82 @@ extension InnerTubeAPI {
             }
         }
         return tokens
+    }
+
+    /// Top/Newest comment-sort continuation tokens from the first `/next` response
+    /// (`engagementPanels` → sortFilterSubMenuRenderer.subMenuItems[].serviceEndpoint).
+    private func parseCommentSortTokens(from json: [String: Any]) -> [CommentSort: String] {
+        var tokens: [CommentSort: String] = [:]
+        func walk(_ obj: Any, depth: Int) {
+            guard depth < 16 else { return }
+            if let dict = obj as? [String: Any] {
+                if let menu = dict["sortFilterSubMenuRenderer"] as? [String: Any],
+                    let items = menu["subMenuItems"] as? [[String: Any]]
+                {
+                    for item in items {
+                        let title: String = {
+                            if let s = item["title"] as? String { return s }
+                            if let t = item["title"] as? [String: Any] { return extractText(t) ?? "" }
+                            return ""
+                        }()
+                        guard let endpoint = item["serviceEndpoint"] as? [String: Any],
+                            let command = endpoint["continuationCommand"] as? [String: Any],
+                            let token = command["token"] as? String,
+                            !token.isEmpty
+                        else { continue }
+                        let lower = title.lowercased()
+                        if lower.contains("newest") || lower.contains("recent") {
+                            tokens[.newest] = token
+                        } else if lower.contains("top") || lower.contains("featured") {
+                            tokens[.top] = token
+                        }
+                    }
+                    return
+                }
+                for value in dict.values { walk(value, depth: depth + 1) }
+            } else if let arr = obj as? [Any] {
+                for item in arr { walk(item, depth: depth + 1) }
+            }
+        }
+        walk(json, depth: 0)
+        return tokens
+    }
+
+    /// Signed-in like state per comment id from the TV `/next` continuation response
+    /// (legacy `commentRenderer.isLiked`). The WEB comments response is fetched without
+    /// auth on iOS, so this extra TV call supplies the user's own like votes.
+    private func parseTVCommentLikes(from json: [String: Any]) -> [String: Bool] {
+        var likes: [String: Bool] = [:]
+        func walk(_ obj: Any, depth: Int) {
+            guard depth < 30 else { return }
+            if let dict = obj as? [String: Any] {
+                if let renderer = dict["commentRenderer"] as? [String: Any],
+                    let id = renderer["commentId"] as? String
+                {
+                    likes[id] = renderer["isLiked"] as? Bool ?? false
+                    return
+                }
+                for value in dict.values { walk(value, depth: depth + 1) }
+            } else if let arr = obj as? [Any] {
+                for item in arr { walk(item, depth: depth + 1) }
+            }
+        }
+        walk(json, depth: 0)
+        return likes
+    }
+
+    private func applyingTVCommentVotes(to comments: [Comment], continuationToken: String) async -> [Comment] {
+        guard authToken != nil, !comments.isEmpty else { return comments }
+        let body = makeBody(client: tvClientContext, continuationToken: continuationToken)
+        guard let data = try? await postTV(endpoint: "next", body: body) else { return comments }
+        let likes = parseTVCommentLikes(from: data)
+        guard !likes.isEmpty else { return comments }
+        return comments.map { comment in
+            guard let liked = likes[comment.id] else { return comment }
+            var copy = comment
+            copy.isLiked = liked
+            return copy
+        }
     }
 
     /// Parses `commentRenderer` objects from a comments continuation `/next` response.

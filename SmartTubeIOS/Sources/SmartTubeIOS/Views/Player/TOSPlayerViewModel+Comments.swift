@@ -35,5 +35,13 @@ extension TOSPlayerViewModel {
     func retryCommentReplies(for commentId: String) {
         comments.retryReplies(for: commentId)
     }
+
+    func setCommentSort(_ sort: CommentSort) {
+        comments.setSort(sort, videoId: videoId)
+    }
+
+    func toggleCommentLike(for commentId: String) {
+        comments.toggleLike(for: commentId, videoId: videoId)
+    }
 }
 #endif  // !os(tvOS)

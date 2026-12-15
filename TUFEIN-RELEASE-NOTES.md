@@ -28,8 +28,9 @@
   eerste pagina ("Load more comments"), met deduplicatie en retry bij een
   fout. Ook kun je reply-threads openen ("View N replies"), meer antwoorden
   laden en ze weer verbergen; like-counts en like-status komen uit de echte
-  toolbar-entities. Likes geven en sortering volgen in een latere slice.
-  (Moet nog op de Mac gebouwd en gerookt worden.)
+  toolbar-entities. Reacties (en antwoorden) kun je liken/unliken, en de
+  lijst is te sorteren op Top of Nieuwste. (Moet nog op de Mac gebouwd en
+  gerookt worden; likes vereisen een ingelogde sessie.)
 - **Kanaaltabs:** de kanaalpagina heeft nu tabs voor Videos, Shorts, Live,
   Playlists en About. Shorts/Live/Playlists komen uit de echte
   YouTube-tabs, playlistkaarten openen in de playlistweergave en About

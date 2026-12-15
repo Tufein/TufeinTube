@@ -69,15 +69,24 @@ public struct NextInfo: Sendable, Codable {
 
 // MARK: - Comment
 
+/// Top-level comment sort order. The raw titles match YouTube's WEB menu labels
+/// (hl=en); tokens come from `sortFilterSubMenuRenderer` in the first `/next`.
+public enum CommentSort: String, Sendable, CaseIterable, Identifiable {
+    case top = "Top"
+    case newest = "Newest"
+
+    public var id: String { rawValue }
+}
+
 /// A single top-level YouTube comment returned by the `/next` continuation endpoint.
 public struct Comment: Sendable, Identifiable {
     public let id: String
     public let author: String
     public let authorAvatarURL: URL?
     public let text: String
-    public let likeCount: String
+    public var likeCount: String
     public let publishedTime: String
-    public let isLiked: Bool
+    public var isLiked: Bool
     /// Number of replies as reported by YouTube (nil when the comment has no
     /// reply count, e.g. replies themselves or comments with replies disabled).
     public let replyCount: Int?
@@ -112,14 +121,17 @@ public struct Comment: Sendable, Identifiable {
 }
 
 /// One page of top-level comments. `nextPageToken` is nil when YouTube has no
-/// further comment threads (or comments are disabled).
+/// further comment threads (or comments are disabled). `availableSorts` is
+/// populated on the first page when YouTube exposes its Top/Newest menu.
 public struct CommentsPage: Sendable {
     public let comments: [Comment]
     public let nextPageToken: String?
+    public let availableSorts: [CommentSort]
 
-    public init(comments: [Comment], nextPageToken: String?) {
+    public init(comments: [Comment], nextPageToken: String?, availableSorts: [CommentSort] = []) {
         self.comments = comments
         self.nextPageToken = nextPageToken
+        self.availableSorts = availableSorts
     }
 }
 

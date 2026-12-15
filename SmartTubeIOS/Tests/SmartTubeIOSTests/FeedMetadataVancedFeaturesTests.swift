@@ -332,6 +332,64 @@ struct ChannelSubscriptionStateTests {
     }
 }
 
+// MARK: - Comment likes & sorting
+
+@Suite("Comment likes and sort tokens")
+struct CommentLikesSortingTests {
+
+    @Test("Comment like/unlike action params match the protobuf encoding")
+    func commentActionParamsEncoding() {
+        let like = InnerTubeAPI.commentActionParams(
+            actionType: 5, undo: false, videoId: "dQw4w9WgXcQ", commentId: "UgzKYksqeQ5gA3t0g0F4AaABAg")
+        let unlike = InnerTubeAPI.commentActionParams(
+            actionType: 5, undo: true, videoId: "dQw4w9WgXcQ", commentId: "UgzKYksqeQ5gA3t0g0F4AaABAg")
+        #expect(like == "CAUQAhoaVWd6S1lrc3FlUTVnQTN0MGcwRjRBYUFCQWcqC2RRdzR3OVdnWGNRMAA4ALoBASA%3D")
+        #expect(unlike == "CAUQAhoaVWd6S1lrc3FlUTVnQTN0MGcwRjRBYUFCQWcqC2RRdzR3OVdnWGNRMAA4AboBASA%3D")
+        #expect(like != unlike)
+    }
+
+    @Test("Top/Newest sort tokens are read from sortFilterSubMenuRenderer")
+    func commentSortTokens() async {
+        let json: [String: Any] = [
+            "engagementPanels": [
+                [
+                    "engagementPanelSectionListRenderer": [
+                        "header": [
+                            "engagementPanelTitleHeaderRenderer": [
+                                "menu": [
+                                    "sortFilterSubMenuRenderer": [
+                                        "subMenuItems": [
+                                            [
+                                                "title": "Top",
+                                                "selected": true,
+                                                "serviceEndpoint": [
+                                                    "continuationCommand": ["token": "top-token"]
+                                                ],
+                                            ],
+                                            [
+                                                "title": "Newest",
+                                                "selected": false,
+                                                "serviceEndpoint": [
+                                                    "continuationCommand": ["token": "newest-token"]
+                                                ],
+                                            ],
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+        let api = InnerTubeAPI()
+        let tokens = await api.parseCommentSortTokensForTesting(json)
+        #expect(tokens[.top] == "top-token")
+        #expect(tokens[.newest] == "newest-token")
+        #expect(tokens.count == 2)
+    }
+}
+
 // MARK: - Comment replies
 
 @Suite("Comment replies parsing")

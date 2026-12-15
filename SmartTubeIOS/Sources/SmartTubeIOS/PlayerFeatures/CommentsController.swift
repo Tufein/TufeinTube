@@ -19,6 +19,10 @@ final class CommentsController {
     private(set) var isLoadingMore = false
     /// Token for the next top-level comments page; nil when everything is loaded.
     private(set) var nextPageToken: String?
+    /// Current top-level sort; `availableSorts` is populated when YouTube exposes
+    /// its Top/Newest menu (so the UI can hide the picker otherwise).
+    private(set) var sort: CommentSort = .top
+    private(set) var availableSorts: [CommentSort] = []
 
     // MARK: Reply threads (per top-level comment id)
     private(set) var repliesByParent: [String: [Comment]] = [:]
@@ -26,6 +30,7 @@ final class CommentsController {
     private(set) var expandedReplyIDs: Set<String> = []
     private(set) var loadingReplyIDs: Set<String> = []
     private(set) var failedReplyIDs: Set<String> = []
+    private var likingCommentIDs: Set<String> = []
 
     private let api: InnerTubeAPI
     private let logError: (String) -> Void
@@ -112,16 +117,97 @@ final class CommentsController {
     /// loaded or in flight.
     func load(videoId: String) {
         guard comments.isEmpty, !isLoading else { return }
+        loadInitialPage(videoId: videoId)
+    }
+
+    private func loadInitialPage(videoId: String) {
         isLoading = true
         Task {
             do {
-                let page = try await api.fetchCommentsPage(videoId: videoId)
+                let page = try await api.fetchCommentsPage(videoId: videoId, sort: sort)
                 comments = page.comments
                 nextPageToken = page.nextPageToken
+                if !page.availableSorts.isEmpty { availableSorts = page.availableSorts }
+                resetReplyState()
             } catch {
                 logError("fetchCommentsPage failed: \(String(describing: error))")
             }
             isLoading = false
+        }
+    }
+
+    /// Switches the top-level sort and reloads the list from the first page.
+    func setSort(_ newSort: CommentSort, videoId: String) {
+        guard newSort != sort, !isLoading else { return }
+        sort = newSort
+        comments = []
+        nextPageToken = nil
+        resetReplyState()
+        loadInitialPage(videoId: videoId)
+    }
+
+    private func resetReplyState() {
+        repliesByParent = [:]
+        replyNextTokens = [:]
+        expandedReplyIDs = []
+        loadingReplyIDs = []
+        failedReplyIDs = []
+    }
+
+    // MARK: Comment likes
+
+    func isLiking(_ commentId: String) -> Bool {
+        likingCommentIDs.contains(commentId)
+    }
+
+    /// Optimistically toggles like state, then sends the TV-auth comment action.
+    /// Rolls back the like flag/count if YouTube refuses the request.
+    func toggleLike(for commentId: String, videoId: String) {
+        guard !likingCommentIDs.contains(commentId), let existing = findComment(id: commentId) else { return }
+        let target = !existing.isLiked
+        let previousLiked = existing.isLiked
+        let previousCount = existing.likeCount
+        likingCommentIDs.insert(commentId)
+        mutateComment(id: commentId) { comment in
+            comment.isLiked = target
+            if let count = Int(comment.likeCount) {
+                comment.likeCount = "\(max(0, count + (target ? 1 : -1)))"
+            }
+        }
+        Task {
+            defer { likingCommentIDs.remove(commentId) }
+            do {
+                try await api.setCommentLiked(videoId: videoId, commentId: commentId, liked: target)
+            } catch {
+                logError("setCommentLiked failed: \(String(describing: error))")
+                mutateComment(id: commentId) { comment in
+                    comment.isLiked = previousLiked
+                    comment.likeCount = previousCount
+                }
+            }
+        }
+    }
+
+    private func findComment(id: String) -> Comment? {
+        if let match = comments.first(where: { $0.id == id }) { return match }
+        for list in repliesByParent.values {
+            if let match = list.first(where: { $0.id == id }) { return match }
+        }
+        return nil
+    }
+
+    private func mutateComment(id: String, _ mutate: (inout Comment) -> Void) {
+        if let index = comments.firstIndex(where: { $0.id == id }) {
+            mutate(&comments[index])
+            return
+        }
+        for key in Array(repliesByParent.keys) {
+            guard var list = repliesByParent[key], let index = list.firstIndex(where: { $0.id == id }) else {
+                continue
+            }
+            mutate(&list[index])
+            repliesByParent[key] = list
+            return
         }
     }
 

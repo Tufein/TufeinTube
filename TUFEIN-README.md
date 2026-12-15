@@ -99,10 +99,10 @@ uitgangspunt.
 - **Abonneren/afmelden:** in-app subscribe/afmelden op de kanaalpagina en
   watch page, met de echte abonneestatus uit YouTube en rollback bij een
   fout. (De bel-instellingen volgen later; zie de roadmap.)
-- **Comments met paginering en replies:** op de watch page kun je meer
-  reacties laden dan de eerste pagina en reply-threads openen, meer
-  antwoorden laden en verbergen (met echte like-counts). Likes geven en
-  sortering volgen later.
+- **Comments met paginering, replies, likes en sortering:** op de watch
+  page kun je meer reacties laden dan de eerste pagina, reply-threads
+  openen/verbergen, reacties en antwoorden liken/unliken en sorteren op
+  Top of Nieuwste (met echte like-counts).
 - **Kanaaltabs:** Videos, Shorts, Live, Playlists en About op de
   kanaalpagina; playlistkaarten openen in de playlistweergave en About
   toont de volledige beschrijving en statistieken.

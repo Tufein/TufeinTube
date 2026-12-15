@@ -112,6 +112,8 @@ struct RelatedVideosView: View {
 
 struct CommentRowView: View {
     let comment: Comment
+    var onToggleLike: (() -> Void)? = nil
+    var isLikeUpdating: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -134,16 +136,40 @@ struct CommentRowView: View {
                 }
                 Text(timestampLinkedAttributedString(comment.text))
                     .font(.callout)
-                if !comment.likeCount.isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: "hand.thumbsup")
-                            .font(.caption2)
+                likeRow
+            }
+        }
+    }
+
+    @ViewBuilder private var likeRow: some View {
+        if let onToggleLike {
+            Button {
+                onToggleLike()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: comment.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                        .font(.caption2)
+                    if !comment.likeCount.isEmpty {
                         Text(comment.likeCount)
                             .font(.caption2)
                     }
-                    .foregroundStyle(.secondary)
+                }
+                .foregroundStyle(comment.isLiked ? Color.accentColor : Color.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isLikeUpdating)
+            .accessibilityIdentifier("comment.likeButton.\(comment.id)")
+        } else if !comment.likeCount.isEmpty || comment.isLiked {
+            HStack(spacing: 4) {
+                Image(systemName: comment.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .font(.caption2)
+                if !comment.likeCount.isEmpty {
+                    Text(comment.likeCount)
+                        .font(.caption2)
                 }
             }
+            .foregroundStyle(comment.isLiked ? Color.accentColor : Color.secondary)
         }
     }
 

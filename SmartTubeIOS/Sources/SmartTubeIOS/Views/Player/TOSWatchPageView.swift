@@ -346,6 +346,34 @@ struct TOSWatchPageView: View {
                     ProgressView().controlSize(.small)
                 }
                 Spacer()
+                if let vm, vm.comments.availableSorts.count > 1 {
+                    Menu {
+                        ForEach(vm.comments.availableSorts) { option in
+                            Button {
+                                vm.setCommentSort(option)
+                            } label: {
+                                if option == vm.comments.sort {
+                                    Label(commentSortTitle(option), systemImage: "checkmark")
+                                } else {
+                                    Text(commentSortTitle(option))
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.up.arrow.down")
+                            Text(commentSortTitle(vm.comments.sort))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                    }
+                    .disabled(vm.comments.isLoading)
+                    .accessibilityIdentifier("tosWatchPage.commentSortMenu")
+                }
             }
 
             if let vm {
@@ -478,10 +506,22 @@ private extension TOSWatchPageView {
     @ViewBuilder
     func commentThread(_ comment: Comment, vm: TOSPlayerViewModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            CommentRowView(comment: comment)
+            CommentRowView(
+                comment: comment,
+                onToggleLike: authService.isSignedIn
+                    ? { vm.toggleCommentLike(for: comment.id) } : nil,
+                isLikeUpdating: vm.comments.isLiking(comment.id)
+            )
             if comment.replyLevel == 0, comment.replyToken != nil {
                 replySection(for: comment, vm: vm)
             }
+        }
+    }
+
+    func commentSortTitle(_ sort: CommentSort) -> LocalizedStringKey {
+        switch sort {
+        case .top: return "Top"
+        case .newest: return "Newest"
         }
     }
 
@@ -513,8 +553,13 @@ private extension TOSWatchPageView {
                     .padding(.leading, 46)
                 } else {
                     ForEach(replies) { reply in
-                        CommentRowView(comment: reply)
-                            .padding(.leading, 44)
+                        CommentRowView(
+                            comment: reply,
+                            onToggleLike: authService.isSignedIn
+                                ? { vm.toggleCommentLike(for: reply.id) } : nil,
+                            isLikeUpdating: vm.comments.isLiking(reply.id)
+                        )
+                        .padding(.leading, 44)
                     }
                     if vm.comments.hasMoreReplies(for: comment.id) && !loading {
                         Button {
