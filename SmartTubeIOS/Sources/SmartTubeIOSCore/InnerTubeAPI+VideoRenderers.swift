@@ -4,10 +4,14 @@ import os
 private let tubeLog = Logger(subsystem: appSubsystem, category: "InnerTube")
 
 /// Flattened lockup metadata part (channel name, view count, relative date, …).
-private struct LockupMetadataPart {
+/// Sendable-only stored properties: `[[String: Any]]` JSON values are not Sendable
+/// under Swift 6 strict concurrency and would make closures capturing this struct
+/// fail with "Sending 'part' risks causing data races".
+private struct LockupMetadataPart: Sendable {
     let text: String
     let accessibility: String?
-    let commandRuns: [[String: Any]]?
+    /// First `UC…` browseId found in the part's commandRuns (channel link), if any.
+    let channelIdFromCommandRuns: String?
     /// True when a bare compact token ("210M") may be a view count: later metadata
     /// rows, or parts carrying a play icon / "views" accessibility label. Prevents a
     /// numeric channel name in row 0 (e.g. "311") from being mistaken for a view count.
@@ -765,9 +769,12 @@ extension InnerTubeAPI {
 
         // Views + upload age: 2026 TVHTML5 keeps both on the first metadata line next
         // to the channel name; older tiles use a second line. Shared scanner handles both.
-        let parsedTileMeta = tileMetadata.map {
-            extractTileMetadata(from: $0, channelTitle: channelTitle)
-        } ?? (viewCount: nil, publishedAt: nil, publishedTimeText: nil, isUpcoming: false)
+        let parsedTileMeta: (viewCount: Int?, publishedAt: Date?, publishedTimeText: String?, isUpcoming: Bool)
+        if let tileMetadata {
+            parsedTileMeta = extractTileMetadata(from: tileMetadata, channelTitle: channelTitle)
+        } else {
+            parsedTileMeta = (viewCount: nil, publishedAt: nil, publishedTimeText: nil, isUpcoming: false)
+        }
         let viewCount = parsedTileMeta.viewCount
         let publishedAt = parsedTileMeta.publishedAt
         let publishedTimeText = parsedTileMeta.publishedTimeText
@@ -940,15 +947,28 @@ extension InnerTubeAPI {
                 let str = (text["content"] as? String ?? extractText(text) ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 let acc = part["accessibilityLabel"] as? String
-                let cmds = text["commandRuns"] as? [[String: Any]]
                 let accLower = (acc ?? "").lowercased()
                 let leadingIcon = (part["leadingIcon"] as? [String: Any])?["name"] as? String ?? ""
                 let allowBare =
                     rowIndex > 0 || accLower.contains("view") || accLower.contains("watch") || leadingIcon.contains("PLAY")
+                // Resolve the channel browseId here while the JSON shape is at hand, so
+                // LockupMetadataPart itself can stay Sendable-only ([String], not [String: Any]).
+                var channelIdFromCommandRuns: String? = nil
+                if let commandRuns = text["commandRuns"] as? [[String: Any]] {
+                    for run in commandRuns {
+                        guard let cmd = (run["onTap"] as? [String: Any])?["innertubeCommand"] as? [String: Any],
+                            let browseId = (cmd["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
+                            browseId.hasPrefix("UC")
+                        else { continue }
+                        channelIdFromCommandRuns = browseId
+                        break
+                    }
+                }
                 if !str.isEmpty || !(acc ?? "").isEmpty {
                     metadataParts.append(
                         LockupMetadataPart(
-                            text: str, accessibility: acc, commandRuns: cmds, allowBareViewCount: allowBare))
+                            text: str, accessibility: acc, channelIdFromCommandRuns: channelIdFromCommandRuns,
+                            allowBareViewCount: allowBare))
                 }
             }
         }
@@ -964,32 +984,24 @@ extension InnerTubeAPI {
         // channelId: watchEndpoint.channelId (primary) or reelWatchEndpoint.channelId,
         // commandRuns[...].browseEndpoint.browseId, or the avatar's rendererContext
         // browseEndpoint (verified on live 2026 lockup responses).
-        let channelId: String? =
-            (watchEndpoint?["channelId"] as? String)
-            ?? (reelEndpoint?["channelId"] as? String)
-            ?? {
-                for part in metadataParts {
-                    guard let commandRuns = part.commandRuns else { continue }
-                    for run in commandRuns {
-                        guard let cmd = (run["onTap"] as? [String: Any])?["innertubeCommand"] as? [String: Any],
-                            let browseId = (cmd["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
-                            browseId.hasPrefix("UC")
-                        else { continue }
-                        return browseId
-                    }
-                }
-                let imageDict = lockupMeta?["image"] as? [String: Any]
-                if let decorated = imageDict?["decoratedAvatarViewModel"] as? [String: Any],
-                    let onTap = (decorated["rendererContext"] as? [String: Any])
-                        .flatMap({ ($0["commandContext"] as? [String: Any])?["onTap"] as? [String: Any] }),
-                    let cmd = onTap["innertubeCommand"] as? [String: Any],
-                    let browseId = (cmd["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
-                    browseId.hasPrefix("UC")
-                {
-                    return browseId
-                }
-                return nil
-            }()
+        let channelId: String? = {
+            if let id = watchEndpoint?["channelId"] as? String { return id }
+            if let id = reelEndpoint?["channelId"] as? String { return id }
+            for part in metadataParts {
+                if let id = part.channelIdFromCommandRuns { return id }
+            }
+            let imageDict = lockupMeta?["image"] as? [String: Any]
+            if let decorated = imageDict?["decoratedAvatarViewModel"] as? [String: Any],
+                let onTap = (decorated["rendererContext"] as? [String: Any])
+                    .flatMap({ ($0["commandContext"] as? [String: Any])?["onTap"] as? [String: Any] }),
+                let cmd = onTap["innertubeCommand"] as? [String: Any],
+                let browseId = (cmd["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
+                browseId.hasPrefix("UC")
+            {
+                return browseId
+            }
+            return nil
+        }()
 
         // thumbnail: contentImage.thumbnailViewModel.image.thumbnails
         let thumbVM = (lockup["contentImage"] as? [String: Any])?["thumbnailViewModel"] as? [String: Any]
@@ -1043,7 +1055,9 @@ extension InnerTubeAPI {
         var publishedTimeText: String? = nil
         var viewCount: Int? = nil
         for part in metadataParts {
-            let candidates = [part.text, part.accessibility].compactMap { $0 }.filter { !$0.isEmpty }
+            var candidates: [String] = []
+            if !part.text.isEmpty { candidates.append(part.text) }
+            if let acc = part.accessibility, !acc.isEmpty { candidates.append(acc) }
             if publishedAt == nil {
                 for candidate in candidates {
                     if let date = parseRelativeDate(candidate) {
