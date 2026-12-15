@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if canImport(ImageIO)
+import ImageIO
+#endif
 #if canImport(UIKit)
 import UIKit
 typealias CachedPlatformImage = UIImage
@@ -19,7 +22,20 @@ final class ThumbnailImageCache: @unchecked Sendable {
     }
     func image(for url: URL) -> CachedPlatformImage? { cache.object(forKey: url as NSURL) }
     func insert(_ image: CachedPlatformImage, for url: URL) {
-        let cost = Int(image.size.width * image.size.height * 4)
+        // Pixel-accurate cost (points understates Retina images).
+        #if canImport(UIKit)
+        let pixelWidth = image.cgImage?.width ?? Int(image.size.width * image.scale)
+        let pixelHeight = image.cgImage?.height ?? Int(image.size.height * image.scale)
+        #elseif canImport(AppKit)
+        let proposed = NSRect(origin: .zero, size: image.size)
+        let cgImage = image.cgImage(forProposedRegion: proposed, context: nil, hints: nil)
+        let pixelWidth = cgImage?.width ?? Int(image.size.width)
+        let pixelHeight = cgImage?.height ?? Int(image.size.height)
+        #else
+        let pixelWidth = Int(image.size.width)
+        let pixelHeight = Int(image.size.height)
+        #endif
+        let cost = max(1, pixelWidth * pixelHeight * 4)
         cache.setObject(image, forKey: url as NSURL, cost: cost)
     }
 }
@@ -61,6 +77,28 @@ struct CachedAsyncImage<Placeholder: View>: View {
         .task(id: url) { await load() }
     }
 
+    /// Decodes at most 1080px on the long edge — feed thumbnails are displayed far
+    /// smaller, and full-resolution decodes dominated scroll-time CPU/memory.
+    private static func downsampledImage(data: Data) -> CachedPlatformImage? {
+        #if canImport(ImageIO)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let cgImage = CGImageSourceCreateThumbnailAtIndex(
+                source, 0,
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 1080,
+                ] as CFDictionary)
+        else { return nil }
+        #if canImport(UIKit)
+        return UIImage(cgImage: cgImage)
+        #elseif canImport(AppKit)
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        #endif
+        #endif
+        return nil
+    }
+
     private func load() async {
         guard let url else {
             image = nil
@@ -80,9 +118,13 @@ struct CachedAsyncImage<Placeholder: View>: View {
                 return
             }
             #if canImport(UIKit)
-            guard let decoded = UIImage(data: data) else { onFailure?(); return }
+            guard let decoded = Self.downsampledImage(data: data) ?? UIImage(data: data) else {
+                onFailure?(); return
+            }
             #elseif canImport(AppKit)
-            guard let decoded = NSImage(data: data) else { onFailure?(); return }
+            guard let decoded = Self.downsampledImage(data: data) ?? NSImage(data: data) else {
+                onFailure?(); return
+            }
             #endif
             ThumbnailImageCache.shared.insert(decoded, for: url)
             image = decoded

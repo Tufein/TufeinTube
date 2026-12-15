@@ -43,6 +43,10 @@ extension InnerTubeAPI {
         var rows: [VideoGroup] = []
         var continuationToken: String? = nil
 
+        // Pretty-printing unknown renderers for logs is expensive on large feeds;
+        // cap full JSON dumps per parse (keys are still logged every time).
+        var unknownDumpCount = 0
+
         // Renderer keys that are known ad/promoted slots — skip silently.
         let adRendererKeys: Set<String> = [
             "adSlotRenderer", "adRenderer", "promotedSparklesVideoRenderer",
@@ -102,8 +106,13 @@ extension InnerTubeAPI {
                                 "walkShelfContents: skipping ad richItemRenderer keys=\(contentKeys, privacy: .public)")
                         } else {
                             tubeLog.notice(
-                                "walkShelfContents: unrecognised richItemRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)\nJSON=\(dumpJSON(content), privacy: .public)"
+                                "walkShelfContents: unrecognised richItemRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)"
                             )
+                            if unknownDumpCount < 3 {
+                                unknownDumpCount += 1
+                                tubeLog.notice(
+                                    "walkShelfContents unrecognised JSON=\(dumpJSON(content), privacy: .public)")
+                            }
                             for value in content.values { videos += walkShelfContents(value, depth: depth + 1) }
                         }
                     }
@@ -164,8 +173,12 @@ extension InnerTubeAPI {
                             "walk: skipping ad richSectionRenderer content keys=\(contentKeys, privacy: .public)")
                     } else if !contentKeys.contains("richShelfRenderer") {
                         tubeLog.notice(
-                            "walk: unrecognised richSectionRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)\nJSON=\(dumpJSON(content), privacy: .public)"
+                            "walk: unrecognised richSectionRenderer — add key to adRendererKeys if it is an ad\nkeys=\(contentKeys, privacy: .public)"
                         )
+                        if unknownDumpCount < 3 {
+                            unknownDumpCount += 1
+                            tubeLog.notice("walk unrecognised JSON=\(dumpJSON(content), privacy: .public)")
+                        }
                         for value in dict.values { walk(value, depth: depth + 1) }
                     } else {
                         for value in dict.values { walk(value, depth: depth + 1) }

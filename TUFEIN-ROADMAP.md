@@ -78,6 +78,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
    tegen YouTube-blokkades, maar kan advertenties tonen en beperkt kwaliteits-/
    ad-skip-controle. Dit is geaccepteerd; alleen de claim en verwachtingen moeten
    kloppen.
+6. **Performance (15 dec):** per-kaart prefetch op iOS uitgeschakeld (was tot 5 netwerkfetches per zichtbare kaart; de TOS-speler fetcht cache-first bij openen), thumbnails worden gedownsampled naar max. 1080px met pixel-accurate cachekosten, en dure JSON-logdumps in de feedparser zijn begrensd. Nog te meten op een echt toestel (Instruments).
 2. **Geen compile/CI in de agentomgeving:** elke build moet op de Mac worden
    bevestigd; zonder CI blijven regressies lang onopgemerkt.
 3. **YouTube-schema's veranderen vaak:** TVHTML5/WEB-renderers kunnen zonder
