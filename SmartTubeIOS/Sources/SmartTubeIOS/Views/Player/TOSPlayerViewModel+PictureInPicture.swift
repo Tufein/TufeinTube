@@ -255,10 +255,15 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         // Restore the web view inline first (idempotent: didStop's call is then a
         // no-op), then report success. RESTORE_USER_INTERFACE asks the app to bring
         // the video's UI back before PiP finishes closing.
+        // `completionHandler` is a non-Sendable escaping closure, so it must not be
+        // captured by the `@MainActor` closure (Swift 6: "Sending
+        // 'completionHandler' risks causing data races"). `assumeIsolated` runs
+        // synchronously on this (main) thread, so calling the handler right after
+        // the block still strictly follows the restore.
         MainActor.assumeIsolated {
             self.restoreWebViewInline()
-            completionHandler(true)
         }
+        completionHandler(true)
     }
 
     // MARK: - Delegate handling (main actor)
