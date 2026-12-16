@@ -97,10 +97,13 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         // the session can be deactivated while the player was idle or backgrounded.
         activateAudioSession()
 
+        let contentSize = preferredPiPContentSize(for: source)
+
         if let controller, sourceView === source {
             // Same host container — keep the existing controller, just refresh the
-            // preferred PiP content size (video-like 16:9) in case it changed.
-            pipViewController?.preferredContentSize = Self.preferredPiPContentSize
+            // preferred PiP content size in case the source view's aspect changed
+            // (for example rotating between portrait and landscape).
+            pipViewController?.preferredContentSize = contentSize
             controller.delegate = self
             isPossible = controller.isPictureInPicturePossible
             return
@@ -111,7 +114,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         }
 
         let pipVC = AVPictureInPictureVideoCallViewController()
-        pipVC.preferredContentSize = Self.preferredPiPContentSize
+        pipVC.preferredContentSize = contentSize
 
         let contentSource = AVPictureInPictureController.ContentSource(
             activeVideoCallSourceView: source,
@@ -341,7 +344,20 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
 
     // MARK: - Helpers
 
-    private static let preferredPiPContentSize = CGSize(width: 1920, height: 1080)
+    /// PiP window size matching the source view's aspect ratio: portrait Shorts
+    /// content gets a portrait PiP window, landscape video a landscape one. The
+    /// aspect is clamped to [0.25, 4.0] so extreme layouts do not produce absurd
+    /// windows, and degenerate (zero-sized) bounds fall back to 16:9 (1920×1080).
+    private func preferredPiPContentSize(for source: UIView) -> CGSize {
+        let width = source.bounds.width
+        let height = source.bounds.height
+        guard width > 0, height > 0 else {
+            return CGSize(width: 1920, height: 1080)
+        }
+        let aspect = width / max(height, 1)
+        let clampedAspect = min(max(aspect, 0.25), 4.0)
+        return CGSize(width: 1920, height: max(200, (1920 / clampedAspect).rounded()))
+    }
 
     private func activateAudioSession() {
         do {
@@ -382,10 +398,32 @@ extension TOSPlayerViewModel {
             self?.isPictureInPictureActive = active
         }
         newController.onHoldChange = { [weak self] hold in
-            self?.eval(
-                "pipHold",
-                hold ? "window.__tufeinPiPHold = true;" : "window.__tufeinPiPHold = false;"
-            )
+            // One idempotent eval per transition: sets the page-visibility hold flag
+            // and hides YouTube's in-player chrome/overlays while PiP is active, so
+            // the small PiP window shows only the video. The style element is removed
+            // again when PiP stops. Wrapped in try/catch so a DOM hiccup can never
+            // break the hold flag update.
+            let holdLiteral = hold ? "true" : "false"
+            let js = """
+                (function() {
+                    try {
+                        window.__tufeinPiPHold = \(holdLiteral);
+                        var id = '__tufein_pip_style';
+                        var el = document.getElementById(id);
+                        if (\(holdLiteral)) {
+                            if (!el) {
+                                el = document.createElement('style');
+                                el.id = id;
+                                el.textContent = '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-pause-overlay,.ytp-endscreen-content,.ytp-ce-element,.ytp-cards-teaser,.ytp-paid-content-overlay,.ytp-ad-overlay-container{display:none!important}';
+                                (document.head || document.documentElement).appendChild(el);
+                            }
+                        } else if (el) {
+                            el.remove();
+                        }
+                    } catch (e) {}
+                })();
+                """
+            self?.eval("pipHold", js)
         }
         pictureInPictureController = newController
         return newController
@@ -422,14 +460,22 @@ extension TOSPlayerViewModel {
     }
 
     /// Called when the app becomes active again (TOSPlayerStateStore observer).
-    /// If PiP was started automatically as the app left the foreground, stop it so
-    /// the video returns inline into the player; always clear the auto flag.
+    /// Stop PiP whenever it is active — whether it auto-started on leaving the app
+    /// or the user started it manually from the player — so the video always
+    /// returns inline into the player when the app reopens. Clears both PiP flags.
     func handleAppBecameActiveFromBackground() {
-        let shouldStop = didAutoEnterPictureInPicture
+        let wasAutoStarted = didAutoEnterPictureInPicture
+        let wasActive = isPictureInPictureActive || (pictureInPictureController?.isActive ?? false)
         didAutoEnterPictureInPicture = false
-        guard shouldStop else { return }
-        tosPiPLog.notice("[pip] app active again — stopping auto-started PiP to return inline")
-        pictureInPictureController?.stop()
+        if wasActive {
+            tosPiPLog.notice(
+                "[pip] app active again — stopping \(wasAutoStarted ? "auto-started" : "manually started", privacy: .public) PiP to return inline"
+            )
+            pictureInPictureController?.stop()
+        } else if wasAutoStarted {
+            tosPiPLog.notice("[pip] app active again — clearing auto-PiP arm (PiP never started)")
+        }
+        isPictureInPictureActive = false
     }
 
     /// Explicitly leave PiP (stop / cancel / swipe to another video).

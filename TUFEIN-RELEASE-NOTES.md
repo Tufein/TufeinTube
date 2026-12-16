@@ -12,11 +12,15 @@
   gebruikt nu de AVKit-videocall-PiP (`AVPictureInPictureController` met
   `AVPictureInPictureVideoCallViewController`); de WKWebView verhuist tijdens
   PiP naar de PiP-viewcontroller zodat het videobeeld live blijft en gaat bij
-  stoppen terug naar de speler of mini-player. Kom je terug in de app, dan
-  gaat de video weer inline in de speler. Daarnaast is er een PiP-knop in de
-  spelerbalk en een schakelaar in Instellingen > Player. (Moet nog op de Mac
-  gebouwd en op een echt toestel gerookt worden; de simulator ondersteunt
-  geen PiP.)
+  stoppen terug naar de speler of mini-player. Het PiP-venster volgt de
+  beeldverhouding van het beeld (portrait bij Shorts, landschap bij gewone
+  video's, 16:9 als fallback) en YouTube's bedieningsbalk/overlays worden
+  tijdens PiP verborgen zodat je alleen de video ziet. Kom je terug in de app,
+  dan stopt PiP altijd — automatisch gestart of handmatig — en gaat de video
+  weer inline in de speler. De mini-player gebruikt een 88×50-bronvenster voor
+  de videocall-PiP. Daarnaast is er een PiP-knop in de spelerbalk en een
+  schakelaar in Instellingen > Player. (Moet nog op de Mac gebouwd en op een
+  echt toestel gerookt worden; de simulator ondersteunt geen PiP.)
 - **Up-next-thumbnails gefixt:** de 2026 `/next`-lockups leveren thumbnails
   in `thumbnailViewModel.image.sources` in plaats van het oudere
   `thumbnails`-array. De parser leest nu beide en kiest de grootste

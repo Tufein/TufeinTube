@@ -55,7 +55,7 @@ struct TOSMiniPlayerView: View {
                                 isPictureInPictureActive: tosState.vm?.isPictureInPictureActive == true)
                             miniPlayerArtwork()
                         }
-                        .frame(width: 80, height: 46)
+                        .frame(width: 88, height: 50)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -71,12 +71,12 @@ struct TOSMiniPlayerView: View {
                                 Color.gray.opacity(0.3)
                             }
                         }
-                        .frame(width: 80, height: 46)
+                        .frame(width: 88, height: 50)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Color.gray.opacity(0.3))
-                            .frame(width: 80, height: 46)
+                            .frame(width: 88, height: 50)
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
