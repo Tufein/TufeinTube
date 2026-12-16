@@ -8,9 +8,12 @@ import Foundation
 /// - `https://www.youtube.com/watch?v=VIDEO_ID`
 /// - `https://youtu.be/VIDEO_ID`
 /// - `https://www.youtube.com/shorts/VIDEO_ID`
+/// - `https://www.youtube.com/live/VIDEO_ID`
+/// - `https://www.youtube.com/embed/VIDEO_ID`
 /// - `https://www.youtube.com/v/VIDEO_ID`
-/// - `https://m.youtube.com/watch?v=VIDEO_ID`
+/// - `https://m.youtube.com/watch?v=VIDEO_ID` (and /live, /shorts, /embed)
 /// - `https://music.youtube.com/watch?v=VIDEO_ID`
+/// - `https://www.youtube-nocookie.com/embed/VIDEO_ID`
 /// - `youtube://watch?v=VIDEO_ID`
 /// - `youtube://VIDEO_ID`
 /// - `vnd.youtube://VIDEO_ID`
@@ -32,23 +35,25 @@ public enum YouTubeLinkHandler {
         guard
             host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com"
                 || host == "youtu.be" || host == "music.youtube.com"
+                || host == "youtube-nocookie.com" || host == "www.youtube-nocookie.com"
+                || host == "m.youtube-nocookie.com"
         else {
             return nil
         }
 
         let path = url.path
+        let pathComponents = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
 
         // youtu.be/VIDEO_ID
         if host == "youtu.be" {
-            let id = String(path.dropFirst())  // remove leading /
-            return validID(id)
+            guard let first = pathComponents.first else { return nil }
+            return validID(first)
         }
 
-        // /shorts/VIDEO_ID or /v/VIDEO_ID
-        let pathComponents = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        // /shorts/VIDEO_ID, /live/VIDEO_ID, /embed/VIDEO_ID or /v/VIDEO_ID
         if pathComponents.count >= 2 {
             let segment = pathComponents[0].lowercased()
-            if segment == "shorts" || segment == "v" {
+            if segment == "shorts" || segment == "v" || segment == "live" || segment == "embed" {
                 return validID(pathComponents[1])
             }
         }

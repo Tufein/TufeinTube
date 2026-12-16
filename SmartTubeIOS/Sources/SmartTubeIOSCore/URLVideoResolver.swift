@@ -7,7 +7,8 @@ private let resolverLog = Logger(subsystem: "com.void.smarttube", category: "URL
 
 /// Resolves an arbitrary URL to a YouTube video ID through a multi-step pipeline:
 ///
-///   1. Direct parse — `YouTubeLinkHandler.videoID(from:)` with zero network cost.
+///   1. Direct parse — `YouTubeLinkHandler.videoID(from:)` with zero network cost
+///      (watch, shorts, live, embed, youtu.be, m./music./nocookie hosts).
 ///   2. HEAD redirect chain — follow up to `maxRedirects` 3xx hops (e.g. bit.ly → youtu.be).
 ///   3. Page scrape — GET the final URL and search the HTML for YouTube links.
 ///   4. Failure — returns `nil`.

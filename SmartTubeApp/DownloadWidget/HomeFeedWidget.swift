@@ -5,8 +5,9 @@ import WidgetKit
 
 // MARK: - HomeFeedWidget (task #353)
 //
-// Home Screen widget showing thumbnails from the app's Home page. Tapping a video opens
-// smarttube://watch?v=ID, which the app plays (AppEntry.handleOpenURL).
+// Home Screen, Lock Screen and StandBy widget showing thumbnails from the app's Home page.
+// Tapping a video opens smarttube://watch?v=ID, which the app plays
+// (AppEntry.handleOpenURL).
 //
 // The widget only reads the snapshot the app writes into the App Group container
 // (HomeWidgetSnapshot.swift / HomeWidgetPublisher.swift); it never calls YouTube.
@@ -14,16 +15,20 @@ import WidgetKit
 // small:  1 video, the whole widget is the link
 // medium: 1 video, full width
 // large:  2×3 grid
+// accessoryRectangular: first video + channel/up-next, whole widget taps first video
+// accessoryInline: first video title, whole widget taps first video
 
 struct HomeFeedWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: HomeWidgetStore.widgetKind, provider: HomeFeedProvider()) { entry in
             HomeFeedWidgetView(entry: entry)
-                .containerBackground(.black, for: .widget)
         }
-        .configurationDisplayName("SmartTube Home")
+        .configurationDisplayName("TufeinTube Home")
         .description("Videos from your Home page. Tap one to play it.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies([
+            .systemSmall, .systemMedium, .systemLarge,
+            .accessoryRectangular, .accessoryInline,
+        ])
         .contentMarginsDisabled()
     }
 }
@@ -76,19 +81,37 @@ struct HomeFeedWidgetView: View {
     let entry: HomeFeedEntry
     @Environment(\.widgetFamily) private var family
 
+    private var isAccessoryFamily: Bool {
+        family == .accessoryRectangular || family == .accessoryInline
+    }
+
     var body: some View {
-        if entry.items.isEmpty {
-            emptyState
-        } else {
-            switch family {
-            case .systemSmall, .systemMedium:
-                // Full-bleed: one video is the whole widget (the wide one too).
-                VideoTile(item: entry.items[0], size: .large)
-                    .widgetURL(entry.items[0].video.watchURL)
-            default:
-                grid(columns: 2, rows: 3, size: .small)
+        Group {
+            if entry.items.isEmpty {
+                switch family {
+                case .accessoryInline:
+                    accessoryInlineEmptyState
+                case .accessoryRectangular:
+                    accessoryRectangularEmptyState
+                default:
+                    emptyState
+                }
+            } else {
+                switch family {
+                case .systemSmall, .systemMedium:
+                    // Full-bleed: one video is the whole widget (the wide one too).
+                    VideoTile(item: entry.items[0], size: .large)
+                        .widgetURL(entry.items[0].video.watchURL)
+                case .accessoryRectangular:
+                    accessoryRectangular(entry.items)
+                case .accessoryInline:
+                    accessoryInline(entry.items[0])
+                default:
+                    grid(columns: 2, rows: 3, size: .small)
+                }
             }
         }
+        .containerBackground(isAccessoryFamily ? Color.clear : Color.black, for: .widget)
     }
 
     private func grid(columns: Int, rows: Int, size: VideoTile.Size) -> some View {
@@ -113,17 +136,88 @@ struct HomeFeedWidgetView: View {
         .padding(4)
     }
 
+    // MARK: - Lock Screen / StandBy accessory families
+
+    private func accessoryRectangular(_ items: [HomeFeedEntry.Item]) -> some View {
+        let first = items[0]
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "play.rectangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                Text(first.video.title)
+                    .font(.headline)
+                    .lineLimit(2)
+            }
+            Text(first.video.channelTitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if items.count > 1 {
+                Text("Up next: \(items[1].video.title)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else if first.video.isLive {
+                Text("LIVE")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.red)
+            } else if let duration = first.video.duration, duration > 0 {
+                Text(VideoTile.format(duration))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .widgetURL(first.video.watchURL)
+    }
+
+    private func accessoryInline(_ item: HomeFeedEntry.Item) -> some View {
+        Label(
+            item.video.title,
+            systemImage: item.video.isLive ? "dot.radiowaves.left.and.right" : "play.rectangle.fill"
+        )
+        .widgetURL(item.video.watchURL)
+    }
+
+    private var accessoryRectangularEmptyState: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: "play.rectangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                Text("TufeinTube")
+                    .font(.headline)
+            }
+            Text("No videos loaded")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("Open the app to refresh Home")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .widgetURL(SmartTubeRoute.section(.home).url)
+    }
+
+    private var accessoryInlineEmptyState: some View {
+        Label("Open TufeinTube", systemImage: "play.rectangle.fill")
+            .widgetURL(SmartTubeRoute.section(.home).url)
+    }
+
     private var emptyState: some View {
         VStack(spacing: 6) {
             Image(systemName: "play.rectangle.fill")
                 .font(.title)
                 .foregroundStyle(.red)
-            Text("Open SmartTube to load your Home feed")
+            Text("Open TufeinTube to load your Home feed")
                 .font(.caption)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white.opacity(0.8))
         }
         .padding()
+        .widgetURL(SmartTubeRoute.section(.home).url)
     }
 }
 
@@ -211,7 +305,11 @@ private struct VideoTile: View {
 
     static func format(_ duration: TimeInterval) -> String {
         let total = Int(duration)
-        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, seconds)
+            : String(format: "%d:%02d", minutes, seconds)
     }
 }

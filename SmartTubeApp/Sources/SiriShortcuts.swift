@@ -23,7 +23,7 @@ struct OpenYouTubeVideoIntent: AppIntent {
     )
     static let openAppWhenRun: Bool = true
 
-    @Parameter(title: "YouTube URL", description: "A YouTube video, Short, or youtu.be URL.")
+    @Parameter(title: "YouTube URL", description: "A YouTube video, Short, live, embed, or youtu.be URL.")
     var url: URL
 
     @MainActor
@@ -186,11 +186,143 @@ struct NextVideoIntent: AppIntent {
     }
 }
 
+// MARK: - ECO-03: Channels, Watch Later and queue intents
+
+/// Opens a YouTube channel by URL, `@handle`, or `UC…` channel ID. The existing
+/// `smarttube://channel/<id>` route already resolves handles in ChannelViewModel.
+struct OpenChannelIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open YouTube Channel in SmartTube"
+    static let description = IntentDescription("Opens a YouTube channel by URL, @handle, or channel ID.")
+    static let openAppWhenRun: Bool = true
+
+    @Parameter(title: "Channel", description: "A YouTube channel URL, @handle, or UC… channel ID.")
+    var channel: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Open channel \(\.$channel) in SmartTube")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let channelID = YouTubeChannelLinkHandler.channelID(from: channel) else {
+            throw SmartTubeIntentError.invalidChannel
+        }
+        await open(.channel(id: channelID))
+        return .result()
+    }
+}
+
+/// Writes a pending Watch Later video ID to the App Group and opens the Watch
+/// Later section. AppEntry.consumePendingWatchLaterID() performs the authenticated
+/// add on the next active transition.
+struct AddToWatchLaterIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Video to Watch Later"
+    static let description = IntentDescription("Saves a YouTube video to Watch Later in SmartTube.")
+    static let openAppWhenRun: Bool = true
+
+    @Parameter(title: "YouTube URL", description: "A YouTube video, Short, live, embed, or youtu.be URL.")
+    var url: URL
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Add \(\.$url) to Watch Later in SmartTube")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let videoID = YouTubeLinkHandler.videoID(from: url) else {
+            throw SmartTubeIntentError.notYouTubeURL
+        }
+        guard let defaults = SharedAppGroup.defaults else {
+            throw SmartTubeIntentError.sharedStorageUnavailable
+        }
+        defaults.set(videoID, forKey: SharedAppGroup.PendingKey.watchLaterVideoID)
+        defaults.synchronize()
+        await open(.section(.watchLater))
+        return .result()
+    }
+}
+
+/// Writes a pending queue video ID to the App Group and brings the app forward;
+/// AppEntry.consumePendingQueueVideoID() appends it to CurrentQueueStore.
+struct AddToQueueIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Video to Queue"
+    static let description = IntentDescription("Adds a YouTube video to the Current Queue in SmartTube.")
+    static let openAppWhenRun: Bool = true
+
+    @Parameter(title: "YouTube URL", description: "A YouTube video, Short, live, embed, or youtu.be URL.")
+    var url: URL
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Add \(\.$url) to the queue in SmartTube")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let videoID = YouTubeLinkHandler.videoID(from: url) else {
+            throw SmartTubeIntentError.notYouTubeURL
+        }
+        guard let defaults = SharedAppGroup.defaults else {
+            throw SmartTubeIntentError.sharedStorageUnavailable
+        }
+        defaults.set(videoID, forKey: SharedAppGroup.PendingKey.queueVideoID)
+        defaults.synchronize()
+        await open(.section(.home))
+        return .result()
+    }
+}
+
+struct PreviousVideoIntent: AppIntent {
+    static let title: LocalizedStringResource = "Previous Video in SmartTube"
+    static let description = IntentDescription("Plays the previous video in SmartTube.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await Task.yield()
+        guard PlayerRemote.playPrevious() else { throw SmartTubeIntentError.nothingPlaying }
+        return .result()
+    }
+}
+
+struct ToggleAudioOnlyIntent: AppIntent {
+    static let title: LocalizedStringResource = "Toggle Audio-Only in SmartTube"
+    static let description = IntentDescription("Switches the standard player between video and audio-only mode.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await Task.yield()
+        guard PlayerRemote.currentVideo != nil else { throw SmartTubeIntentError.nothingPlaying }
+        guard PlayerRemote.toggleAudioOnly() else { throw SmartTubeIntentError.notSupported }
+        return .result()
+    }
+}
+
+struct AddCurrentToQueueIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Current Video to Queue"
+    static let description = IntentDescription("Appends the video currently playing in SmartTube to the Current Queue.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard await PlayerRemote.addCurrentToQueue() else { throw SmartTubeIntentError.nothingPlaying }
+        return .result()
+    }
+}
+
+struct ClearQueueIntent: AppIntent {
+    static let title: LocalizedStringResource = "Clear SmartTube Queue"
+    static let description = IntentDescription("Removes all videos from the Current Queue in SmartTube.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await PlayerRemote.clearQueue()
+        return .result()
+    }
+}
+
 // MARK: - SmartTubeShortcuts
 
 /// Registers app shortcuts so they surface in Spotlight, Siri and the Shortcuts app
-/// automatically — no user setup required. Apple allows at most 10; skip back/forward stay
-/// available as Shortcuts actions.
+/// automatically — no user setup required. Apple allows at most 10; skip back/forward,
+/// previous video, clear queue and queue-from-URL stay available as Shortcuts actions.
 struct SmartTubeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -216,6 +348,15 @@ struct SmartTubeShortcuts: AppShortcutsProvider {
             systemImageName: "square.grid.2x2"
         )
         AppShortcut(
+            intent: OpenChannelIntent(),
+            phrases: [
+                "Open channel in \(.applicationName)",
+                "Open a YouTube channel in \(.applicationName)",
+            ],
+            shortTitle: "Open Channel",
+            systemImageName: "person.crop.circle"
+        )
+        AppShortcut(
             intent: PlayWatchLaterIntent(),
             phrases: ["Play Watch Later in \(.applicationName)", "Play my Watch Later in \(.applicationName)"],
             shortTitle: "Play Watch Later",
@@ -226,6 +367,15 @@ struct SmartTubeShortcuts: AppShortcutsProvider {
             phrases: ["Continue watching in \(.applicationName)", "Resume \(.applicationName)"],
             shortTitle: "Continue Watching",
             systemImageName: "play.circle"
+        )
+        AppShortcut(
+            intent: AddToWatchLaterIntent(),
+            phrases: [
+                "Add to Watch Later in \(.applicationName)",
+                "Save to Watch Later in \(.applicationName)",
+            ],
+            shortTitle: "Add to Watch Later",
+            systemImageName: "clock.badge.plus"
         )
         AppShortcut(
             intent: PlayPauseVideoIntent(),
@@ -239,6 +389,15 @@ struct SmartTubeShortcuts: AppShortcutsProvider {
             shortTitle: "Next Video",
             systemImageName: "forward.end"
         )
+        AppShortcut(
+            intent: AddCurrentToQueueIntent(),
+            phrases: [
+                "Add to queue in \(.applicationName)",
+                "Queue this video in \(.applicationName)",
+            ],
+            shortTitle: "Add to Queue",
+            systemImageName: "text.badge.plus"
+        )
     }
 }
 
@@ -247,15 +406,21 @@ struct SmartTubeShortcuts: AppShortcutsProvider {
 enum SmartTubeIntentError: LocalizedError {
     case invalidURL
     case notYouTubeURL
+    case invalidChannel
     case emptySearch
     case nothingPlaying
+    case sharedStorageUnavailable
+    case notSupported
 
     var errorDescription: String? {
         switch self {
         case .invalidURL: "Could not build a SmartTube deep link."
         case .notYouTubeURL: "The URL doesn't appear to be a YouTube video link."
+        case .invalidChannel: "The channel doesn't appear to be a YouTube channel URL, @handle, or channel ID."
         case .emptySearch: "Say or type what to search for."
         case .nothingPlaying: "Nothing is playing in SmartTube."
+        case .sharedStorageUnavailable: "Could not access SmartTube's shared storage."
+        case .notSupported: "This control isn't available for the current player."
         }
     }
 }

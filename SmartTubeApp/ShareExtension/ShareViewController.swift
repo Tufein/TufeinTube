@@ -18,11 +18,11 @@ private let shareLog = Logger(subsystem: "com.void.smarttube.app.shareextension"
 
 final class ShareViewController: UIViewController {
 
-    private static let appGroup             = "group.com.void.smarttube"
-    private static let pendingKey           = "pendingVideoID"
-    private static let pendingWatchLaterKey = "pendingWatchLaterVideoID"
-    private static let pendingQueueKey      = "pendingQueueVideoID"
-    private static let pendingRSSFeedKey    = "pendingRSSFeedURL"
+    private static let appGroup             = SharedAppGroup.identifier
+    private static let pendingKey           = SharedAppGroup.PendingKey.videoID
+    private static let pendingWatchLaterKey = SharedAppGroup.PendingKey.watchLaterVideoID
+    private static let pendingQueueKey      = SharedAppGroup.PendingKey.queueVideoID
+    private static let pendingRSSFeedKey    = SharedAppGroup.PendingKey.rssFeedURL
 
     // Set after successful URL extraction; nil means extraction failed or pending.
     private var deeplink: URL?

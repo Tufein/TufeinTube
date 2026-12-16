@@ -1,6 +1,7 @@
 #if os(iOS)
 import UIKit
 import MediaPlayer
+import ObjectiveC
 import SmartTubeIOSCore
 
 private let tosNowPlayingLog = CrashlyticsLogger(category: "TOSPlayer")
@@ -11,6 +12,23 @@ private let tosNowPlayingLog = CrashlyticsLogger(category: "TOSPlayer")
 // identical helper — see that file's doc comment for the full story.
 private func makeNonisolatedArtworkProvider(image: UIImage) -> (CGSize) -> UIImage {
     { _ in image }
+}
+
+// TOSPlayerViewModel is an NSObject; store the live flag as an associated object so
+// lock-screen metadata can report MPNowPlayingInfoPropertyIsLiveStream without adding
+// stored state to the TOSPlayerViewModel.swift file (which is outside this task's
+// allowed files). The caller wires it when constructing a TOS session
+// (`vm.isLive = video.isLive`).
+nonisolated(unsafe) private var tosIsLiveAssociationKey: UInt8 = 0
+
+extension TOSPlayerViewModel {
+    var isLive: Bool {
+        get { (objc_getAssociatedObject(self, &tosIsLiveAssociationKey) as? NSNumber)?.boolValue ?? false }
+        set {
+            objc_setAssociatedObject(
+                self, &tosIsLiveAssociationKey, NSNumber(value: newValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
 }
 
 // MARK: - Now Playing (lock screen + Dynamic Island + headphone controls)
@@ -28,74 +46,82 @@ extension TOSPlayerViewModel {
 
     func setupRemoteCommandCenter() {
         tosNowPlayingLog.notice("[NowPlaying] setupRemoteCommandCenter() called")
-        let center = MPRemoteCommandCenter.shared()
-        // Remove any existing targets first so this is safe to call multiple times
-        // (e.g. on every loadEmbed) without accumulating duplicate handlers —
-        // mirrors PlaybackViewModel.setupRemoteCommandCenter().
-        center.playCommand.removeTarget(nil)
-        center.pauseCommand.removeTarget(nil)
-        center.togglePlayPauseCommand.removeTarget(nil)
-        center.skipForwardCommand.removeTarget(nil)
-        center.skipBackwardCommand.removeTarget(nil)
-        center.changePlaybackPositionCommand.removeTarget(nil)
-        center.nextTrackCommand.removeTarget(nil)
-        center.previousTrackCommand.removeTarget(nil)
+        let intervals = NowPlayingSkipIntervals(settings: settings)
+        // Register through the shared coordinator so configuring TOS never wipes
+        // the standard AVPlayer's command handlers with removeTarget(nil).
+        NowPlayingCommandCenter.configure(
+            owner: .tos,
+            handlers: .init(
+                play: { [weak self] in
+                    self?.play()
+                },
+                pause: { [weak self] in
+                    self?.pause()
+                },
+                togglePlayPause: { [weak self] in
+                    guard let self else { return }
+                    if self.playerState == .playing { self.pause() } else { self.play() }
+                },
+                skipForward: { [weak self] interval in
+                    guard let self else { return }
+                    let seconds =
+                        interval > 0 ? interval : NowPlayingSkipIntervals(settings: self.settings).forward
+                    self.seekRelative(seconds)
+                },
+                skipBackward: { [weak self] interval in
+                    guard let self else { return }
+                    let seconds =
+                        interval > 0 ? interval : NowPlayingSkipIntervals(settings: self.settings).backward
+                    self.seekRelative(-seconds)
+                },
+                seek: { [weak self] position in
+                    self?.seekTo(position)
+                },
+                next: { [weak self] in
+                    self?.playNext()
+                },
+                previous: { [weak self] in
+                    self?.playPrevious()
+                }
+            ))
+        NowPlayingCommandCenter.setPreferredIntervals(intervals)
 
-        center.playCommand.addTarget { [weak self] _ in
-            self?.play()
-            return .success
-        }
-        center.pauseCommand.addTarget { [weak self] _ in
-            self?.pause()
-            return .success
-        }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            guard let self else { return .success }
-            if self.playerState == .playing { self.pause() } else { self.play() }
-            return .success
-        }
-        center.skipForwardCommand.preferredIntervals = [10]
-        center.skipForwardCommand.addTarget { [weak self] event in
-            guard let self else { return .success }
-            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
-            self.seekTo(self.currentTime + interval)
-            return .success
-        }
-        center.skipBackwardCommand.preferredIntervals = [10]
-        center.skipBackwardCommand.addTarget { [weak self] event in
-            guard let self else { return .success }
-            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
-            self.seekTo(max(0, self.currentTime - interval))
-            return .success
-        }
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .success }
-            self?.seekTo(position)
-            return .success
-        }
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            self?.playNext()
-            return .success
-        }
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            self?.playPrevious()
-            return .success
-        }
+        let center = MPRemoteCommandCenter.shared()
+        center.nextTrackCommand.isEnabled = hasNext
+        center.previousTrackCommand.isEnabled = hasPrevious
     }
 
     func updateNowPlayingInfo() {
         tosNowPlayingLog.notice(
             "[NowPlaying] updateNowPlayingInfo — title='\(videoTitle)' channel='\(channelTitle)' duration=\(String(format: "%.1f", duration))s"
         )
+        let metadata = NowPlayingMetadata(
+            title: videoTitle,
+            artist: channelTitle,
+            duration: duration,
+            elapsed: currentTime,
+            playbackRate: playerState == .playing ? settings.playbackSpeed : 0.0,
+            defaultPlaybackRate: 1.0,
+            isLive: isLive,
+            assetURL: NowPlayingMetadata.watchURL(forVideoID: videoId),
+            externalContentIdentifier: videoId)
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: videoTitle,
-            MPMediaItemPropertyArtist: channelTitle,
+            MPMediaItemPropertyTitle: metadata.title,
+            MPMediaItemPropertyArtist: metadata.artist,
             MPNowPlayingInfoPropertyMediaType: NSNumber(value: MPNowPlayingInfoMediaType.video.rawValue),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: NSNumber(value: currentTime),
-            MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: playerState == .playing ? 1.0 : 0.0),
+            MPNowPlayingInfoPropertyIsLiveStream: NSNumber(value: metadata.isLive),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: NSNumber(value: metadata.elapsed),
+            MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: metadata.playbackRate),
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: NSNumber(value: metadata.defaultPlaybackRate),
         ]
-        if duration > 0 {
+        if let duration = metadata.duration {
             info[MPMediaItemPropertyPlaybackDuration] = NSNumber(value: duration)
+        }
+        if let assetURL = metadata.assetURL {
+            info[MPNowPlayingInfoPropertyAssetURL] = assetURL as NSURL
+        }
+        if let contentID = metadata.externalContentIdentifier {
+            info[MPNowPlayingInfoPropertyExternalContentIdentifier] = contentID
         }
         nowPlayingInfoCache = info
 
@@ -129,6 +155,10 @@ extension TOSPlayerViewModel {
             }
         }
 
+        let intervals = NowPlayingSkipIntervals(settings: settings)
+        NowPlayingCommandCenter.ensureInstalled()
+        NowPlayingCommandCenter.setPreferredIntervals(intervals)
+
         let center = MPRemoteCommandCenter.shared()
         center.nextTrackCommand.isEnabled = hasNext
         center.previousTrackCommand.isEnabled = hasPrevious
@@ -137,16 +167,26 @@ extension TOSPlayerViewModel {
     }
 
     func updateNowPlayingPlayback() {
-        nowPlayingInfoCache[MPNowPlayingInfoPropertyElapsedPlaybackTime] = NSNumber(value: currentTime)
-        nowPlayingInfoCache[MPNowPlayingInfoPropertyPlaybackRate] = NSNumber(value: playerState == .playing ? 1.0 : 0.0)
+        let intervals = NowPlayingSkipIntervals(settings: settings)
+        NowPlayingCommandCenter.ensureInstalled()
+        NowPlayingCommandCenter.setPreferredIntervals(intervals)
+        nowPlayingInfoCache[MPNowPlayingInfoPropertyElapsedPlaybackTime] = NSNumber(
+            value: max(0, currentTime))
+        nowPlayingInfoCache[MPNowPlayingInfoPropertyPlaybackRate] = NSNumber(
+            value: playerState == .playing ? settings.playbackSpeed : 0.0)
+        nowPlayingInfoCache[MPNowPlayingInfoPropertyDefaultPlaybackRate] = NSNumber(value: 1.0)
         setNowPlayingInfo(nowPlayingInfoCache)
     }
 
     func clearNowPlayingInfo() {
+        let wasActive = NowPlayingCommandCenter.isActive(owner: .tos)
         cachedArtwork = nil
         cachedArtworkVideoID = nil
         nowPlayingInfoCache = [:]
-        setNowPlayingInfo(nil)
+        NowPlayingCommandCenter.unregister(owner: .tos)
+        if wasActive {
+            setNowPlayingInfo(nil)
+        }
     }
 
     /// Writes to `MPNowPlayingInfoCenter` directly on `@MainActor` (main thread).

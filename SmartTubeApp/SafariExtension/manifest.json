@@ -16,6 +16,12 @@
         "*://www.youtube.com/watch*",
         "*://m.youtube.com/watch*",
         "*://www.youtube.com/shorts/*",
+        "*://m.youtube.com/shorts/*",
+        "*://www.youtube.com/live/*",
+        "*://m.youtube.com/live/*",
+        "*://www.youtube.com/embed/*",
+        "*://www.youtube-nocookie.com/embed/*",
+        "*://youtube-nocookie.com/embed/*",
         "*://music.youtube.com/watch*"
       ],
       "run_at": "document_start",

@@ -9,9 +9,10 @@ private let spotlightLog = Logger(subsystem: "com.void.smarttube.app", category:
 
 // MARK: - SpotlightIndexer
 //
-// Puts recently watched videos and subscribed channels into system search (Spotlight).
-// Tapping a result opens the app with a CSSearchableItemActionType user activity whose
-// identifier ("video:ID" / "channel:ID") maps to a SmartTubeRoute.
+// Puts recently watched videos, Watch Later/queue items and subscribed channels into
+// system search (Spotlight). Tapping a result opens the app with a
+// CSSearchableItemActionType user activity whose identifier ("video:ID" / "channel:ID" /
+// "watchlater:ID" / "queue:ID") maps to a SmartTubeRoute.
 //
 // Indexing is incremental: the ids already indexed are remembered, so a launch only adds
 // what is new (and downloads only those thumbnails) and removes what dropped out.
@@ -22,8 +23,12 @@ public final class SpotlightIndexer {
 
     static let historyDomain = "com.void.smarttube.history"
     static let channelsDomain = "com.void.smarttube.channels"
+    static let watchLaterDomain = "com.void.smarttube.watchlater"
+    static let queueDomain = "com.void.smarttube.queue"
     static let maxHistoryItems = 50
     static let maxChannelItems = 300
+    static let maxWatchLaterItems = 100
+    static let maxQueueItems = 100
 
     private let defaults: UserDefaults
 
@@ -34,11 +39,11 @@ public final class SpotlightIndexer {
     // MARK: Routing
 
     /// The route for a tapped Spotlight result, from its unique identifier.
-    public nonisolated static func route(forIdentifier identifier: String) -> SmartTubeRoute? {
+    nonisolated public static func route(forIdentifier identifier: String) -> SmartTubeRoute? {
         let parts = identifier.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2, !parts[1].isEmpty else { return nil }
         switch parts[0] {
-        case "video": return .video(id: parts[1])
+        case "video", "watchlater", "queue": return .video(id: parts[1])
         case "channel": return .channel(id: parts[1])
         default: return nil
         }
@@ -57,6 +62,37 @@ public final class SpotlightIndexer {
                     id: "video:\(video.id)", title: video.title, detail: video.channelTitle,
                     thumbnail: video.thumbnailURL, keywords: [video.channelTitle])
             })
+    }
+
+    /// Keeps up to `maxWatchLaterItems` Watch Later videos indexed. Pass an empty list on
+    /// sign-out.
+    public func syncWatchLater(_ videos: [Video]) {
+        let top = Array(videos.prefix(Self.maxWatchLaterItems))
+        sync(
+            domain: Self.watchLaterDomain, key: "spotlight.indexedWatchLater",
+            items: top.map { video in
+                Item(
+                    id: "watchlater:\(video.id)", title: video.title, detail: video.channelTitle,
+                    thumbnail: video.thumbnailURL, keywords: [video.channelTitle, "Watch Later"])
+            })
+    }
+
+    /// Keeps up to `maxQueueItems` Current Queue videos indexed.
+    public func syncQueue(_ videos: [Video]) {
+        let top = Array(videos.prefix(Self.maxQueueItems))
+        sync(
+            domain: Self.queueDomain, key: "spotlight.indexedQueue",
+            items: top.map { video in
+                Item(
+                    id: "queue:\(video.id)", title: video.title, detail: video.channelTitle,
+                    thumbnail: video.thumbnailURL, keywords: [video.channelTitle, "Queue"])
+            })
+    }
+
+    /// Reads the Current Queue actor and refreshes its Spotlight entries.
+    public func syncCurrentQueue() async {
+        let videos = await CurrentQueueStore.shared.videos
+        syncQueue(videos)
     }
 
     /// Keeps the subscribed channels indexed. Pass an empty list on sign-out.

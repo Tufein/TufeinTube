@@ -148,10 +148,12 @@ struct PlayerControlsOverlay: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("player.pipButton")
                 }
-                // AirPlay route picker
+                // AirPlay route picker — 44 pt hit target so it is reliable on Lock Screen
+                // return / one-handed use and stays visible alongside PiP/more controls.
                 AirPlayRoutePickerView()
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .accessibilityIdentifier("player.airPlayButton")
+                    .accessibilityLabel("AirPlay")
                 #endif
                 // Share / Download menu
                 #if os(tvOS)

@@ -74,65 +74,54 @@ extension PlaybackViewModel {
     }
 
     func setupRemoteCommandCenter() {
-        let center = MPRemoteCommandCenter.shared()
-        // Remove any existing targets first so this function is safe to call
-        // multiple times (e.g. early in loadAsync AND at readyToPlay) without
-        // accumulating duplicate handlers.
-        center.playCommand.removeTarget(nil)
-        center.pauseCommand.removeTarget(nil)
-        center.togglePlayPauseCommand.removeTarget(nil)
-        center.skipForwardCommand.removeTarget(nil)
-        center.skipBackwardCommand.removeTarget(nil)
-        center.changePlaybackPositionCommand.removeTarget(nil)
-        center.nextTrackCommand.removeTarget(nil)
-        center.previousTrackCommand.removeTarget(nil)
+        let intervals = NowPlayingSkipIntervals(settings: settings)
+        // Register through the shared coordinator so configuring this player never
+        // wipes the other player's (TOS) handlers with removeTarget(nil).
+        NowPlayingCommandCenter.configure(
+            owner: .standard,
+            handlers: .init(
+                play: { [weak self] in
+                    guard let self else { return }
+                    self.player.rate = Float(self.settings.playbackSpeed)
+                    self.isPlaying = true
+                    self.updateNowPlayingPlayback()
+                },
+                pause: { [weak self] in
+                    guard let self else { return }
+                    self.player.pause()
+                    self.isPlaying = false
+                    self.updateNowPlayingPlayback()
+                },
+                togglePlayPause: { [weak self] in
+                    self?.togglePlayPause()
+                },
+                skipForward: { [weak self] interval in
+                    guard let self else { return }
+                    let seconds =
+                        interval > 0 ? interval : NowPlayingSkipIntervals(settings: self.settings).forward
+                    self.seekRelative(seconds: seconds)
+                },
+                skipBackward: { [weak self] interval in
+                    guard let self else { return }
+                    let seconds =
+                        interval > 0 ? interval : NowPlayingSkipIntervals(settings: self.settings).backward
+                    self.seekRelative(seconds: -seconds)
+                },
+                seek: { [weak self] position in
+                    self?.seek(to: position)
+                },
+                next: { [weak self] in
+                    self?.playNext()
+                },
+                previous: { [weak self] in
+                    self?.playPrevious()
+                }
+            ))
+        NowPlayingCommandCenter.setPreferredIntervals(intervals)
 
-        center.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                player.rate = Float(settings.playbackSpeed)
-                isPlaying = true
-                updateNowPlayingPlayback()
-            }
-            return .success
-        }
-        center.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.player.pause()
-                self?.isPlaying = false
-                self?.updateNowPlayingPlayback()
-            }
-            return .success
-        }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.togglePlayPause() }
-            return .success
-        }
-        center.skipForwardCommand.preferredIntervals = [10]
-        center.skipForwardCommand.addTarget { [weak self] event in
-            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
-            Task { @MainActor [weak self] in self?.seekRelative(seconds: interval) }
-            return .success
-        }
-        center.skipBackwardCommand.preferredIntervals = [10]
-        center.skipBackwardCommand.addTarget { [weak self] event in
-            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
-            Task { @MainActor [weak self] in self?.seekRelative(seconds: -interval) }
-            return .success
-        }
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime ?? 0
-            Task { @MainActor [weak self] in self?.seek(to: position) }
-            return .success
-        }
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.playNext() }
-            return .success
-        }
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor [weak self] in self?.playPrevious() }
-            return .success
-        }
+        let center = MPRemoteCommandCenter.shared()
+        center.nextTrackCommand.isEnabled = hasNext
+        center.previousTrackCommand.isEnabled = hasPrevious
     }
 
     func updateNowPlayingInfo() {
@@ -142,16 +131,33 @@ extension PlaybackViewModel {
             setNowPlayingInfo(nil)
             return
         }
+        let metadata = NowPlayingMetadata(
+            title: video.title,
+            artist: video.channelTitle,
+            duration: duration,
+            elapsed: currentTime,
+            playbackRate: isPlaying ? Double(player.rate) : 0.0,
+            defaultPlaybackRate: 1.0,
+            isLive: video.isLive,
+            assetURL: NowPlayingMetadata.watchURL(forVideoID: video.id),
+            externalContentIdentifier: video.id)
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: video.title,
-            MPMediaItemPropertyArtist: video.channelTitle,
+            MPMediaItemPropertyTitle: metadata.title,
+            MPMediaItemPropertyArtist: metadata.artist,
             MPNowPlayingInfoPropertyMediaType: NSNumber(value: MPNowPlayingInfoMediaType.video.rawValue),
-            MPNowPlayingInfoPropertyIsLiveStream: NSNumber(value: video.isLive),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: NSNumber(value: currentTime),
-            MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: isPlaying ? Double(player.rate) : 0.0),
+            MPNowPlayingInfoPropertyIsLiveStream: NSNumber(value: metadata.isLive),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: NSNumber(value: metadata.elapsed),
+            MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: metadata.playbackRate),
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: NSNumber(value: metadata.defaultPlaybackRate),
         ]
-        if duration > 0 {
+        if let duration = metadata.duration {
             info[MPMediaItemPropertyPlaybackDuration] = NSNumber(value: duration)
+        }
+        if let assetURL = metadata.assetURL {
+            info[MPNowPlayingInfoPropertyAssetURL] = assetURL as NSURL
+        }
+        if let contentID = metadata.externalContentIdentifier {
+            info[MPNowPlayingInfoPropertyExternalContentIdentifier] = contentID
         }
         nowPlayingInfoCache = info
 
@@ -191,6 +197,11 @@ extension PlaybackViewModel {
             }
         }
 
+        // Keep command targets alive and reflect the latest seek settings.
+        let intervals = NowPlayingSkipIntervals(settings: settings)
+        NowPlayingCommandCenter.ensureInstalled()
+        NowPlayingCommandCenter.setPreferredIntervals(intervals)
+
         // Update next/previous button enabled state.
         let center = MPRemoteCommandCenter.shared()
         center.nextTrackCommand.isEnabled = hasNext
@@ -200,17 +211,28 @@ extension PlaybackViewModel {
     }
 
     func updateNowPlayingPlayback() {
-        nowPlayingInfoCache[MPNowPlayingInfoPropertyElapsedPlaybackTime] = NSNumber(value: currentTime)
+        let intervals = NowPlayingSkipIntervals(settings: settings)
+        NowPlayingCommandCenter.ensureInstalled()
+        NowPlayingCommandCenter.setPreferredIntervals(intervals)
+        nowPlayingInfoCache[MPNowPlayingInfoPropertyElapsedPlaybackTime] = NSNumber(
+            value: max(0, currentTime))
         nowPlayingInfoCache[MPNowPlayingInfoPropertyPlaybackRate] = NSNumber(
             value: isPlaying ? Double(player.rate) : 0.0)
+        nowPlayingInfoCache[MPNowPlayingInfoPropertyDefaultPlaybackRate] = NSNumber(value: 1.0)
         setNowPlayingInfo(nowPlayingInfoCache)
     }
 
     func clearNowPlayingInfo() {
+        let wasActive = NowPlayingCommandCenter.isActive(owner: .standard)
         cachedArtwork = nil
         cachedArtworkVideoID = nil
         nowPlayingInfoCache = [:]
-        setNowPlayingInfo(nil)
+        NowPlayingCommandCenter.unregister(owner: .standard)
+        // Only clear the system Now Playing info when this player owned it; a
+        // standard-player teardown must not wipe an active TOS session.
+        if wasActive {
+            setNowPlayingInfo(nil)
+        }
     }
 
     /// Writes to `MPNowPlayingInfoCenter` directly on `@MainActor` (= main thread).

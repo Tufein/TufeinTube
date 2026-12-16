@@ -61,6 +61,56 @@ struct SafariExtensionURLCoverageTests {
         #expect(YouTubeLinkHandler.videoID(from: url) == Self.testID)
     }
 
+    // MARK: - manifest.json pattern: *://www.youtube.com/shorts/* and m.youtube.com/shorts/*
+
+    @Test("m.youtube.com/shorts/<id> is handled by YouTubeLinkHandler")
+    func mobileShortsURL() throws {
+        let url = try #require(URL(string: "https://m.youtube.com/shorts/\(Self.testID)"))
+        #expect(YouTubeLinkHandler.videoID(from: url) == Self.testID)
+    }
+
+    // MARK: - manifest.json pattern: *://www.youtube.com/live/* and m.youtube.com/live/*
+
+    @Test("www.youtube.com/live/<id> is handled by YouTubeLinkHandler")
+    func liveURL() throws {
+        let url = try #require(URL(string: "https://www.youtube.com/live/\(Self.testID)"))
+        #expect(YouTubeLinkHandler.videoID(from: url) == Self.testID)
+    }
+
+    @Test("m.youtube.com/live/<id> is handled by YouTubeLinkHandler")
+    func mobileLiveURL() throws {
+        let url = try #require(URL(string: "https://m.youtube.com/live/\(Self.testID)"))
+        #expect(YouTubeLinkHandler.videoID(from: url) == Self.testID)
+    }
+
+    // MARK: - manifest.json pattern: *://www.youtube.com/embed/* and nocookie embed
+
+    @Test("www.youtube.com/embed/<id> is handled by YouTubeLinkHandler")
+    func embedURL() throws {
+        let url = try #require(URL(string: "https://www.youtube.com/embed/\(Self.testID)"))
+        #expect(YouTubeLinkHandler.videoID(from: url) == Self.testID)
+    }
+
+    @Test("www.youtube-nocookie.com/embed/<id> is handled by YouTubeLinkHandler")
+    func nocookieEmbedURL() throws {
+        let url = try #require(URL(string: "https://www.youtube-nocookie.com/embed/\(Self.testID)"))
+        #expect(YouTubeLinkHandler.videoID(from: url) == Self.testID)
+    }
+
+    @Test("youtube-nocookie.com/embed/<id> (bare host) is handled by YouTubeLinkHandler")
+    func bareNocookieEmbedURL() throws {
+        let url = try #require(URL(string: "https://youtube-nocookie.com/embed/\(Self.testID)?start=30"))
+        #expect(YouTubeLinkHandler.videoID(from: url) == Self.testID)
+    }
+
+    @Test("Live and embed URLs with extra query/path segments still extract the ID")
+    func liveAndEmbedWithExtras() throws {
+        let live = try #require(URL(string: "https://www.youtube.com/live/\(Self.testID)?si=abc"))
+        let embed = try #require(URL(string: "https://www.youtube.com/embed/\(Self.testID)?autoplay=1"))
+        #expect(YouTubeLinkHandler.videoID(from: live) == Self.testID)
+        #expect(YouTubeLinkHandler.videoID(from: embed) == Self.testID)
+    }
+
     // MARK: - Negative: non-intercepted YouTube pages must not produce false positives
 
     @Test("youtube.com channel page is NOT intercepted (not a match pattern)")

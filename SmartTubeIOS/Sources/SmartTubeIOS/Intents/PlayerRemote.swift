@@ -1,11 +1,13 @@
 #if os(iOS)
 import Foundation
+import SmartTubeIOSCore
 
 // MARK: - PlayerRemote (App Intents)
 //
-// Lets the player-control App Intents (play/pause, skip, next video) act on whichever
-// player is open without bringing the app forward. AppEntry attaches the two player
-// stores at launch; each call returns false when nothing is playing.
+// Lets the player-control App Intents (play/pause, skip, next/previous, queue,
+// audio-only) act on whichever player is open without bringing the app forward.
+// AppEntry attaches the two player stores at launch; each call returns false when
+// nothing is playing (or the requested control isn't available).
 
 @MainActor
 public enum PlayerRemote {
@@ -25,6 +27,14 @@ public enum PlayerRemote {
     private static var playbackVM: PlaybackViewModel? {
         guard let playerState, playerState.presentation != .hidden else { return nil }
         return playerState.vm
+    }
+
+    /// The video currently loaded in whichever player is presenting, if any.
+    public static var currentVideo: Video? {
+        if tosVM != nil {
+            return tosState?.currentVideo
+        }
+        return playbackVM?.currentVideo
     }
 
     @discardableResult
@@ -64,6 +74,42 @@ public enum PlayerRemote {
             return true
         }
         return false
+    }
+
+    @discardableResult
+    public static func playPrevious() -> Bool {
+        if let vm = tosVM {
+            vm.playPrevious()
+            return true
+        }
+        if let vm = playbackVM {
+            vm.playPrevious()
+            return true
+        }
+        return false
+    }
+
+    /// Toggles audio-only playback for the standard AVPlayer player. The TOS
+    /// WebView embed has no audio-only stream mode, so this returns false there.
+    @discardableResult
+    public static func toggleAudioOnly() -> Bool {
+        guard let vm = playbackVM else { return false }
+        vm.toggleAudioOnlyLive()
+        return true
+    }
+
+    /// Appends the currently playing video to the Current Queue. Works without
+    /// opening the app; returns false when nothing is playing.
+    @discardableResult
+    public static func addCurrentToQueue() async -> Bool {
+        guard let video = currentVideo else { return false }
+        await CurrentQueueStore.shared.append(video)
+        return true
+    }
+
+    /// Empties the Current Queue.
+    public static func clearQueue() async {
+        await CurrentQueueStore.shared.clear()
     }
 }
 #endif
