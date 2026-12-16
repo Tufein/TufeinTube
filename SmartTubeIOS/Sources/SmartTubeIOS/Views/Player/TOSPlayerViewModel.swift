@@ -476,12 +476,14 @@ final class TOSPlayerViewModel: NSObject {
         // here was the SwiftUI cover-present animation (UIKit .fullScreen modal)
         // that hides the WKWebView's view during presentation — YouTube's 5s
         // player-config check would time out against a hidden page, producing
-        // error 153. With the test-only inline presentation path (see
+        // error 153. The cover animation itself takes ~0.4s and the embed's
+        // config check only starts once its JS has loaded (well after that),
+        // so 0.6s leaves a safety margin while opening ~1s faster than the
+        // old fixed 1.5s. With the test-only inline presentation path (see
         // RootView.swift `--uitesting-inline-tos`), the WKWebView is visible
-        // from frame 1, so we use a much smaller delay there. Production still
-        // uses the cover-present, where a small delay is still needed.
+        // from frame 1, so we use a much smaller delay there.
         let useInlinePresentation = ProcessInfo.processInfo.arguments.contains("--uitesting-inline-tos")
-        let delaySeconds: TimeInterval = useInlinePresentation ? 0.3 : 1.5
+        let delaySeconds: TimeInterval = useInlinePresentation ? 0.3 : 0.6
         tosLog.notice(
             "[vm] startIfNeededWhenWindowReady — useInlinePresentation=\(useInlinePresentation) delaySeconds=\(delaySeconds)"
         )

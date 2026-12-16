@@ -44,6 +44,10 @@ private struct PrefetchRequest: Sendable {
     let authToken: String?
     let priority: PrefetchPriority
     let enqueuedAt: Date
+    /// `false` for lightweight TOS watch-page warm-up (nextInfo + SponsorBlock
+    /// only): skips the /player fetch and cosmetic endCards/DeArrow the
+    /// WKWebView embed player never consumes.
+    let includePlayerInfo: Bool
 }
 
 public actor VideoPreloadCache {
@@ -191,7 +195,8 @@ public actor VideoPreloadCache {
         videoId: String,
         sponsorCategories: Set<SponsorSegment.Category>,
         authToken: String?,
-        priority: PrefetchPriority = .visible
+        priority: PrefetchPriority = .visible,
+        includePlayerInfo: Bool = true
     ) {
         // Global kill-switch: DebugFlags.cachingDisabled covers both the hardcoded flag
         // and the --uitesting-disable-prefetch launch argument.
@@ -199,8 +204,13 @@ public actor VideoPreloadCache {
         // Playlist IDs are not video IDs — skip them to avoid wasted /player calls.
         let isPlaylistId = videoId == "WL" || videoId == "LL" || videoId.hasPrefix("PL")
         if isPlaylistId { return }
-        // Skip if still fresh
-        if let entry = playerInfoCache[videoId], !entry.isExpired { return }
+        // Skip if still fresh. Full prefetch keys off playerInfo; the
+        // lightweight TOS warm-up keys off nextInfo (what the watch page reads).
+        let alreadyWarm: Bool =
+            includePlayerInfo
+            ? (playerInfoCache[videoId].map { !$0.isExpired } ?? false)
+            : (nextInfoCache[videoId].map { !$0.isExpired } ?? false)
+        if alreadyWarm { return }
         // Skip if already in-flight
         if prefetchTasks[videoId] != nil { return }
         // If already queued, upgrade priority if higher and re-sort
@@ -211,7 +221,8 @@ public actor VideoPreloadCache {
                     sponsorCategories: sponsorCategories,
                     authToken: authToken,
                     priority: priority,
-                    enqueuedAt: prefetchQueue[idx].enqueuedAt
+                    enqueuedAt: prefetchQueue[idx].enqueuedAt,
+                    includePlayerInfo: prefetchQueue[idx].includePlayerInfo || includePlayerInfo
                 )
                 prefetchQueue.sort { $0.priority > $1.priority }
             }
@@ -227,7 +238,8 @@ public actor VideoPreloadCache {
             sponsorCategories: sponsorCategories,
             authToken: authToken,
             priority: priority,
-            enqueuedAt: .init()
+            enqueuedAt: .init(),
+            includePlayerInfo: includePlayerInfo
         )
         let insertIdx = prefetchQueue.firstIndex(where: { $0.priority < priority }) ?? prefetchQueue.endIndex
         prefetchQueue.insert(request, at: insertIdx)
@@ -293,7 +305,8 @@ public actor VideoPreloadCache {
                 await self.runPrefetch(
                     videoId: request.videoId,
                     sponsorCategories: request.sponsorCategories,
-                    authToken: request.authToken
+                    authToken: request.authToken,
+                    includePlayerInfo: request.includePlayerInfo
                 )
                 self.activeWorkerCount = max(0, self.activeWorkerCount - 1)
                 self.drainQueue()
@@ -532,18 +545,24 @@ public actor VideoPreloadCache {
     private func runPrefetch(
         videoId: String,
         sponsorCategories: Set<SponsorSegment.Category>,
-        authToken: String?
+        authToken: String?,
+        includePlayerInfo: Bool = true
     ) async {
         guard !Task.isCancelled else { return }
         let startedAt = Date()
-        let allowed = allowedPrefetchDataTypes
+        // Lightweight TOS warm-up: only the two data types the watch page
+        // actually consumes up front (related videos/chapters + sponsor skips).
+        let allowed = includePlayerInfo
+            ? allowedPrefetchDataTypes
+            : allowedPrefetchDataTypes.intersection(["nextInfo", "sponsorSegments"])
         cacheLog.notice(
             "[prefetch] START \(videoId, privacy: .public) allowed=\(allowed.sorted().joined(separator: ","), privacy: .public)"
         )
 
         // Route through getOrFetchPlayerInfo so a concurrent live-load for the
         // same video reuses this in-flight task instead of issuing a second request.
-        let playerFetchTask = getOrFetchPlayerInfo(videoId: videoId)
+        let playerFetchTask: Task<PlayerInfo?, Never>? =
+            includePlayerInfo ? getOrFetchPlayerInfo(videoId: videoId) : nil
         // Gate optional fetches on the current network path (Phase K).
         async let nextResult = allowed.contains("nextInfo") ? (try? await api.fetchNextInfo(videoId: videoId)) : nil
         async let endCardsResult = allowed.contains("endCards") ? (try? await api.fetchEndCards(videoId: videoId)) : nil
@@ -572,7 +591,7 @@ public actor VideoPreloadCache {
 
         let (next, cards, sponsor, dearrow) =
             await (nextResult, endCardsResult, sponsorResult, deArrowResult)
-        let player = await playerFetchTask.value
+        let player = await playerFetchTask?.value
 
         guard !Task.isCancelled else { return }
 

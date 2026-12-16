@@ -97,12 +97,24 @@ public struct VideoCardView: View {
             localProgress = await VideoStateStore.shared.state(for: video.id)?.watchedFraction
         }
         .task(id: video.id) {
-            // PERF (iOS): per-card prefetch used to enqueue up to five network fetches
-            // (playerInfo, nextInfo x2, endCards, SponsorBlock, DeArrow) for every
-            // visible card while scrolling. The TOS player fetches sponsor/next
-            // cache-first itself when a video opens, so iOS cards do no network
-            // warm-up here at all. macOS/tvOS (AVPlayer) still need it below.
-            #if !os(iOS)
+            #if os(iOS)
+            // Debounced lightweight TOS warm-up: only cards that stay on screen
+            // for ~0.7s (user dwelling on a title, not fast scrolling) enqueue a
+            // nextInfo+SponsorBlock prefetch, so opening the video is a cache
+            // hit instead of a cold fetch. Task cancellation on scroll-away
+            // drops transient cards before they ever hit the network. The full
+            // five-fetch prefetch stays off on iOS (scroll perf); macOS/tvOS
+            // (AVPlayer) still need it below.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            await VideoPreloadCache.shared.prefetch(
+                videoId: video.id,
+                sponsorCategories: store.settings.activeSponsorCategories,
+                authToken: authService.accessToken,
+                priority: .visible,
+                includePlayerInfo: false
+            )
+            #else
             await VideoPreloadCache.shared.prefetch(
                 videoId: video.id,
                 sponsorCategories: store.settings.activeSponsorCategories,
