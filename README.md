@@ -1,15 +1,25 @@
-> **TufeinTube-fork:** zie [TUFEIN-README.md](TUFEIN-README.md) voor bouwen op je Mac.
+# TufeinTube
 
-# SmartTube
+TufeinTube is a personal, native Swift/SwiftUI YouTube client for **iPhone and iPad**
+(iOS/iPadOS 17+), built as a GPL-3.0 fork of
+[SmartTubeIOS](https://github.com/milika/SmartTubeIOS). Dutch build instructions and fork
+notes live in [`TUFEIN-README.md`](TUFEIN-README.md); the feature plan is in
+[`TUFEIN-FEATURE-ROADMAP.md`](TUFEIN-FEATURE-ROADMAP.md).
 
-A native Swift/SwiftUI YouTube client for **iPhone**, **iPad**, **macOS**, and **Apple TV**.  
-Zero ads. SponsorBlock auto-skip. DeArrow community titles. Google sign-in. Up to 8K.
+> **No affiliation:** TufeinTube is an independent open-source project and is **not
+> affiliated with, endorsed by, or sponsored by YouTube, Google LLC, or the upstream
+> SmartTube Android project**. YouTube and Google are trademarks of Google LLC. Your use
+> of YouTube is subject to Google's terms and privacy policy.
 
-[![iOS 17+](https://img.shields.io/badge/iOS-17%2B-black?logo=apple)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918) [![tvOS 17+](https://img.shields.io/badge/tvOS-17%2B-black?logo=apple)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918) [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918) [![Swift 6.0](https://img.shields.io/badge/Swift-6.0-orange?logo=swift)](https://swift.org) [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/milikadelic)
+> **GPL-3.0 source offer:** TufeinTube is free software licensed under GPL-3.0 (see
+> [`LICENSE`](LICENSE)). The complete corresponding source is available in this repository
+> (<https://github.com/Tufein/TufeinTube>) and upstream
+> (<https://github.com/milika/SmartTubeIOS>). If you distribute a build or modified
+> version, you must make the corresponding source available under GPL-3.0 and preserve
+> the notices in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-[![Download on the App Store](https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg)](https://apps.apple.com/us/app/smart-tube-bdp/id6761388918)
-
-Inspired by the original [SmartTube Android app](https://github.com/yuliskov/SmartTube).
+TufeinTube is distributed as source and a personal Xcode build (Personal Team); it is
+not on the App Store or TestFlight.
 
 ---
 
@@ -30,112 +40,133 @@ Inspired by the original [SmartTube Android app](https://github.com/yuliskov/Sma
 ## Features
 
 ### Playback
-- Adaptive HLS and DASH streaming — up to 8K via AVPlayer; manual quality picker (144p → 4K)
-- DASH adaptive quality switching via `AVMutableComposition` — no black frames, audio preserved on every switch
-- Audio-only playback mode
-- Landscape playback with one-tap orientation lock (iPhone)
-- Picture-in-Picture (iOS)
-- Mini-player with background audio
-- Adjustable playback speed, seek interval, and sleep timer
-- Previous / next video navigation
-- Now Playing metadata on lock screen and Dynamic Island
+- TOS embed player (WKWebView) is the default on iOS, with AVPlayer as fallback;
+  adaptive HLS/DASH streaming and a manual quality picker where the stream path supports
+  it
+- Audio-only mode, Picture-in-Picture (including background/auto-PiP on supported
+  devices), mini-player with background audio, adjustable speed, seek intervals, and
+  sleep timer
+- Orientation lock on iPhone, captions/subtitles, multi-track audio selection, and Now
+  Playing metadata
 
-### Audio & Captions
-- Multi-track audio selection with a preferred-language setting (original, English, dubbed, and more)
-- Caption / subtitle track selection — language choice remembered across videos
+### Content & feeds
+- Home, Subscriptions, Shorts, History, Search, Playlists, Library, and channel pages
+  (Videos/Shorts/Live/Playlists/About)
+- Local subscriptions (RSS feeds without a Google account) and local watch history
+- Google OAuth sign-in via the YouTube TV device-code flow, with Brand Account switching
+- Comments with pagination, replies, likes, and sorting; like/dislike, subscribe,
+  playlists, and watch-later support
 
-### Content & Feeds
-- Home, Subscriptions, Shorts, History, Search, Playlists, Library
-- Local subscriptions — follow channels without a Google account
-- RSS channel feeds with background refresh and deduplication
-- iCloud sync for subscriptions, watch state, queue, and RSS feeds
-- Video publish date shown in search results and feed cards
-
-### Ad & Sponsor Blocking
-- Zero ads, no tracking
-- SponsorBlock — auto-skip with per-category controls and skip-button toast
-- DeArrow community titles and thumbnails
+### Ad & sponsor blocking
+- **No first-party ads or tracking SDKs.** The iOS TOS embed can still show YouTube's own
+  ads or playback limitations; the project tracks this honestly in the feature roadmap.
+- SponsorBlock with per-category skip/toast/nothing controls, undo, minimum length, and
+  excluded channels
+- DeArrow community titles/thumbnails (off by default) and Return YouTube Dislike
+  estimates (on by default, toggleable)
+- Settings include an analytics/crash-reporting toggle; **analytics and crash reporting
+  are off by default**.
 
 ### Integrations
-- Google OAuth sign-in (YouTube TV device-code flow)
-- Safari Web Extension — auto-redirects YouTube, Shorts, and Music links to SmartTube
-- Share Extension — share YouTube links from any app directly into SmartTube
-- Video downloads with live-activity progress; Downloads screen in Library
-- WatchTime reporting and Like / Dislike support
-- VPN / IP-block detection with a clear, non-retrying error banner
-- Comments, Stats for Nerds
+- Safari Web Extension and Share Extension
+- Optional iCloud sync (off by default; requires iCloud capability configuration and a
+  paid developer account)
+- **Downloads are not available in normal TufeinTube builds.** The source contains
+  download code behind `#if ENABLE_DOWNLOADS`, but `ENABLE_DOWNLOADS` is not enabled in
+  the project or build settings, so the Downloads UI is not compiled in.
 
 ### Platforms
-- **iPhone & iPad** — iOS 17+
-- **macOS** — Mac Catalyst, macOS 14+ (Sonoma)
-- **Apple TV** — tvOS 17+, full Siri Remote / d-pad navigation
+
+| Platform | Status |
+|---|---|
+| iPhone / iPad (iOS/iPadOS 17+) | Primary supported platform for TufeinTube personal builds |
+| macOS 14+ | Native macOS target included and compile-checked (`just build-macos`); **not Mac Catalyst** and not the primary personal-build target |
+| Apple TV (tvOS 17+) | Upstream SmartTubeIOS target kept compiling (`just build-tvos`); not part of the TufeinTube personal iPhone zip flow |
 
 ---
 
-## Project Structure
+## Project structure
 
-```
-SmartTubeIOS/          Swift Package — core library (models, InnerTube API, SponsorBlock, views)
-SmartTubeApp/          Xcode project — app targets (iOS/iPadOS/macOS + Apple TV)
-SmartTube.xcworkspace/ Xcode workspace (references both above)
+```text
+SmartTubeIOS/          Swift Package — core library (models, InnerTube API, SponsorBlock)
+                       and UI/services layer
+SmartTubeApp/          Xcode project — iOS/iPadOS app, macOS & tvOS targets, extensions,
+                       Download widget, UI tests
+SmartTube.xcworkspace/ Xcode workspace referencing both
+scripts/               checks, hooks, release_zip.sh, TestFlight helper (upstream)
+docs/                  architecture, how-tos, ADRs
 ```
 
 ---
 
 ## Requirements
 
-| Platform | Minimum |
+| Requirement | Minimum / tested |
 |---|---|
 | iOS / iPadOS | 17.0 |
-| macOS | 14.0 (Sonoma) |
+| macOS | 14.0 (Sonoma) — native target, compile-checked |
 | tvOS | 17.0 |
-| Xcode | 16.0 |
-| Swift | 6.0 |
+| Xcode | 26 or newer recommended (tested on Xcode 27) |
+| Swift | 6.0 package tools; strict concurrency |
+| Tools | `just`, `swiftlint`, `swift-format` (via `xcrun`) |
 
 ---
 
-## Getting Started
+## Getting started from source
 
 ```bash
-git clone https://github.com/milika/SmartTubeIOS
-cd SmartTubeIOS
+git clone https://github.com/Tufein/TufeinTube
+cd TufeinTube
+cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
+cp SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example \
+   SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
 open SmartTube.xcworkspace
 ```
 
-### Signing
+- Pick your Personal Team in Xcode for the **SmartTube** target (and set unique bundle
+  IDs / your team for any extensions you keep). See
+  [`TUFEIN-README.md`](TUFEIN-README.md) for the step-by-step Personal Team route.
+- `GoogleService-Info.plist` is gitignored. The Xcode project references that path, so a
+  fresh checkout needs the example copy (or your own file) to build. With analytics
+  disabled by default, Firebase is never configured and the example values are unused;
+  replace it with a real file from your own Firebase project only if you opt in to
+  Crashlytics.
+- Signing is configured in Xcode, not in `SmartTubeApp/Config/*.xcconfig`: those files are
+  not wired into the project, so editing `Base.xcconfig` has no effect (it also still
+  contains upstream-stale values). Agents must not hand-edit `project.pbxproj`; maintainers
+  bump versions in Xcode's target editor (see [`docs/how-to/release.md`](docs/how-to/release.md)).
 
-The project requires an Apple Developer Team ID and a Firebase `GoogleService-Info.plist` to build.  
-Copy `SmartTubeApp/Config/Secrets.xcconfig.example` to `SmartTubeApp/Config/Secrets.xcconfig` and fill in your Team ID:
+### Commands
 
+```bash
+just format-check          # swift-format lint on changed Swift files (vs origin/main)
+just lint                  # SwiftLint (baseline)
+just test-unit             # cd SmartTubeIOS && swift test --parallel
+just build                 # iOS Simulator build (no signing)
+just build-macos           # native macOS build (no signing)
+just build-tvos            # tvOS Simulator build (no signing)
+just ci                    # secrets + doc links + format + lint + unit tests
+scripts/release_zip.sh 1.2.1   # reproducible source zip in releases/
 ```
-DEVELOPMENT_TEAM = YOUR_TEAM_ID
-SMARTTUBE_TV_TEAM = YOUR_TEAM_ID
-```
 
-Add your own `GoogleService-Info.plist` to both `SmartTubeApp/SmartTubeApp/` (iOS) and `SmartTubeApp/Smart Tube/` (tvOS) (create a free Firebase project at [console.firebase.google.com](https://console.firebase.google.com) — only Analytics and Crashlytics are used).  
-All of these files are gitignored (via glob rules matching any `GoogleService-Info.plist` or `Secrets.xcconfig`) and will never be committed; `setup.sh` installs them for you if you have access to the private config repo.
+See [`docs/how-to/run-tests.md`](docs/how-to/run-tests.md) and
+[`docs/how-to/release.md`](docs/how-to/release.md).
+
+---
+
+## Privacy & legal
+
+- [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) — what is stored locally, Google sign-in via
+  Keychain, opt-in Crashlytics/Firebase analytics (off by default), network calls to
+  YouTube, SponsorBlock/DeArrow, and Return YouTube Dislike, and our no-sale commitment.
+- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — bundled yt.solver JS licenses
+  (Unlicense/ISC/MIT), Firebase Apache-2.0, and community services.
+- [`LICENSE`](LICENSE) — GPL-3.0.
 
 ---
 
 ## Contributing
 
-Pull requests are welcome. See [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) for the checklist.  
-Please ensure `Secrets.xcconfig` and `GoogleService-Info.plist` are **never** included in a PR.
-
----
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md) for a full version history.
-
----
-
-## Support
-
-If SmartTube is useful to you and you'd like to support its development, there's a [Ko-fi](https://ko-fi.com/milikadelic).
-
----
-
-## License
-
-[GPL-3.0](LICENSE)
+Pull requests are welcome. See [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md)
+for the checklist. Never include `Secrets.xcconfig` or `GoogleService-Info.plist` in a PR
+or zip; `scripts/check-no-secrets.sh` and `scripts/release_zip.sh` guard against this.

@@ -256,3 +256,12 @@ Effort: **S** = dagen, **M** = 1 week, **L** = 2–3 weken, **XL** = 4+ weken (g
 - **Toestel is de waarheid.** "In code gereed" betekent pas "klaar" na een groene toestelcheck en logs.
 - **Documentatie loopt mee:** nieuwe feature → README/release notes/TUFEIN-ROADMAP-status bijwerken; afwijkingen vastleggen in ADR of `docs/explanation/`.
 - **Eén bron voor versie en kwaliteit:** `ENG-05` en `ENG-01` bewaken dat About, tag, zip, CI en tests niet uit elkaar lopen.
+
+---
+
+## 9. Statusnotities (16 december 2026)
+
+- **ENG-01:** `.github/workflows/pr.yml` detecteert nu de beschikbare Xcode (`/Applications/Xcode*.app` / `xcode-select`) in plaats van een hardcoded `Xcode_26.6.app`; `just build-macos` is toegevoegd en draait mee in de PR-buildstap.
+- **ENG-02:** `cd SmartTubeIOS && swift test --parallel` is groen (incl. de voorheen flaky parallel-suites): `CrashlyticsLogger.isEnabled` default `false`, injecteerbare `NotificationCenter`/`CurrentQueueStore` in tests, en polling op condities i.p.v. vaste `Task.sleep`-delays. `just test-unit` gebruikt dit pad.
+- **ENG-05:** `scripts/release_zip.sh <versie>` maakt een reproduceerbare source-zip vanaf `HEAD` (zonder `.git`, `Secrets.xcconfig`, `GoogleService-Info.plist`, `.build`, `DerivedData`) en draait `unzip -tq`; gedocumenteerd in `docs/how-to/release.md`. **Open:** de versiebump in `project.pbxproj` van 5.6 → 1.2.1/build ophogen moet in Xcode UI door de maintainer (agents mogen pbxproj niet bewerken); `Base.xcconfig` is niet gekoppeld en heeft nog 5.1/3. Tag `v1.2.1` + zip moeten na die bump nog worden gemaakt.
+- **ENG-07:** `THIRD_PARTY_NOTICES.md` (yt.solver Unlicense/ISC/MIT, Firebase Apache-2.0, SponsorBlock/DeArrow/RYD-diensten), herschreven `PRIVACY_POLICY.md`, en GPL-3.0-bronvermelding + "geen affiliatie met YouTube/Google"-disclaimer in `README.md`/`TUFEIN-README.md`. Daar ook de downloads-claim (niet gecompileerd zonder `ENABLE_DOWNLOADS`) en macOS-claim (native macOS-target, geen Catalyst) gecorrigeerd.

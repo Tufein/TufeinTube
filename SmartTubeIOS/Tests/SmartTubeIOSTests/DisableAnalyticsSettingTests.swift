@@ -8,20 +8,20 @@ import Testing
 @Suite("AppSettings.disableAnalytics (#92)")
 struct DisableAnalyticsSettingTests {
 
-    @Test("defaults to false")
-    func defaultsToFalse() {
-        #expect(AppSettings().disableAnalytics == false)
+    @Test("defaults to true in TufeinTube (analytics opt-in, off by default)")
+    func defaultsToTrue() {
+        #expect(AppSettings().disableAnalytics == true)
     }
 
     @Test("encode/decode round-trip preserves the value")
     func roundTripPreservesValue() throws {
         var original = AppSettings()
-        original.disableAnalytics = true
+        original.disableAnalytics = false
 
         let encoded = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
 
-        #expect(decoded.disableAnalytics == true)
+        #expect(decoded.disableAnalytics == false)
     }
 
     @Test("old JSON missing this field decodes to the default instead of failing")
@@ -31,6 +31,6 @@ struct DisableAnalyticsSettingTests {
         let json = "{}".data(using: .utf8)!
         let settings = try JSONDecoder().decode(AppSettings.self, from: json)
 
-        #expect(settings.disableAnalytics == false)
+        #expect(settings.disableAnalytics == true)
     }
 }

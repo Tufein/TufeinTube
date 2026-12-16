@@ -71,8 +71,17 @@ public actor CurrentQueueStore: UserDefaultsBackedStore {
     }
 
     /// Moves a video — same semantics as `Array.move(fromOffsets:toOffset:)` used by SwiftUI List.
+    /// Implemented locally because `SmartTubeIOSCore` stays Foundation-only (no SwiftUI import).
     public func move(from source: IndexSet, to destination: Int) {
-        videos.move(fromOffsets: source, toOffset: destination)
+        let indices = source.filter { videos.indices.contains($0) }.sorted()
+        guard !indices.isEmpty else { return }
+        let moved = indices.map { videos[$0] }
+        for index in indices.reversed() {
+            videos.remove(at: index)
+        }
+        let removedBeforeDestination = indices.filter { $0 < destination }.count
+        let insertionIndex = max(0, min(videos.count, destination - removedBeforeDestination))
+        videos.insert(contentsOf: moved, at: insertionIndex)
         persist()
     }
 

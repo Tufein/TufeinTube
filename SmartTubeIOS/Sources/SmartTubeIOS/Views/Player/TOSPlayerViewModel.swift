@@ -153,6 +153,9 @@ final class TOSPlayerViewModel: NSObject {
     /// Passed to `likeDislike`/`comments` controllers and used to construct
     /// `tracker` below.
     let api: InnerTubeAPI
+    /// Injectable queue store; defaults to the app-wide `.shared` queue. Tests use an
+    /// isolated `suiteName` instance so parallel suites cannot clear each other's queue.
+    let queueStore: CurrentQueueStore
     /// Drives watch-position checkpointing (VideoStateStore) and watch-history
     /// reporting (InnerTubeAPI) — parity with the standard PlaybackViewModel's
     /// `tracker`. See `beginWatchtimeTracking()`/`saveProgress()`
@@ -341,7 +344,8 @@ final class TOSPlayerViewModel: NSObject {
         videoId: String, title: String = "", channelId: String? = nil, channelTitle: String = "",
         thumbnailURL: URL? = nil, playlistId: String? = nil, playlistIndex: Int? = nil, startTime: Double = 0,
         isIncognito: Bool = false, viewCount: Int? = nil, publishedTimeText: String? = nil,
-        publishedAt: Date? = nil, videoDescription: String? = nil, api: InnerTubeAPI
+        publishedAt: Date? = nil, videoDescription: String? = nil, api: InnerTubeAPI,
+        queueStore: CurrentQueueStore = .shared
     ) {
         self.videoId = videoId
         self.videoTitle = title
@@ -357,6 +361,7 @@ final class TOSPlayerViewModel: NSObject {
         self.startTime = startTime
         self.isIncognito = isIncognito
         self.api = api
+        self.queueStore = queueStore
         self.tracker = WatchtimeTracker(api: api)
         self.likeDislike = LikeDislikeController(
             api: api,

@@ -17,72 +17,62 @@ import Testing
 @MainActor
 struct PlaybackEndAutoplayTests {
 
+    @MainActor
+    private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            await Task.yield()
+        }
+    }
+
     @Test("Queue exhausted + autoplay enabled → falls through to first related video")
     func queueExhaustionFallsThroughToRecommendations() async throws {
-        await CurrentQueueStore.shared.clear()
-        defer { Task { await CurrentQueueStore.shared.clear() } }
-
+        let store = CurrentQueueStore(suiteName: "test-queue-\(UUID().uuidString)")
         let queuedVideo = Video(id: "queued-1", title: "Queued Video", channelTitle: "Ch")
-        await CurrentQueueStore.shared.replaceAll(with: [queuedVideo])
+        await store.replaceAll(with: [queuedVideo])
 
-        let vm = PlaybackViewModel()
+        let vm = PlaybackViewModel(queueStore: store)
         vm.settings.loopEnabled = false
         vm.settings.queueShuffleEnabled = false
         vm.settings.shuffleEnabled = false
         vm.settings.autoplayEnabled = true
 
         // currentVideo is the single queue item at index 0, tagged with playlistId/playlistIndex
-        vm.currentVideo = await CurrentQueueStore.shared.videoAt(index: 0)
+        vm.currentVideo = await store.videoAt(index: 0)
 
         let recommended = Video(id: "recommended-1", title: "Recommended Video", channelTitle: "Ch")
         vm.relatedVideos = [recommended]
 
         vm.handlePlaybackEnd()
 
-        // handlePlaybackEnd() spawns a Task that awaits CurrentQueueStore — poll for the result.
-        var loadedRecommended = false
-        for _ in 0..<50 {
-            if vm.currentVideo?.id == recommended.id {
-                loadedRecommended = true
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntil { vm.currentVideo?.id == recommended.id }
 
         #expect(
-            loadedRecommended,
+            vm.currentVideo?.id == recommended.id,
             "Expected autoplay to fall through to the first related video after the queue was exhausted")
         #expect(vm.videoEnded == false, "videoEnded must not be set when a recommendation was loaded")
     }
 
     @Test("Queue exhausted + autoplay disabled + no related videos → videoEnded becomes true")
     func queueExhaustionWithNoFallbackEndsVideo() async throws {
-        await CurrentQueueStore.shared.clear()
-        defer { Task { await CurrentQueueStore.shared.clear() } }
-
+        let store = CurrentQueueStore(suiteName: "test-queue-\(UUID().uuidString)")
         let queuedVideo = Video(id: "queued-2", title: "Queued Video", channelTitle: "Ch")
-        await CurrentQueueStore.shared.replaceAll(with: [queuedVideo])
+        await store.replaceAll(with: [queuedVideo])
 
-        let vm = PlaybackViewModel()
+        let vm = PlaybackViewModel(queueStore: store)
         vm.settings.loopEnabled = false
         vm.settings.queueShuffleEnabled = false
         vm.settings.shuffleEnabled = false
         vm.settings.autoplayEnabled = false
 
-        vm.currentVideo = await CurrentQueueStore.shared.videoAt(index: 0)
+        vm.currentVideo = await store.videoAt(index: 0)
         vm.relatedVideos = []
 
         vm.handlePlaybackEnd()
 
-        var ended = false
-        for _ in 0..<50 {
-            if vm.videoEnded {
-                ended = true
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntil { vm.videoEnded }
 
-        #expect(ended, "videoEnded should become true when the queue is exhausted and there is nothing to autoplay")
+        #expect(
+            vm.videoEnded, "videoEnded should become true when the queue is exhausted and there is nothing to autoplay")
     }
 }

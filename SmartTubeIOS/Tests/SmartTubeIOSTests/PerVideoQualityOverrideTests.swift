@@ -63,9 +63,10 @@ struct PerVideoQualityOverrideTests {
 
     @Test("Picking a format records perVideoQuality and leaves the default untouched")
     @MainActor
-    func pickRecordsIntentWithoutTouchingDefault() {
+    func pickRecordsIntentWithoutTouchingDefault() async {
         let (mgr, delegate) = makeManager(default: .q480)
         mgr.selectFormat(makeFormat(height: 720))
+        await mgr.waitForQualityTask()
         #expect(mgr.perVideoQuality == .q720)
         #expect(delegate.settings.preferredQuality == .q480)
         #expect(mgr.effectiveQuality == .q720)
@@ -73,9 +74,10 @@ struct PerVideoQualityOverrideTests {
 
     @Test("Explicitly picking Auto overrides a non-auto default")
     @MainActor
-    func explicitAutoOverridesDefault() {
+    func explicitAutoOverridesDefault() async {
         let (mgr, delegate) = makeManager(default: .q480)
         mgr.selectFormat(nil)
+        await mgr.waitForQualityTask()
         _ = delegate  // keep weak delegate alive through the assertions
         #expect(mgr.perVideoQuality == .auto)
         #expect(mgr.effectiveQuality == .auto)
@@ -92,9 +94,10 @@ struct PerVideoQualityOverrideTests {
 
     @Test("reset() clears the per-video pick — next video starts at the default")
     @MainActor
-    func resetClearsPerVideoPick() {
+    func resetClearsPerVideoPick() async {
         let (mgr, delegate) = makeManager(default: .q480)
         mgr.selectFormat(makeFormat(height: 1080))
+        await mgr.waitForQualityTask()
         mgr.reset()
         _ = delegate
         #expect(mgr.perVideoQuality == nil)
@@ -103,10 +106,11 @@ struct PerVideoQualityOverrideTests {
 
     @Test("setSelectedFormatForCurrentPreference prefers the per-video pick over the default")
     @MainActor
-    func cdnRevertRestoresPerVideoPick() {
+    func cdnRevertRestoresPerVideoPick() async {
         let (mgr, delegate) = makeManager(default: .q1080)
         mgr.availableFormats = [makeFormat(height: 1080), makeFormat(height: 720), makeFormat(height: 480)]
         mgr.selectFormat(makeFormat(height: 720))
+        await mgr.waitForQualityTask()
         mgr.selectedFormat = nil  // simulate CDN-failure revert
         mgr.setSelectedFormatForCurrentPreference()
         _ = delegate

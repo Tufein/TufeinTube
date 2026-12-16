@@ -5,18 +5,16 @@ import Testing
 
 // MARK: - FEShortsClientRegressionTests
 //
-// Regression tests for task #96: fetchShorts and fetchShortsMore must use the
-// TVHTML5 client context, not the WEB client context, when making authenticated
-// InnerTube browse requests.
+// Regression tests for task #96: fetchShortsMore must use the TVHTML5 client
+// context for TV-scoped continuation tokens, not the WEB client context.
 //
-// Root cause: the device-code OAuth token is bound to TVHTML5. When the WEB
-// client body is sent with this token, YouTube returns HTTP 400. All other auth
-// endpoints correctly use tvClientContext; fetchShorts and fetchShortsMore had
-// a regression that switched them to webClientContext, causing Shorts to show
-// no videos on cold launch.
+// fetchShorts() has since moved to the unauthenticated WEB search endpoint
+// (`#shorts` + duration:short filter) because YouTube deprecated FEshorts; the
+// test below pins that request shape. Legacy un-prefixed continuation tokens
+// still go through the authenticated TVHTML5 browse path first.
 //
 // These tests intercept the outgoing URLRequest via URLProtocol and verify the
-// JSON body contains `"clientName": "TVHTML5"` — not `"WEB"`.
+// JSON body's client context.
 
 // MARK: - URLProtocol helper
 
@@ -95,12 +93,10 @@ struct FEShortsClientRegressionTests {
 
     // MARK: - fetchShorts
 
-    /// Verifies that fetchShorts sends `clientName: "TVHTML5"` when authenticated.
-    ///
-    /// Before the fix, this was `"WEB"`, causing YouTube to reject the request
-    /// with HTTP 400 because the device-code OAuth token is bound to TVHTML5.
-    @Test("fetchShorts sends TVHTML5 clientName when authenticated")
-    func fetchShortsSendsTVClientWhenAuthenticated() async throws {
+    /// Verifies that fetchShorts uses the unauthenticated WEB search path with
+    /// `query = "#shorts"` and the short-duration filter (FEshorts is deprecated).
+    @Test("fetchShorts uses WEB search with #shorts and the short-duration filter")
+    func fetchShortsUsesSearchEndpoint() async throws {
         BodyCapturingURLProtocol.capturedBody = nil
         let api = makeTestAPI(authToken: "fake-tv-oauth-token")
 
@@ -120,13 +116,11 @@ struct FEShortsClientRegressionTests {
         let clientDict = context?["client"] as? [String: Any]
 
         #expect(
-            clientDict?["clientName"] as? String == "TVHTML5",
-            """
-            fetchShorts must use TVHTML5 client when authenticated.
-            Sending a device-code OAuth token with clientName="WEB" returns HTTP 400.
-            Found clientName=\(String(describing: clientDict?["clientName"]))
-            """
+            clientDict?["clientName"] as? String == "WEB",
+            "fetchShorts now uses the WEB search path; found clientName=\(String(describing: clientDict?["clientName"]))"
         )
+        #expect(json["query"] as? String == "#shorts")
+        #expect(json["params"] as? String == SearchFilter(duration: .short).encodedParams())
     }
 
     // MARK: - fetchShortsMore

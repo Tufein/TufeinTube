@@ -1391,7 +1391,7 @@ extension PlaybackViewModel {
                 video.playlistId == CurrentQueueStore.playlistID,
                 let idx = video.playlistIndex
             {
-                hasNext = await CurrentQueueStore.shared.videoAt(index: idx + 1) != nil
+                hasNext = await queueStore.videoAt(index: idx + 1) != nil
             }
             if let status = nextInfo?.likeStatus { likeDislike.setLikeStatus(status) }
             if let ch = nextInfo?.chapters, !ch.isEmpty {

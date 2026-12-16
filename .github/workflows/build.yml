@@ -31,6 +31,9 @@ jobs:
           if [ -f SmartTubeApp/Config/Secrets.xcconfig.example ]; then
             cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
           fi
+          if [ -f SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example ]; then
+            cp SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
+          fi
 
       - name: Build iOS (generic simulator, no signing)
         run: |

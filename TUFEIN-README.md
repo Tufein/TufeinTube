@@ -1,11 +1,28 @@
 # TufeinTube (iOS)
 
 Een volwaardige native YouTube-client voor iPhone/iPad, als gebrande fork van
-[SmartTubeIOS](https://github.com/milika/SmartTubeIOS) (GPL-3.0). Geen advertenties,
-met o.a.:
+[SmartTubeIOS](https://github.com/milika/SmartTubeIOS) (GPL-3.0). Geen first-party
+advertenties of tracking; de TOS-embed (WKWebView) kan wel YouTube's eigen advertenties
+tonen (dat wordt op toestel gemeten en de claim wordt daarop afgestemd — zie de roadmap).
+Met o.a.:
 
-> **Roadmap:** zie [`TUFEIN-ROADMAP.md`](TUFEIN-ROADMAP.md) voor de volledige
-> planning, status per functie, kwaliteitslat en risico's.
+> **Roadmap:** zie [`TUFEIN-FEATURE-ROADMAP.md`](TUFEIN-FEATURE-ROADMAP.md) voor de
+> featureplanning per release en [`TUFEIN-ROADMAP.md`](TUFEIN-ROADMAP.md) voor status,
+> kwaliteitslat en risico's.
+
+> **Geen affiliatie:** TufeinTube is een onafhankelijk open-sourceproject en is **niet
+> verbonden aan, goedgekeurd door of gesponsord door YouTube, Google LLC of het upstream
+> SmartTube-project**. YouTube en Google zijn handelsmerken van Google LLC. Gebruik van
+> YouTube valt onder Google's voorwaarden en privacybeleid.
+
+> **GPL-3.0 bronvermelding:** TufeinTube is vrije software onder GPL-3.0 (zie `LICENSE`).
+> De volledige corresponderende broncode staat in deze repository
+> (<https://github.com/Tufein/TufeinTube>) en upstream
+> (<https://github.com/milika/SmartTubeIOS>). Bij publieke distributie van een build of
+> aangepaste versie moet je de bron onder GPL-3.0 openbaar beschikbaar stellen en de
+> notices in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) bewaren. Zie ook
+> [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) voor wat lokaal wordt opgeslagen en welke
+> netwerkverzoeken de app doet.
 
 - **SponsorBlock per categorie** instelbaar (zie onderaan), inclusief skip-melding en undo
 - **Google-login**, Picture-in-Picture, Shorts, Home/Abonnementen/Zoeken/Geschiedenis
@@ -13,18 +30,31 @@ met o.a.:
 - DeArrow-titels, ondertitels/audiotracks
 
 **Nuance over downloads:** downloads zijn standaard **niet** gecompileerd.
-`ENABLE_DOWNLOADS` staat nergens aan (35 `#if ENABLE_DOWNLOADS`-blokken in de code),
+`ENABLE_DOWNLOADS` staat nergens aan (de downloadcode zit achter `#if ENABLE_DOWNLOADS`),
 dus de downloadfunctie zit er in een gewone build niet in.
 
+**Platforms en macOS:** primair doel is iPhone/iPad (iOS/iPadOS 17+), geleverd als bron +
+persoonlijke Xcode-build (Personal Team), niet via App Store/TestFlight. Het Xcode-project
+bevat daarnaast een **native macOS 14+ target** (géén Mac Catalyst; compile-check met
+`just build-macos`) en het upstream tvOS-target (`just build-tvos`); die targets blijven
+compileren maar horen niet bij de persoonlijke TufeinTube iPhone-zip/flow.
+
 Dit pakket is hier **niet** met Xcode gebouwd (dat kan alleen op je Mac). Er is in
-deze fork niets gewijzigd aan `project.pbxproj` of `.xcworkspace`.
+deze fork niets gewijzigd aan `project.pbxproj` of `.xcworkspace`. Let op: in
+`project.pbxproj` staat `MARKETING_VERSION` nog op **5.6** (build 24), terwijl
+TufeinTube 1.2.x gebruikt. Die versiebump (5.6 → 1.2.1) moet in **Xcode UI** gebeuren —
+agents mogen `project.pbxproj` niet aanpassen. `SmartTubeApp/Config/Base.xcconfig` is
+**niet** aan het project gekoppeld (en bevat nog oude waarden 5.1/3); aanpassingen daar
+hebben geen effect. Zie [`docs/how-to/release.md`](docs/how-to/release.md).
 
 ## Snelste route met een gratis Personal Team
 
 > **Al gedaan in dit project:** de entitlements zijn opgeschoond (geen iCloud en
-> geen App Groups meer — zie hieronder) en `GoogleService-Info.plist` staat al
-> klaar in `SmartTubeApp/SmartTubeApp/`. Je hoeft dus geen capabilities meer te
-> verwijderen en geen Firebase-bestand meer te kopiëren.
+> geen App Groups meer — zie hieronder). `GoogleService-Info.plist` is gitignored; in
+> een verse checkout kopieer je `SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example`
+> naar `SmartTubeApp/SmartTubeApp/GoogleService-Info.plist` (de pbxproj verwijst naar dat
+> pad). Je hoeft geen capabilities meer te verwijderen; analytics staat standaard uit,
+> dus de voorbeeldwaarden worden niet gebruikt.
 
 Voor een persoonlijke build met een gratis Personal Team:
 
@@ -43,14 +73,14 @@ c. **Nog te doen bij de extensies:** kies per extensie-/widgettarget in Xcode
    ze uit het app-target (Build Phases → “Embed App Extensions” /
    “Embed Foundation Extensions” → min-knop) en sluit de extensie-targets erna;
    dan hoeven ze ook niet te signeren.
-d. **Firebase:** `GoogleService-Info.plist` staat al klaar (kopie van het
-   voorbeeld uit de repo). Dat volstaat, want **analytics staat in deze fork
-   standaard uit** (`disableAnalytics = true` in `AppSettings.swift`), dus
-   `FirebaseApp.configure()` wordt overgeslagen en de nep-waarden worden niet
-   gebruikt. Let op: had je de app al eerder geïnstalleerd, dan kan in je
-   bewaarde instellingen nog “analytics aan” staan. Zet dan in de app onder
-   **Instellingen > About** de schakelaar “Disable Analytics & Crash Reporting”
-   **aan** en herstart de app (of verwijder de app en installeer vers).
+d. **Firebase:** kopieer `GoogleService-Info.plist.example` uit de repo naar
+   `SmartTubeApp/SmartTubeApp/GoogleService-Info.plist` als dat bestand nog ontbreekt
+   (het is gitignored). Dat volstaat, want **analytics staat in deze fork standaard uit**
+   (`disableAnalytics = true` in `AppSettings.swift`), dus `FirebaseApp.configure()` wordt
+   overgeslagen en de nep-waarden worden niet gebruikt. Let op: had je de app al eerder
+   geïnstalleerd, dan kan in je bewaarde instellingen nog “analytics aan” staan. Zet dan
+   in de app onder **Instellingen > About** de schakelaar “Disable Analytics & Crash
+   Reporting” **aan** en herstart de app (of verwijder de app en installeer vers).
    Faalt de build op het Crashlytics Run Script, zet die fase dan in Xcode uit
    (Build Phases → de “Run Script”-fase van target SmartTube; zie ook stap 2).
 e. **Run (⌘R)** op je iPhone. Eerste keer: ontwikkelaarsprofiel vertrouwen via
@@ -153,7 +183,8 @@ uitgangspunt.
 - Een **Apple-team** voor signing (gratis Personal Team: zie de snelste route
   hierboven; betaald account: zie stap 4)
 - Een iPhone met iOS 17+ om op te draaien
-- `GoogleService-Info.plist` staat al in dit project (voorbeeldwaarden; zie stap 2)
+- `GoogleService-Info.plist` in `SmartTubeApp/SmartTubeApp/` (gitignored; kopieer het
+  voorbeeldbestand als het ontbreekt — zie stap 2)
 
 ## Stap 1: uitpakken
 
@@ -167,15 +198,14 @@ Zonder dat bestand **faalt de build** met *“Build input file cannot be found�
 
 In deze fork is dat alvast opgelost:
 
-- **Al gedaan:** `GoogleService-Info.plist` staat in
-  `SmartTubeApp/SmartTubeApp/` (kopie van het meegeleverde voorbeeld
-  `GoogleService-Info.plist.example`; het origineel kopiëren hoeft dus niet
-  meer, tenzij je het bestand ooit verwijdert). Analytics staat standaard uit
-  (`disableAnalytics = true`), waardoor `AppEntry.swift` (regel ~63-66)
-  `FirebaseApp.configure()` helemaal overslaat; de nep-waarden worden dan niet
-  gebruikt en de app start gewoon. Alle `CrashlyticsLogger`-aanroepen zijn
-  bovendien bewaakt met `guard isEnabled`, dus ze raken Crashlytics nooit aan
-  als analytics uit staat.
+- **Kopieer het voorbeeld:** `GoogleService-Info.plist` is gitignored en staat niet in
+  een verse clone. Kopieer `SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example`
+  naar `SmartTubeApp/SmartTubeApp/GoogleService-Info.plist` (de pbxproj verwijst naar dat
+  pad). Analytics staat standaard uit (`disableAnalytics = true`), waardoor
+  `AppEntry.swift` `FirebaseApp.configure()` helemaal overslaat; de voorbeeldwaarden
+  worden dan niet gebruikt en de app start gewoon. Alle `CrashlyticsLogger`-aanroepen
+  zijn bovendien bewaakt met `guard isEnabled` (standaard `false` in tests/buiten de app),
+  dus ze raken Crashlytics nooit aan als analytics uit staat.
 - **Alleen als je analytics wél wilt:** maak een gratis Firebase-project aan,
   voeg een iOS-app toe met jouw bundle-id (zie stap 4), download de echte
   `GoogleService-Info.plist`, vervang daarmee het bestand in
@@ -204,7 +234,10 @@ je verwijdert ze uit de Embed-fasen zoals in de snelste route (stap c).
 
 Let op: de `.xcconfig`-bestanden in `SmartTubeApp/Config/` worden door dit
 Xcode-project **niet** gebruikt. Vul daar geen Team-ID in en verwacht er geen
-effect van; signing stel je in Xcode zelf in.
+effect van; signing stel je in Xcode zelf in. Ook de versiebump van 5.6 naar 1.2.1
+gebeurt in Xcode UI (target **SmartTube** → General/Identity); agents kunnen
+`project.pbxproj` niet aanpassen en `Base.xcconfig` (met oude waarden 5.1/3) is niet
+gekoppeld.
 
 ## Stap 4: bundle-ID's (vooral interessant bij een betaald account)
 
@@ -260,12 +293,18 @@ Daarnaast zijn er een minimale segmentlengte en een lijst met uitgesloten kanale
 GPL-3.0 (zie `LICENSE`). Persoonlijk gebruik is geen probleem. Bij publieke
 distributie moet de broncode openbaar blijven en onder dezelfde licentie
 beschikbaar zijn — dat geldt bij een fork van SmartTubeIOS dus ook voor TufeinTube.
+De volledige corresponderende bron staat op <https://github.com/Tufein/TufeinTube>
+en upstream op <https://github.com/milika/SmartTubeIOS>. Derden-notices (yt.solver
+Unlicense/ISC/MIT, Firebase Apache-2.0, SponsorBlock/DeArrow/RYD-diensten) staan in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); het privacybeleid staat in
+[`PRIVACY_POLICY.md`](PRIVACY_POLICY.md). TufeinTube is niet verbonden aan YouTube,
+Google of het upstream SmartTube-project.
 
 ## Foutoplossing (FAQ)
 
 - **“Build input file cannot be found”** bij `GoogleService-Info.plist` → het
-  bestand hoort al in `SmartTubeApp/SmartTubeApp/` te staan; is het weg, kopieer
-  dan `GoogleService-Info.plist.example` daarheen. Faalt de build op de
+  bestand is gitignored; kopieer `GoogleService-Info.plist.example` naar
+  `SmartTubeApp/SmartTubeApp/GoogleService-Info.plist`. Faalt de build op de
   Crashlytics-fase, zet dan in Xcode bij target SmartTube de “Run Script”-fase
   onder Build Phases uit of weg.
 - **Signing-error bij extensies/widget, of “bundle identifier is not available”**
@@ -275,8 +314,12 @@ beschikbaar zijn — dat geldt bij een fork van SmartTubeIOS dus ook voor Tufein
   die zijn uit de entitlements van dit project gehaald. De `.xcconfig`-bestanden
   hebben hierop geen invloed.
 - **Crash direct bij het opstarten** → bijna altijd Firebase/analytics. Controleer
-  dat `disableAnalytics` aan staat (standaard uit in deze fork; bij een bestaande
+  dat `disableAnalytics` aan staat (standaard **aan** in deze fork; bij een bestaande
   installatie de schakelaar in Instellingen > About zelf aanzetten en herstarten,
   of de app vers installeren) én dat er een `GoogleService-Info.plist` in
   `SmartTubeApp/SmartTubeApp/` ligt. Zet je analytics bewust aan, dan heb je een
   echte plist van een Firebase-project met jouw bundle-id nodig.
+- **Versie staat nog op 5.6 in plaats van 1.2.1** → pas `MARKETING_VERSION` en
+  `CURRENT_PROJECT_VERSION` aan in Xcode UI (target SmartTube → General/Identity);
+  `project.pbxproj` mag niet met de hand worden bewerkt en `Base.xcconfig` is niet
+  gekoppeld.

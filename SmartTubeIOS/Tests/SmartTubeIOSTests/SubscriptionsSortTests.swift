@@ -5,11 +5,14 @@ import Testing
 
 // MARK: - Helpers
 
-/// Yields control enough times so internal @MainActor Tasks spawned by
-/// the ViewModel can complete against an immediately-returning mock API.
-private func waitForSubsTasks() async {
-    for _ in 0..<3 { await Task.yield() }
-    try? await Task.sleep(for: .milliseconds(50))
+/// Yields until `condition` holds (or the timeout expires) so internal @MainActor
+/// Tasks spawned by the ViewModel can complete against an immediately-returning mock API.
+@MainActor
+private func waitUntil(timeout: TimeInterval = 2, _ condition: @MainActor () -> Bool) async {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() && Date() < deadline {
+        await Task.yield()
+    }
 }
 
 // MARK: - SubscriptionsSortTests
@@ -101,12 +104,13 @@ struct SubscriptionsSortTests {
         )
 
         let section = BrowseSection(id: "subscriptions", title: "Subscriptions", type: .subscriptions)
-        let vm = BrowseViewModel(api: mock, initialSection: section)
+        let vm = BrowseViewModel(
+            api: mock, initialSection: section, notificationCenter: NotificationCenter())
         await vm.updateAuthToken("fake-token")
         vm.loadContent(for: section, refresh: true, source: "test")
-        await waitForSubsTasks()
+        await waitUntil { vm.videoGroups.first?.videos.count == 2 }
 
-        #expect(vm.videoGroups[0].videos.count == 2, "page 1 should load 2 videos")
+        #expect(vm.videoGroups.first?.videos.count == 2, "page 1 should load 2 videos")
 
         // Page 2: 2 days ago and 1 day ago — newer than "4d" but must still be appended
         // after it, not interleaved between "today" and "4d".
@@ -117,11 +121,14 @@ struct SubscriptionsSortTests {
         )
 
         // Trigger pagination using the last (oldest) video from page 1.
-        let lastOfPage1 = vm.videoGroups[0].videos.last!
+        guard let lastOfPage1 = vm.videoGroups.first?.videos.last else {
+            Issue.record("page 1 did not load before pagination")
+            return
+        }
         vm.loadMoreIfNeeded(lastVideo: lastOfPage1)
-        await waitForSubsTasks()
+        await waitUntil { vm.videoGroups.first?.videos.count == 4 }
 
-        let merged = vm.videoGroups[0].videos
+        let merged = vm.videoGroups.first?.videos ?? []
         #expect(merged.count == 4, "all 4 videos should be present after merge")
         // Page 1's order is preserved, page 2's videos are appended at the bottom
         // in the order the API returned them.

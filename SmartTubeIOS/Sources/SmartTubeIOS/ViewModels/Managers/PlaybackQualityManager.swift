@@ -166,6 +166,12 @@ final class PlaybackQualityManager {
         itemObserverTask = nil
     }
 
+    /// Waits for the quality-switch task spawned by `selectFormat(_:)` to finish.
+    /// Used by tests and teardown paths so no unawaited task outlives its owner.
+    func waitForQualityTask() async {
+        await qualityTask?.value
+    }
+
     /// Switch to a specific quality. Pass `.auto` to return to Auto (no resolution cap).
     func selectFormat(_ format: VideoFormat?) {
         let previousLabel = selectedFormat.map { "\($0.height)p" } ?? "Auto"

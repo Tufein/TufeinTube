@@ -18,7 +18,7 @@ format:
     xcrun swift-format format --in-place --recursive --configuration {{root}}/.swift-format {{package}}/Sources {{package}}/Tests {{root}}/SmartTubeApp/Sources {{root}}/SmartTubeApp/UITests "{{root}}/SmartTubeApp/Smart Tube"
 
 format-check:
-    xcrun swift-format lint --strict --recursive --configuration {{root}}/.swift-format {{package}}/Sources {{package}}/Tests {{root}}/SmartTubeApp/Sources {{root}}/SmartTubeApp/UITests "{{root}}/SmartTubeApp/Smart Tube"
+    cd {{root}} && scripts/check-swift-format.sh
 
 lint:
     cd {{root}} && swiftlint lint --strict --baseline .swiftlint.baseline --config .swiftlint.yml
@@ -38,6 +38,9 @@ build:
 
 build-tvos:
     xcodebuild build -workspace {{workspace}} -scheme "Smart Tube" -destination "platform=tvOS Simulator,name={{tv_sim}}" -derivedDataPath {{derived}} CODE_SIGNING_ALLOWED=NO -quiet
+
+build-macos:
+    xcodebuild build -workspace {{workspace}} -scheme SmartTube -destination "platform=macOS" -derivedDataPath {{derived}} CODE_SIGNING_ALLOWED=NO -quiet
 
 test-unit:
     cd {{package}} && swift test --parallel 2>&1 | tail -30

@@ -92,7 +92,7 @@ struct AppSettingsTests {
         #expect(settings.autoplayEnabled)
         #expect(settings.sponsorBlockEnabled)
         #expect(!settings.deArrowEnabled)
-        #expect(settings.themeName == .system)
+        #expect(settings.themeName == .dark)
         #expect(settings.perDeviceRecommendationsEnabled == true)
     }
 

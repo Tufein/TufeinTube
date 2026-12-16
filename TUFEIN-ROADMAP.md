@@ -61,7 +61,7 @@ Legenda: ✅ klaar · 🟡 gedeeltelijk / verifiëren · ⛔ ontbreekt · 🔒 p
 | Instellingen | ✅ | Uitgebreid: speler, interface, watch page, SponsorBlock, DeArrow, RYD, parental PIN, reset. |
 | Lokalisatie | 🟡 | **Engels + Nederlands:** stringcatalogus volledig gevuld (361 keys, 360 NL; native review nodig). Relatieve datumlabels zijn nu locale-bewust via `RelativeDateTimeFormatter` (feed + watch page); “Scheduled:”-prefix en resterende hardcoded strings moeten nog. |
 | Toegankelijkheid / iPad | 🟡 | Accessibility-ID's + VoiceOver-labels op icon-only knoppen (kaartmenu’s, TOS-topbalk, accountknop, comment-like/dislike, kanaalavatar). Dynamic Type, contrast en iPad/Stage Manager nog uitwerken. |
-| Tests & CI | 🟡 | 115 testbestanden; `just test-unit` heeft een bestaande macOS/TOS-compileblokkade. Geen CI. |
+| Tests & CI | 🟡 | 1032 unit-tests in 154 suites; `swift test --parallel` / `just test-unit` is groen. `.github/workflows/pr.yml` heeft Xcode-detectie en iOS/tvOS/macOS-compilechecks; nog te bevestigen als groen op de Tufein-repo. |
 | Distributie | 🟡 | **Besluit: persoonlijke zip + Xcode-build** (Personal Team), geen TestFlight/App Store. GitHub-repo bestaat maar is nog niet gevuld/getagd. |
 | Documentatie | ✅ | README, release notes, architectuur en deze roadmap. |
 
@@ -260,7 +260,7 @@ blijft werken als YouTube verandert.
 |---|---|---|---|
 | T5.1 | P0 | GPL-3.0-naleving: broncode openbaar, notices, geen niet-vrije assets; duidelijke "geen affiliatie met YouTube/Google"-disclaimer. | GitHub bevat bron + LICENSE + notices; README vermeldt GPL en disclaimer. |
 | T5.2 | P0 | **Distributie handhaven: persoonlijke zip + Xcode-build** (Personal Team). Geen TestFlight/App Store; installatie- en teamstappen duidelijk documenteren, extensies optioneel. | README installatie werkt zonder betaald account; geen TestFlight-afhankelijkheid. |
-| T5.3 | P1 | CI op GitHub Actions (macOS): format, lint, Core-tests en simulator-build. `pr.yml` bestaat al upstream (just ci + iOS/tvOS builds, macos-26); verifiëren zodra de Tufein-repo gevuld is en `just test-unit` weer groen is (bekende TOS/macOS-blokkade, zie AGENTS.md). | Workflow draait groen of faalt luid op de Tufein-repo. |
+| T5.3 | P1 | CI op GitHub Actions (macOS): format, lint, Core-tests en simulator-build. `pr.yml` draait `just ci` + iOS/tvOS/macOS builds (Xcode-detectie i.p.v. hardcoded pad); `just test-unit` is groen. Nog verifiëren op de Tufein-repo. | Workflow draait groen of faalt luid op de Tufein-repo. |
 | T5.4 | P1 | Releasecadans: maandelijks API-compatibiliteit checken, versie/tag/changelog, fixture-updates. | Minimaal één release per kwartaal + hotfix-flow bij YouTube-wijzigingen. |
 | T5.5 | P2 | Optionele crashrapportage/diagnostics met privacyverklaring; analytics standaard uit. | Alleen met expliciete opt-in; reset/verwijderen mogelijk. |
 | T5.6 | P2 | Community: issue-template, bijdragerichtlijnen, roadmap bijwerken, bekende beperkingen. | Nieuwe bijdragen kunnen zonder contextverlies starten. |

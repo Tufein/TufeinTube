@@ -1,4 +1,4 @@
-> status: current (2026-09-11)
+> status: current (2026-12-16)
 
 # How to run tests
 
@@ -7,9 +7,28 @@
 All commands are `just` recipes (run `just` from the repo root to list them). Don't use
 `mcp_xcode_RunAllTests`/`mcp_xcode_RunSomeTests` or any other `mcp_xcode_*` tool to run tests.
 
+## Unit tests
+
+`cd SmartTubeIOS && swift test --parallel` (or `just test-unit`) is the source of truth
+for the Swift package and currently passes (1032 tests / 154 suites; ~3–4 s). The older
+native-macOS TOS compile break is fixed. Keep the suite parallel-safe:
+
+- Inject `NotificationCenter` (AuthService/BrowseViewModel) and `CurrentQueueStore`
+  (PlaybackViewModel/TOSPlayerViewModel) in tests instead of mutating shared singletons;
+  serialize suites that share static `URLProtocol.routes`.
+- Never use fixed `Task.sleep` delays to wait for async work; poll a condition with
+  `Task.yield()` (and a timeout) or await the task/sequence.
+- `CrashlyticsLogger.isEnabled` defaults to `false`; tests must not configure Firebase.
+- A suite that mutates `CurrentQueueStore.shared` or default `NotificationCenter` will
+  race other suites under `--parallel` — use the injectable stores/centers.
+
+Build checks: `just build` (iOS simulator), `just build-tvos` (tvOS simulator), and
+`just build-macos` (native macOS target; not Catalyst) all run with
+`CODE_SIGNING_ALLOWED=NO`.
+
 ## Target simulator
 
-Single source of truth for the iOS/Catalyst target simulator — don't copy this UDID into other
+Single source of truth for the iOS target simulator — don't copy this UDID into other
 docs, link here instead.
 
 | Property | Value |
@@ -45,8 +64,11 @@ it without more RAM.
 - `just test-ui-one <SmartTubeUITests/Suite/testMethod>` — a single UI test.
 - Device/app log capture during a test run: `docs/how-to/device-logs.md`.
 
-## Known failure
+## Troubleshooting
 
-`just test-unit` currently fails to build (pre-existing, not test-writing-related) — see
-`AGENTS.md`'s Gotchas. Native-macOS-only code in `TOSPlayerView.swift`/
-`TOSPlayerViewModel+WebBridge.swift` doesn't compile. Fixing it is WS4/WS5 scope.
+- `swift test --parallel` failures that pass with `--filter` usually mean shared mutable
+  state between suites (default `NotificationCenter`, `CurrentQueueStore.shared`, static
+  `URLProtocol` routes) or fixed-delay assumptions under load. Inject isolated
+  centers/stores and poll conditions instead of adding sleeps.
+- `just lint` needs `swiftlint` installed (`brew install swiftlint`); `just` itself can be
+  installed with `brew install just`.

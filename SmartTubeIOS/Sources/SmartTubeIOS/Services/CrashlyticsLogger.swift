@@ -9,13 +9,15 @@ import os
 public struct CrashlyticsLogger: Sendable {
 
     /// #92: set once from AppEntry.swift's init() (a different module, hence `public`),
-    /// before any logging can happen, from `AppSettings.disableAnalytics`. When `false`,
+    /// before any logging can happen, from `AppSettings.disableAnalytics` (which defaults to
+    /// disabled). Defaults to `false` so callers that never configure Firebase (Swift package
+    /// tests, previews, extensions) never touch `Crashlytics.crashlytics()`. When `false`,
     /// AppEntry skips `FirebaseApp.configure()` entirely (so the SDK makes no network calls
     /// at all, fixing the startup delay some users saw when analytics domains are
     /// DNS-blocked) — which means every method below must skip touching
     /// `Crashlytics.crashlytics()` too, since calling it without a configured FirebaseApp
     /// is a fatal error, not a silent no-op.
-    public nonisolated(unsafe) static var isEnabled = true
+    public nonisolated(unsafe) static var isEnabled = false
 
     /// Short identifier (8 hex chars) generated once per app session, independent of
     /// `isEnabled` — it's shown in the Stats for Nerds debug overlay purely as a local

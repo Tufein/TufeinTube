@@ -220,17 +220,14 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
 /// fixed delay elapsed). Pass `until:` for any assertion that depends on a
 /// specific condition to poll for it directly instead of guessing a delay.
 @MainActor
-private func waitForTasks(timeout: TimeInterval = 2, until condition: (@MainActor () -> Bool)? = nil) async {
+private func waitForTasks(timeout: TimeInterval = 5, until condition: (@MainActor () -> Bool)? = nil) async {
     guard let condition else {
-        for _ in 0..<3 { await Task.yield() }
-        try? await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<200 { await Task.yield() }
         return
     }
     let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
+    while !condition() && Date() < deadline {
         await Task.yield()
-        if condition() { return }
-        try? await Task.sleep(for: .milliseconds(10))
     }
 }
 
@@ -304,7 +301,7 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: { !vm.isRefreshing })
 
         #expect(!vm.isRefreshing)
     }
@@ -338,7 +335,7 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: { !vm.isRefreshing && vm.mergedVideos.count > 8 })
 
         // mergedVideos inserts 1 sub every 4 recs; total should be > 8
         #expect(vm.mergedVideos.count > 8)
@@ -356,7 +353,7 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: { !vm.isRefreshing && !vm.mergedVideos.isEmpty })
 
         let recs = vm.sections.first { $0.section.type == .home }?.videos ?? []
         #expect(vm.mergedVideos == recs)
@@ -373,7 +370,7 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: { !vm.isRefreshing && vm.mergedVideos.count == 2 })
 
         #expect(vm.homeRegularVideos.allSatisfy { !$0.isShort })
         #expect(vm.homeShortsVideos.allSatisfy { $0.isShort })
@@ -400,7 +397,10 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: {
+            !vm.isRefreshing && vm.shortsVideos.count == 7
+                && mock.calls.contains(where: { $0.method == "fetchShortsMore" })
+        })
 
         // fetchShortsMore must have been called
         #expect(mock.calls.contains(where: { $0.method == "fetchShortsMore" }))
@@ -422,7 +422,7 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: { !vm.isRefreshing && vm.shortsVideos.count == 2 })
 
         // fetchShortsMore must NOT have been called
         #expect(!mock.calls.contains(where: { $0.method == "fetchShortsMore" }))
@@ -486,7 +486,7 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: { !vm.isRefreshing && vm.homeShortsVideos.count >= 40 })
         await waitForShortPreloadCompletion(vm)
 
         // 3 initial + repeated pages of 5 must reach the 40-item preload threshold.
@@ -513,7 +513,7 @@ struct HomeViewModelTests {
         let vm = HomeViewModel(api: mock)
         defer { vm.cancel() }
         vm.load()
-        await waitForTasks()
+        await waitForTasks(until: { !vm.isRefreshing && vm.homeShortsVideos.count == 2 })
         await waitForShortPreloadCompletion(vm)
 
         // Below the 40-item threshold, but with no tokens left preload must

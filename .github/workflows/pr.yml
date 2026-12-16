@@ -9,16 +9,31 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Select Xcode
-        # Pin deliberately; bump when the maintainer upgrades. Verify this path exists
-        # on the actual macos-26 runner image before relying on this workflow — it was
-        # written to match the maintainer's local Xcode 27.0 but GitHub's hosted image
-        # may lag or differ. `ls /Applications | grep Xcode` on the runner if this fails.
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+        # Prefer the already-selected Xcode; otherwise pick the newest Xcode*.app
+        # available on the runner (hosted images change their installed versions).
+        run: |
+          current="$(xcode-select -p 2>/dev/null || true)"
+          if [[ "$current" == /Applications/Xcode*.app/Contents/Developer && -d "$current" ]]; then
+            echo "Using pre-selected Xcode at $current"
+          else
+            xcode_app="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -z "$xcode_app" ]; then
+              echo "::error::No /Applications/Xcode*.app found on runner"
+              exit 1
+            fi
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
       - name: Install tools
         run: brew install just swiftlint
       - name: Placeholder secrets (fork-safe)
-        run: cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
+        run: |
+          cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
+          cp SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
       - name: Cache SPM
         uses: actions/cache@v4
         with:
@@ -33,10 +48,11 @@ jobs:
           scripts/check-doc-links.sh          # WS2-T2.1 adds; until then `true`
       - name: Gate
         run: just ci
-      - name: Build iOS & tvOS
+      - name: Build iOS, tvOS & macOS
         run: |
           just build
           just build-tvos
+          just build-macos
       - name: Unit tests (Xcode, iOS sim)   # once WS3-T3.4 adds the Unit plan
         if: hashFiles('SmartTubeApp/Unit.xctestplan') != ''
         run: xcodebuild test -workspace SmartTube.xcworkspace -scheme SmartTube -testPlan Unit -destination 'platform=iOS Simulator,name=iPhone 17' -onlyUsePackageVersionsFromResolvedFile CODE_SIGNING_ALLOWED=NO -resultBundlePath out/unit.xcresult

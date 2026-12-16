@@ -25,8 +25,9 @@ extension PlaybackViewModel {
             }
         }
         #endif
+        let queue = queueStore
         Task(priority: .userInitiated) { [weak self] in
-            guard let next = await CurrentQueueStore.shared.videoAt(index: index) else { return }
+            guard let next = await queue.videoAt(index: index) else { return }
             playerLog.notice("[prefetch] next-queue video index=\(index) id=\(next.id)")
             await VideoPreloadCache.shared.prefetch(
                 videoId: next.id,
@@ -37,7 +38,7 @@ extension PlaybackViewModel {
             // Also prefetch the one after — avoids a cold start if the user
             // taps "next" quickly before the first prefetch completes.
             guard let _ = self else { return }
-            let afterNext = await CurrentQueueStore.shared.videoAt(index: index + 1)
+            let afterNext = await queue.videoAt(index: index + 1)
             if let afterNext {
                 playerLog.notice("[prefetch] next+1 queue video index=\(index + 1) id=\(afterNext.id)")
                 await VideoPreloadCache.shared.prefetch(
@@ -58,15 +59,16 @@ extension PlaybackViewModel {
         if let idx = currentVideo?.playlistIndex,
             currentVideo?.playlistId == CurrentQueueStore.playlistID
         {
+            let queue = queueStore
             Task {
-                if let next = await CurrentQueueStore.shared.videoAt(index: idx + 1) {
+                if let next = await queue.videoAt(index: idx + 1) {
                     playerLog.notice("playNext (queue): index=\(idx + 1) id=\(next.id)")
                     prefetchQueueVideo(at: idx + 2)
                     CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
                     load(video: next)
                 } else {
                     playerLog.notice("playNext (queue): exhausted at index=\(idx), clearing")
-                    await CurrentQueueStore.shared.clear()
+                    await queue.clear()
                     playNextFromSuggestions()
                 }
             }
@@ -121,27 +123,28 @@ extension PlaybackViewModel {
         if let idx = currentVideo?.playlistIndex,
             currentVideo?.playlistId == CurrentQueueStore.playlistID
         {
+            let queue = queueStore
             Task {
                 if settings.queueShuffleEnabled {
-                    let remaining = await CurrentQueueStore.shared.remainingVideos(after: idx)
+                    let remaining = await queue.remainingVideos(after: idx)
                     if let pick = remaining.randomElement() {
                         playerLog.notice("Autoplay (queue, shuffle): random id=\(pick.id)")
                         CrashlyticsLogger.setIntendedVideo(id: pick.id, title: pick.title)
                         load(video: pick)
                     } else {
                         playerLog.notice("Autoplay (queue, shuffle): exhausted, falling back to recommendations")
-                        await CurrentQueueStore.shared.clear()
+                        await queue.clear()
                         autoplayFromRecommendations()
                     }
                 } else {
-                    if let next = await CurrentQueueStore.shared.videoAt(index: idx + 1) {
+                    if let next = await queue.videoAt(index: idx + 1) {
                         playerLog.notice("Autoplay (queue): index=\(idx + 1) id=\(next.id)")
                         prefetchQueueVideo(at: idx + 2)
                         CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
                         load(video: next)
                     } else {
                         playerLog.notice("Autoplay (queue): exhausted, falling back to recommendations")
-                        await CurrentQueueStore.shared.clear()
+                        await queue.clear()
                         autoplayFromRecommendations()
                     }
                 }

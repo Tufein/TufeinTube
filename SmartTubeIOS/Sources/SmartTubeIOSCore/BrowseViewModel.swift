@@ -60,6 +60,7 @@ public final class BrowseViewModel {
     private let api: any InnerTubeAPIProtocol
     private let localHistory: LocalWatchHistoryStore
     private let watchLaterMembership: WatchLaterMembershipStore
+    private let notificationCenter: NotificationCenter
     private var fetchTask: Task<Void, Never>?
     private var enrichTask: Task<Void, Never>?
     /// When `false`, the History section returns empty content rather than fetching from YouTube.
@@ -81,10 +82,12 @@ public final class BrowseViewModel {
     public init(
         api: any InnerTubeAPIProtocol = InnerTubeAPI(), initialSection: BrowseSection? = nil,
         localHistory: LocalWatchHistoryStore = .shared,
-        watchLaterMembership: WatchLaterMembershipStore = .shared
+        watchLaterMembership: WatchLaterMembershipStore = .shared,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.localHistory = localHistory
         self.watchLaterMembership = watchLaterMembership
+        self.notificationCenter = notificationCenter
         self.api = api
         if let initial = initialSection {
             // Ensure the initial section appears in the picker list.
@@ -99,30 +102,31 @@ public final class BrowseViewModel {
     // MARK: - Feed hide handling
 
     private func observeFeedHideNotifications() {
+        let center = notificationCenter
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideVideoFromFeed) {
+                for await note in center.notifications(named: .hideVideoFromFeed) {
                     guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
                     self.removeVideo(id: videoId)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .watchLaterDidChange) {
+                for await note in center.notifications(named: .watchLaterDidChange) {
                     guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
                     self.applyWatchLaterChange(videoId: videoId, added: note.userInfo?["added"] as? Bool ?? false)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideChannelFromFeed) {
+                for await note in center.notifications(named: .hideChannelFromFeed) {
                     guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
                     self.removeChannel(id: channelId)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await _ in NotificationCenter.default.notifications(named: .activeChannelDidChange) {
+                for await _ in center.notifications(named: .activeChannelDidChange) {
                     guard let self, self.hasAuthToken else { continue }
                     self.loadContent(refresh: true, source: "channelSwitch")
                 }
@@ -449,14 +453,19 @@ public final class BrowseViewModel {
                 if !Task.isCancelled {
                     isAuthRequired = group.videos.isEmpty
                     mostRelevantVideos = group.videos.filter(\.isMostRelevant)
-                    let initialLoad = group.videos.map {"id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"}
+                    let initialLoad = group.videos.map {
+                        "id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"
+                    }
                     browseLog.debug("fetchSectionBody fetchSubscriptions initialLoad=\(initialLoad)")
                     let hideMostRelevantSection = settingsProvider?.hideMostRelevantSection ?? false
                     var deduped = group
-                    deduped.videos = hideMostRelevantSection
+                    deduped.videos =
+                        hideMostRelevantSection
                         ? group.videos.filter { !$0.isMostRelevant }
                         : deduplicated(group.videos)
-                    deduped.videos = deduped.videos.sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
+                    deduped.videos = deduped.videos.sorted {
+                        ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast)
+                    }
                     videoGroups = deduped.videos.isEmpty ? [] : [deduped]
                 }
             } else {
@@ -676,7 +685,9 @@ public final class BrowseViewModel {
                 if Task.isCancelled {
                     browseLog.notice("fetchNextPage cancelled: section=\(section.title)")
                 } else {
-                    let subs = group.videos.map {"id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"}
+                    let subs = group.videos.map {
+                        "id=\($0.id),isMostRelevant=\($0.isMostRelevant),isShort=\($0.isShort)"
+                    }
                     browseLog.notice(
                         "fetchNextPage success: section=\(section.title) newVideos=\(subs) nextToken=\(group.nextPageToken != nil)"
                     )
@@ -695,7 +706,8 @@ public final class BrowseViewModel {
                         // When hideMostRelevantSection is enabled, allow the insertion of most relevant videos
                         // when retrieved from pagination requests to preserver order, otherwise dedup as normal
                         // since they might already have been fetched in the in first page load in the most relevant shelf
-                        var seenIds = (settingsProvider?.hideMostRelevantSection ?? false)
+                        var seenIds =
+                            (settingsProvider?.hideMostRelevantSection ?? false)
                             ? firstGroupIDs.subtracting(mostRelevantIDs)
                             : firstGroupIDs
                         let newVideos = group.videos.filter { seenIds.insert($0.id).inserted }

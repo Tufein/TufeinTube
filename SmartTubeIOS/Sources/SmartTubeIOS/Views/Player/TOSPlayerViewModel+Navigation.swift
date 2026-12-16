@@ -37,12 +37,13 @@ extension TOSPlayerViewModel {
     /// - Suggestions: play the first related video.
     func playNext() {
         if playlistId == CurrentQueueStore.playlistID, let idx = playlistIndex {
+            let queue = queueStore
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let count = await CurrentQueueStore.shared.videos.count
+                let count = await queue.videos.count
                 guard count > 0 else { return }
                 let nextIdx = (idx + 1) % count
-                guard let next = await CurrentQueueStore.shared.videoAt(index: nextIdx) else { return }
+                guard let next = await queue.videoAt(index: nextIdx) else { return }
                 tosLog.notice(
                     "[navigation] playNext (queue) — index=\(nextIdx)/\(count) id=\(next.id, privacy: .public)")
                 onPlayNext?(next)
@@ -89,12 +90,13 @@ extension TOSPlayerViewModel {
     /// - Suggestions: re-play the most recent history entry.
     func playPrevious() {
         if playlistId == CurrentQueueStore.playlistID, let idx = playlistIndex {
+            let queue = queueStore
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let count = await CurrentQueueStore.shared.videos.count
+                let count = await queue.videos.count
                 guard count > 0 else { return }
                 let prevIdx = idx > 0 ? idx - 1 : count - 1
-                guard let prev = await CurrentQueueStore.shared.videoAt(index: prevIdx) else { return }
+                guard let prev = await queue.videoAt(index: prevIdx) else { return }
                 tosLog.notice(
                     "[navigation] playPrevious (queue) — index=\(prevIdx)/\(count) id=\(prev.id, privacy: .public)")
                 onPlayNext?(prev)

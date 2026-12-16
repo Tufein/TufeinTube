@@ -432,6 +432,9 @@ public final class PlaybackViewModel {
     let api: InnerTubeAPI
     let sponsorBlock: SponsorBlockService
     let deArrow: DeArrowService
+    /// Injectable queue store; defaults to the app-wide `.shared` queue. Tests use an
+    /// isolated `suiteName` instance so parallel suites cannot clear each other's queue.
+    let queueStore: CurrentQueueStore
     public var settings: AppSettings
     var hasAuthToken: Bool = false
     var currentAuthToken: String? = nil
@@ -440,12 +443,14 @@ public final class PlaybackViewModel {
         api: InnerTubeAPI = InnerTubeAPI(),
         sponsorBlock: SponsorBlockService = SponsorBlockService(),
         deArrow: DeArrowService = DeArrowService(),
-        settings: AppSettings = AppSettings()
+        settings: AppSettings = AppSettings(),
+        queueStore: CurrentQueueStore = .shared
     ) {
         self.api = api
         self.tracker = WatchtimeTracker(api: api)
         self.sponsorBlock = sponsorBlock
         self.deArrow = deArrow
+        self.queueStore = queueStore
         self.settings = settings
 
         // Create managers before any other setup (they hold no back-references yet).

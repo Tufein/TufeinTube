@@ -29,18 +29,14 @@ private func postHideChannel(id: String) {
     )
 }
 
-/// Posts `.hideVideoFromFeed` and waits for the ViewModel's notification
-/// observer task to process it before returning.
-private func postHideVideoAndWait(id: String) async {
-    postHideVideo(id: id)
-    try? await Task.sleep(for: .milliseconds(100))
-}
-
-/// Posts `.hideChannelFromFeed` and waits for the ViewModel's notification
-/// observer task to process it before returning.
-private func postHideChannelAndWait(id: String) async {
-    postHideChannel(id: id)
-    try? await Task.sleep(for: .milliseconds(100))
+/// Yields until `condition` holds (or the timeout expires) so the ViewModel's
+/// async notification-observer task can process the posted notification.
+@MainActor
+private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() && Date() < deadline {
+        await Task.yield()
+    }
 }
 
 // MARK: - SearchViewModel
@@ -62,10 +58,7 @@ struct SearchViewModelFeedHideTests {
         let vm = makeVM(videos: videos)
         vm.query = "test query"
         vm.search()
-        let deadline = Date().addingTimeInterval(2)
-        while vm.results.isEmpty && Date() < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        await waitUntil { !vm.results.isEmpty }
         return vm
     }
 
@@ -79,7 +72,8 @@ struct SearchViewModelFeedHideTests {
         ])
         #expect(vm.results.count == 2)
 
-        await postHideVideoAndWait(id: id2)
+        postHideVideo(id: id2)
+        await waitUntil { vm.results.count == 1 }
 
         #expect(vm.results.count == 1)
         #expect(vm.results.first?.id == id1)
@@ -88,11 +82,15 @@ struct SearchViewModelFeedHideTests {
     @Test("hideVideoFromFeed with unknown id does not change results")
     func hideVideoUnknownIdNoChange() async throws {
         let id = "search-no-change-\(UUID().uuidString)"
-        let vm = try await loadedVM(videos: [makeVideo(id: id)])
+        let sentinel = "search-sentinel-\(UUID().uuidString)"
+        let vm = try await loadedVM(videos: [makeVideo(id: id), makeVideo(id: sentinel)])
 
-        await postHideVideoAndWait(id: "search-unknown-\(UUID().uuidString)")
+        postHideVideo(id: "search-unknown-\(UUID().uuidString)")
+        postHideVideo(id: sentinel)
+        await waitUntil { vm.results.count == 1 }
 
         #expect(vm.results.count == 1)
+        #expect(vm.results.first?.id == id)
     }
 
     @Test("hideChannelFromFeed removes all videos from that channel")
@@ -106,7 +104,8 @@ struct SearchViewModelFeedHideTests {
         ])
         #expect(vm.results.count == 3)
 
-        await postHideChannelAndWait(id: channel1)
+        postHideChannel(id: channel1)
+        await waitUntil { vm.results.count == 1 }
 
         #expect(vm.results.count == 1)
         #expect(vm.results.first?.channelId == channel2)
@@ -115,11 +114,18 @@ struct SearchViewModelFeedHideTests {
     @Test("hideChannelFromFeed with unknown channelId does not change results")
     func hideChannelUnknownIdNoChange() async throws {
         let channel = "search-ch-safe-\(UUID().uuidString)"
-        let vm = try await loadedVM(videos: [makeVideo(id: "vd-\(UUID().uuidString)", channelId: channel)])
+        let sentinel = "search-ch-sentinel-\(UUID().uuidString)"
+        let vm = try await loadedVM(videos: [
+            makeVideo(id: "vd-\(UUID().uuidString)", channelId: channel),
+            makeVideo(id: "ve-\(UUID().uuidString)", channelId: sentinel),
+        ])
 
-        await postHideChannelAndWait(id: "search-unknown-ch-\(UUID().uuidString)")
+        postHideChannel(id: "search-unknown-ch-\(UUID().uuidString)")
+        postHideChannel(id: sentinel)
+        await waitUntil { vm.results.count == 1 }
 
         #expect(vm.results.count == 1)
+        #expect(vm.results.first?.channelId == channel)
     }
 }
 
@@ -137,10 +143,7 @@ struct ChannelViewModelFeedHideTests {
         )
         let vm = ChannelViewModel(api: mock)
         vm.load(channelId: "ch_root")
-        let deadline = Date().addingTimeInterval(2)
-        while vm.videos.isEmpty && Date() < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        await waitUntil { !vm.videos.isEmpty }
         return vm
     }
 
@@ -154,7 +157,8 @@ struct ChannelViewModelFeedHideTests {
         ])
         #expect(vm.videos.count == 2)
 
-        await postHideVideoAndWait(id: id2)
+        postHideVideo(id: id2)
+        await waitUntil { vm.videos.count == 1 }
 
         #expect(vm.videos.count == 1)
         #expect(vm.videos.first?.id == id1)
@@ -170,7 +174,8 @@ struct ChannelViewModelFeedHideTests {
         ])
         #expect(vm.videos.count == 2)
 
-        await postHideChannelAndWait(id: ch1)
+        postHideChannel(id: ch1)
+        await waitUntil { vm.videos.count == 1 }
 
         #expect(vm.videos.count == 1)
         #expect(vm.videos.first?.channelId == ch2)
@@ -192,10 +197,7 @@ struct PlaylistViewModelFeedHideTests {
         mock.playlistVideosResult = VideoGroup(title: "Playlist", videos: videos)
         let vm = PlaylistViewModel(api: mock, queueLoader: EmptyQueueLoader())
         vm.load(playlistId: "pl_test_123")
-        let deadline = Date().addingTimeInterval(2)
-        while vm.videos.isEmpty && Date() < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        await waitUntil { !vm.videos.isEmpty }
         return vm
     }
 
@@ -209,7 +211,8 @@ struct PlaylistViewModelFeedHideTests {
         ])
         #expect(vm.videos.count == 2)
 
-        await postHideVideoAndWait(id: id2)
+        postHideVideo(id: id2)
+        await waitUntil { vm.videos.count == 1 }
 
         #expect(vm.videos.count == 1)
         #expect(vm.videos.first?.id == id1)
@@ -226,7 +229,8 @@ struct PlaylistViewModelFeedHideTests {
         ])
         #expect(vm.videos.count == 3)
 
-        await postHideChannelAndWait(id: ch1)
+        postHideChannel(id: ch1)
+        await waitUntil { vm.videos.count == 1 }
 
         #expect(vm.videos.count == 1)
         #expect(vm.videos.first?.channelId == ch2)

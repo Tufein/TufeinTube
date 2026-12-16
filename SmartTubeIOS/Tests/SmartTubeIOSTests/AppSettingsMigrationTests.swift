@@ -84,10 +84,10 @@ struct AppSettingsMigrationTests {
         #expect(settings.preferH264 == true)
         #expect(settings.iCloudSyncEnabled == true)
 
-        // Missing field must decode to 0 (the pre-migration sentinel)
+        // Migrated settings are stamped with the current schema version
         #expect(
-            settings.settingsVersion == 0,
-            "Old JSON without settingsVersion should decode as 0 (migration sentinel), not fail")
+            settings.settingsVersion == 2,
+            "Old JSON without settingsVersion should migrate to the current settingsVersion (2)")
     }
 
     // MARK: - Type-mismatched field → default for that field, others preserved
@@ -141,7 +141,7 @@ struct AppSettingsMigrationTests {
         // All other stored values must survive
         #expect(settings.preferredQuality == .q720)
         #expect(settings.playbackSpeed == 2.0)
-        #expect(settings.settingsVersion == 1)
+        #expect(settings.settingsVersion == 2)
     }
 
     // MARK: - Round-trip: encode then decode preserves all values
@@ -167,7 +167,7 @@ struct AppSettingsMigrationTests {
         original.sponsorBlockEnabled = false
         original.deArrowEnabled = true
         original.iCloudSyncEnabled = true
-        original.settingsVersion = 1
+        original.settingsVersion = 2
 
         let encoded = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
@@ -205,6 +205,6 @@ struct AppSettingsMigrationTests {
         #expect(settings.autoplayEnabled == defaults.autoplayEnabled)
         #expect(settings.seekBackSeconds == defaults.seekBackSeconds)
         #expect(settings.sponsorBlockEnabled == defaults.sponsorBlockEnabled)
-        #expect(settings.settingsVersion == 0, "Empty JSON should yield settingsVersion=0 (migration sentinel)")
+        #expect(settings.settingsVersion == 2, "Empty JSON should yield the current settingsVersion (2)")
     }
 }

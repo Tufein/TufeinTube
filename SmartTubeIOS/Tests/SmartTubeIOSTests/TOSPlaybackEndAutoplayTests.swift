@@ -20,20 +20,27 @@ import Testing
 @MainActor
 struct TOSPlaybackEndAutoplayTests {
 
+    @MainActor
+    private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            await Task.yield()
+        }
+    }
+
     @Test("Queue context advances unconditionally, even with Autoplay disabled")
     func queueContextAdvancesRegardlessOfAutoplaySetting() async throws {
-        await CurrentQueueStore.shared.clear()
-        defer { Task { await CurrentQueueStore.shared.clear() } }
-
+        let store = CurrentQueueStore(suiteName: "test-tos-queue-\(UUID().uuidString)")
         let queuedVideo = Video(id: "tos-queued-1", title: "Queued", channelTitle: "Ch")
         let nextVideo = Video(id: "tos-queued-2", title: "Next Queued", channelTitle: "Ch")
-        await CurrentQueueStore.shared.replaceAll(with: [queuedVideo, nextVideo])
+        await store.replaceAll(with: [queuedVideo, nextVideo])
 
         let vm = TOSPlayerViewModel(
             videoId: queuedVideo.id,
             playlistId: CurrentQueueStore.playlistID,
             playlistIndex: 0,
-            api: InnerTubeAPI()
+            api: InnerTubeAPI(),
+            queueStore: store
         )
         var settings = AppSettings()
         settings.autoplayEnabled = false
@@ -45,17 +52,9 @@ struct TOSPlaybackEndAutoplayTests {
 
         vm.handlePlaybackEnd()
 
-        // playNext()'s queue path spawns a Task that awaits CurrentQueueStore — poll.
-        var fired = false
-        for _ in 0..<50 {
-            if advancedTo != nil {
-                fired = true
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntil { advancedTo != nil }
 
-        #expect(fired, "Queue continuation must happen even when Autoplay is disabled")
+        #expect(advancedTo != nil, "Queue continuation must happen even when Autoplay is disabled")
         #expect(advancedTo?.id == nextVideo.id)
     }
 
