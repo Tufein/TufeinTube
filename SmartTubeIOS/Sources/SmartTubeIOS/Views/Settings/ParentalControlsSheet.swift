@@ -5,9 +5,8 @@ import SwiftUI
 //
 // Handles all three PIN-management flows from SettingsView's "Parental Controls"
 // section: setting a PIN for the first time, changing it, and removing it. Change and
-// remove both require the *current* PIN first — otherwise anyone with the app open
-// (which is exactly who this feature is meant to gate) could clear the lock without
-// knowing the PIN, defeating the point.
+// remove both require the *current* PIN (or biometrics when enabled) first — otherwise
+// anyone with the app open could clear the lock without knowing the PIN.
 
 enum ParentalControlsMode: Identifiable, Hashable {
     case set
@@ -30,6 +29,7 @@ struct ParentalControlsSheet: View {
 
     @State private var step: Step
     @State private var errorMessage: String?
+    @State private var isAuthenticating = false
 
     init(mode: ParentalControlsMode) {
         self.mode = mode
@@ -39,6 +39,7 @@ struct ParentalControlsSheet: View {
     var body: some View {
         NavigationStack {
             content
+                .padding()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -51,27 +52,21 @@ struct ParentalControlsSheet: View {
     private var content: some View {
         switch step {
         case .verifyCurrent:
-            PINKeypadView(
-                title: "Enter Current PIN",
-                errorMessage: errorMessage
-            ) { pin in
-                guard SettingsPINHasher.hash(pin) == store.settings.settingsPINHash else {
-                    errorMessage = "Incorrect PIN"
-                    return
+            VStack(spacing: DesignTokens.Spacing.xl) {
+                PINKeypadView(
+                    title: "Enter Current PIN",
+                    errorMessage: errorMessage
+                ) { pin in
+                    guard SettingsPINHasher.hash(pin) == store.settings.settingsPINHash else {
+                        errorMessage = "Incorrect PIN"
+                        return
+                    }
+                    errorMessage = nil
+                    handleVerified()
                 }
-                errorMessage = nil
-                switch mode {
-                case .change:
-                    step = .enterNew
-                case .remove:
-                    store.settings.settingsPINHash = nil
-                    dismiss()
-                case .set:
-                    break  // unreachable — .set starts at .enterNew
-                }
+                .accessibilityIdentifier(AccessibilityID.ParentalControls.verifyCurrent)
+                biometricUnlockButton
             }
-            .accessibilityIdentifier("parentalControls.verifyCurrent")
-
         case .enterNew:
             PINKeypadView(
                 title: "Enter New PIN",
@@ -80,7 +75,7 @@ struct ParentalControlsSheet: View {
                 errorMessage = nil
                 step = .confirmNew(firstPIN: pin)
             }
-            .accessibilityIdentifier("parentalControls.enterNew")
+            .accessibilityIdentifier(AccessibilityID.ParentalControls.enterNew)
 
         case .confirmNew(let firstPIN):
             PINKeypadView(
@@ -95,7 +90,50 @@ struct ParentalControlsSheet: View {
                 store.settings.settingsPINHash = SettingsPINHasher.hash(pin)
                 dismiss()
             }
-            .accessibilityIdentifier("parentalControls.confirmNew")
+            .accessibilityIdentifier(AccessibilityID.ParentalControls.confirmNew)
+        }
+    }
+
+    @ViewBuilder
+    private var biometricUnlockButton: some View {
+        if store.settings.useBiometricsForSettingsLock, BiometricAuthService.shared.isAvailable {
+            Button {
+                Task { await authenticateWithBiometrics() }
+            } label: {
+                Label(
+                    "Use \(BiometricAuthService.shared.displayName)",
+                    systemImage: BiometricAuthService.shared.symbolName
+                )
+            }
+            .disabled(isAuthenticating)
+            .accessibilityIdentifier(AccessibilityID.ParentalControls.biometricButton)
+        }
+    }
+
+    @MainActor
+    private func authenticateWithBiometrics() async {
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        let authenticated = await BiometricAuthService.shared.authenticate(
+            reason: "Verify your identity to change parental controls"
+        )
+        if authenticated {
+            errorMessage = nil
+            handleVerified()
+        }
+    }
+
+    @MainActor
+    private func handleVerified() {
+        switch mode {
+        case .change:
+            step = .enterNew
+        case .remove:
+            store.settings.settingsPINHash = nil
+            store.settings.appLockEnabled = false
+            dismiss()
+        case .set:
+            break  // unreachable — .set starts at .enterNew
         }
     }
 }

@@ -39,7 +39,8 @@ let videoGridRowSpacing: CGFloat = 20
 /// Fixed (not adaptive) columns avoid the rotation hit-test mismatch of issue #82.
 func videoGridColumns(_ settings: AppSettings, landscape: Bool) -> [GridItem] {
     let count = landscape ? settings.gridColumnsLandscape : settings.gridColumnsPortrait
-    return Array(repeating: GridItem(.flexible(), spacing: videoGridRowSpacing), count: count)
+    let spacing = settings.density == .compact ? DesignTokens.Spacing.md : videoGridRowSpacing
+    return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
 }
 #endif
 

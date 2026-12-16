@@ -39,6 +39,7 @@ struct AppEntry: App {
     @State private var cardDownloadService: VideoDownloadService
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     #if os(iOS)
     @State private var watchLaterAlert: WatchLaterAlert?
     private struct WatchLaterAlert: Identifiable {
@@ -257,9 +258,9 @@ struct AppEntry: App {
                     .environment(browseViewModel)
                     .environment(settingsStore)
                     .environment(\.innerTubeAPI, api)
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(settingsStore.settings.themeName.colorScheme)
                     .tint(settingsStore.settings.accentColor.color)
-                    .background(Color(red: 0.024, green: 0.031, blue: 0.051))
+                    .background(settingsStore.settings.themeName.background(scheme: colorScheme).ignoresSafeArea())
                     #if ENABLE_DOWNLOADS
                     .environment(cardDownloadService)
                     #endif

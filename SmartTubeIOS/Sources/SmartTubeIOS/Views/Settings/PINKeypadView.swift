@@ -3,44 +3,58 @@ import SwiftUI
 // MARK: - PINKeypadView (#126)
 //
 // Reusable 4-digit PIN entry: dot progress indicator + on-screen numeric keypad.
-// Used both by SettingsPINLockView (verifying an existing PIN to unlock Settings) and
-// ParentalControlsSheet (setting/changing/removing the PIN) — built as on-screen buttons
-// rather than a TextField/keyboard so behavior is identical on iOS, macOS and tvOS
-// (a tvOS on-screen keyboard for a numeric PIN is a poor, slow experience with the
-// focus engine; this reads exactly like every other tvOS/iOS PIN pad).
+// Used by SettingsPINLockView, AppLockView and ParentalControlsSheet — built as
+// on-screen buttons rather than a TextField/keyboard so behavior is identical on
+// iOS, macOS and tvOS (a tvOS on-screen keyboard for a numeric PIN is a poor,
+// slow experience with the focus engine; this reads like every other PIN pad).
 
 struct PINKeypadView: View {
     let title: String
-    var subtitle: String? = nil
-    var errorMessage: String? = nil
+    let subtitle: String?
+    let errorMessage: String?
     /// Fired once exactly `pinLength` digits have been entered. The caller is
-    /// responsible for calling `clear()` (via the returned reset) if the PIN was wrong.
+    /// responsible for clearing the pad if the PIN was wrong (via errorMessage change).
     let onSubmit: (String) -> Void
 
     private let pinLength = 4
 
     @State private var digits: [Int] = []
 
+    init(
+        title: String,
+        subtitle: String? = nil,
+        errorMessage: String? = nil,
+        onSubmit: @escaping (String) -> Void
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.errorMessage = errorMessage
+        self.onSubmit = onSubmit
+    }
+
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
+        VStack(spacing: DesignTokens.Spacing.xl) {
+            VStack(spacing: DesignTokens.Spacing.sm) {
                 Text(title)
                     .font(.title2.bold())
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.subheadline)
                         .foregroundStyle(.red)
-                        .accessibilityIdentifier("pinKeypad.errorMessage")
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier(AccessibilityID.PINKeypad.errorMessage)
                 }
             }
-            .multilineTextAlignment(.center)
 
-            HStack(spacing: 16) {
+            HStack(spacing: DesignTokens.Spacing.lg) {
                 ForEach(0..<pinLength, id: \.self) { index in
                     Circle()
                         .strokeBorder(.secondary, lineWidth: 1.5)
@@ -48,7 +62,10 @@ struct PINKeypadView: View {
                         .frame(width: 16, height: 16)
                 }
             }
-            .accessibilityIdentifier("pinKeypad.dots")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("PIN entry")
+            .accessibilityValue("\(digits.count) of \(pinLength) digits entered")
+            .accessibilityIdentifier(AccessibilityID.PINKeypad.dots)
 
             keypad
         }
@@ -65,9 +82,9 @@ struct PINKeypadView: View {
             [7, 8, 9],
             [nil, 0, -1],  // -1 == delete
         ]
-        return VStack(spacing: 16) {
+        return VStack(spacing: DesignTokens.Spacing.lg) {
             ForEach(rows.indices, id: \.self) { rowIndex in
-                HStack(spacing: 16) {
+                HStack(spacing: DesignTokens.Spacing.lg) {
                     ForEach(rows[rowIndex].indices, id: \.self) { colIndex in
                         keyButton(for: rows[rowIndex][colIndex])
                     }
@@ -81,6 +98,7 @@ struct PINKeypadView: View {
         switch value {
         case nil:
             Color.clear.frame(width: 64, height: 64)
+                .accessibilityHidden(true)
         case -1:
             Button {
                 guard !digits.isEmpty else { return }
@@ -89,18 +107,24 @@ struct PINKeypadView: View {
                 Image(systemName: "delete.left")
                     .font(.title2)
                     .frame(width: 64, height: 64)
+                    .contentShape(Rectangle())
             }
-            .accessibilityIdentifier("pinKeypad.delete")
+            .accessibilityLabel("Delete digit")
+            .accessibilityIdentifier(AccessibilityID.PINKeypad.delete)
         case .some(let digit):
             Button {
                 appendDigit(digit)
             } label: {
                 Text("\(digit)")
                     .font(.title2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .frame(width: 64, height: 64)
                     .background(Circle().fill(.secondary.opacity(0.15)))
+                    .contentShape(Rectangle())
             }
-            .accessibilityIdentifier("pinKeypad.digit\(digit)")
+            .accessibilityLabel("Digit \(digit)")
+            .accessibilityIdentifier(AccessibilityID.PINKeypad.digit(digit))
         }
     }
 

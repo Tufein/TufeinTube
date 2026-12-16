@@ -13,4 +13,9 @@ extension AppSettings.ThemeName {
     public var isOLED: Bool {
         self == .oled
     }
+
+    /// Resolved theme background color for the current system color scheme.
+    public func background(scheme: ColorScheme) -> Color {
+        AppTheme.resolve(themeName: self, systemScheme: scheme).background
+    }
 }

@@ -35,9 +35,11 @@ public final class SettingsStore {
     public var useTOSPlayerOnIOS: Bool = true
 
     private static let key = "smarttube_app_settings"
+    private let defaults: UserDefaults
 
-    public init() {
-        if let data = UserDefaults.standard.data(forKey: Self.key),
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.key),
             let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
         {
             self.settings = decoded
@@ -75,13 +77,33 @@ public final class SettingsStore {
 
     private func save() {
         if let data = try? JSONEncoder().encode(settings) {
-            UserDefaults.standard.set(data, forKey: Self.key)
+            defaults.set(data, forKey: Self.key)
         }
         iCloudSyncManager.shared.syncEnabled = settings.iCloudSyncEnabled
     }
 
     public func reset() {
         settings = AppSettings()
+    }
+
+    /// Restores one logical Settings section to its defaults, leaving all other
+    /// preferences (and the parental-control PIN hash) untouched.
+    public func resetSection(_ section: SettingsSection) {
+        var updated = settings
+        updated.reset(section)
+        settings = updated
+    }
+
+    /// Exports current settings as versioned JSON. The PIN hash is excluded.
+    public func exportSettingsData() throws -> Data {
+        try SettingsTransferCodec.encodeExport(settings: settings)
+    }
+
+    /// Validates and imports a settings export, preserving this device's PIN hash.
+    public func importSettingsData(_ data: Data) throws {
+        let imported = try SettingsTransferCodec.decodeImport(data, preservingPINHash: settings.settingsPINHash)
+        settings = imported
+        settingsLog.notice("Settings imported from backup")
     }
 }
 

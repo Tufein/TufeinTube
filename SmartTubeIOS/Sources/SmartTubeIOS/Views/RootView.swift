@@ -14,6 +14,9 @@ public struct RootView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(BrowseViewModel.self) private var browseVM
     @Environment(\.innerTubeAPI) private var api
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Shared download service — observed here so the completion alert is shown
     /// at a stable level unaffected by context menu dismiss animations on cards.
     #if ENABLE_DOWNLOADS
@@ -21,14 +24,40 @@ public struct RootView: View {
     #endif
     @State private var cardDownloadAlertItem: DownloadAlertItem?
     @State private var isLandscapeLayout = false
+    /// `nil` until the cold-start lock decision has run, preventing a flash of
+    /// unlocked content before `onAppear` evaluates the app lock.
+    @State private var isAppLocked: Bool?
+    @State private var wasBackgrounded = false
+    @State private var showOnboarding = false
     #if os(iOS)
     @State private var showIntro = true
     #endif
 
     public init() {}
 
+    private var theme: AppTheme {
+        AppTheme.resolve(themeName: store.settings.themeName, systemScheme: colorScheme)
+    }
+
+    private var suppressesOnboardingForUITesting: Bool {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--uitesting-show-onboarding") || args.contains("--show-onboarding") {
+            return false
+        }
+        if args.contains("--uitesting") || args.contains(where: { $0.hasPrefix("--uitesting-") }) {
+            return true
+        }
+        let env = ProcessInfo.processInfo.environment
+        if env["XCTestConfigurationFilePath"] != nil
+            || env["XCTestBundlePath"] != nil
+            || env["XCTestSessionIdentifier"] != nil
+        {
+            return true
+        }
+        return false
+    }
+
     public var body: some View {
-        @Bindable var browseVM = browseVM
         // Explicitly read cardDownloadService.state in body so SwiftUI's
         // @Observable tracking engine registers this view as a subscriber.
         // Without this, onChange(of: cardDownloadService.state) may not fire
@@ -37,22 +66,79 @@ public struct RootView: View {
         let _ = cardDownloadService.state
         #endif
         Group {
-            #if os(tvOS)
-            MainTVTabView()
-            #elseif os(macOS)
-            MainSidebarView()
-            #else
-            MainTabView()
-            #endif
+            if isAppLocked == true {
+                AppLockView(expectedHash: store.settings.settingsPINHash ?? "") {
+                    DesignTokens.Motion.perform(
+                        reduceMotion: reduceMotion,
+                        animation: .easeInOut(duration: 0.2)
+                    ) {
+                        isAppLocked = false
+                    }
+                }
+            } else if isAppLocked == false {
+                rootContent
+            } else {
+                theme.background.ignoresSafeArea()
+            }
         }
-        .environment(\.isLandscapeLayout, isLandscapeLayout)
-        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscapeLayout = $0 }
         .tint(store.settings.accentColor.color)
-        #if os(iOS)
-        .preferredColorScheme(.dark)
-        .overlay { introOverlay }
-        #else
         .preferredColorScheme(store.settings.themeName.colorScheme)
+        .background(theme.background.ignoresSafeArea())
+        .onAppear {
+            if isAppLocked == nil {
+                isAppLocked = AppLockPolicy.shouldLockOnColdStart(
+                    appLockEnabled: store.settings.appLockEnabled,
+                    pinHash: store.settings.settingsPINHash
+                )
+            }
+            if isAppLocked == false, !store.settings.hasCompletedOnboarding, !suppressesOnboardingForUITesting {
+                showOnboarding = true
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .background:
+                wasBackgrounded = true
+            case .active:
+                if wasBackgrounded {
+                    wasBackgrounded = false
+                    if AppLockPolicy.shouldLockOnActivation(
+                        appLockEnabled: store.settings.appLockEnabled,
+                        pinHash: store.settings.settingsPINHash,
+                        wasBackgrounded: true
+                    ) {
+                        isAppLocked = true
+                    }
+                }
+            default:
+                break
+            }
+        }
+        .onChange(of: isAppLocked) { _, locked in
+            if locked == false, !store.settings.hasCompletedOnboarding, !suppressesOnboardingForUITesting {
+                showOnboarding = true
+            }
+        }
+        .onChange(of: store.settings.hasCompletedOnboarding) { _, completed in
+            if !completed, isAppLocked == false, !suppressesOnboardingForUITesting {
+                showOnboarding = true
+            }
+        }
+        #if os(macOS)
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView {
+                showOnboarding = false
+            }
+            .environment(store)
+            .frame(minWidth: 560, minHeight: 620)
+        }
+        #else
+        .fullScreenCover(isPresented: $showOnboarding) {
+            OnboardingView {
+                showOnboarding = false
+            }
+            .environment(store)
+        }
         #endif
         #if !os(tvOS) && ENABLE_DOWNLOADS
         .onChange(of: cardDownloadService.state) { _, newState in
@@ -86,14 +172,35 @@ public struct RootView: View {
             Text(item.message)
         }
         #endif
+    }
+
+    @ViewBuilder
+    private var rootContent: some View {
+        @Bindable var browseVM = browseVM
+        Group {
+            #if os(tvOS)
+            MainTVTabView()
+            #elseif os(macOS)
+            MainSidebarView()
+            #else
+            MainTabView()
+            #endif
+        }
+        .environment(\.isLandscapeLayout, isLandscapeLayout)
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width > $0.size.height
+        } action: {
+            isLandscapeLayout = $0
+        }
         #if os(iOS)
+        .overlay { introOverlay }
         // Deep link is handled by MainTabView.onChange(of: browseVM.deepLinkedVideo)
         // which calls playerRouter.open(video:api:). No landscapePlayerCover needed here.
         #elseif !os(macOS) && !os(tvOS)
         .fullScreenCover(item: $browseVM.deepLinkedVideo) { video in
             PlayerView(video: video, api: api)
-                .environment(store)
-                .environment(auth)
+            .environment(store)
+            .environment(auth)
         }
         #endif
     }
@@ -103,8 +210,13 @@ public struct RootView: View {
     private var introOverlay: some View {
         Group {
             if showIntro {
-                TufeinAnimatedSplashView {
-                    withAnimation(.easeInOut(duration: 0.42)) {
+                TufeinAnimatedSplashView(
+                    background: store.settings.themeName.isOLED ? AppTheme.oled.background : AppTheme.dark.background
+                ) {
+                    DesignTokens.Motion.perform(
+                        reduceMotion: reduceMotion,
+                        animation: .easeInOut(duration: 0.42)
+                    ) {
                         showIntro = false
                     }
                 }
@@ -115,256 +227,6 @@ public struct RootView: View {
     #endif
 
 }
-
-#if os(iOS)
-// MARK: - TufeinAnimatedSplashView
-
-/// Meerfasige geanimeerde splashscreen:
-/// 1. Ademende ambient rood/mint nevel-gloed + donkere ruimte-achtergrond
-/// 2. Mintkleurige orbit-ring tekent zichzelf rondom de capsule terwijl de satelliet draait
-/// 3. Rode YouTube-play-capsule veert op met glanzende lichtflits (shimmer) en fonkelende sterren
-/// 4. "TufeinTube" + Liquid Glass "AD-FREE · SPONSORBLOCK" pil schuiven vloeiend omhoog
-private struct TufeinAnimatedSplashView: View {
-    let onFinish: () -> Void
-
-    @State private var cardScale: CGFloat = 0.52
-    @State private var cardRotation: Double = -12
-    @State private var playIconScale: CGFloat = 0.2
-    @State private var orbitTrim: CGFloat = 0.0
-    @State private var satelliteAngle: Double = -35
-    @State private var glowPulse = false
-    @State private var shimmerOffset: CGFloat = -160
-    @State private var starsScale: CGFloat = 0.01
-    @State private var starsRotation: Double = -45
-    @State private var textOpacity: Double = 0
-    @State private var textOffset: CGFloat = 18
-
-    private let darkBG = Color(red: 0.024, green: 0.031, blue: 0.051)
-    private let mint = Color(red: 0.369, green: 0.918, blue: 0.831)
-    private let ytRed = Color(red: 1.0, green: 0.0, blue: 0.2)
-    private let gold = Color(red: 1.0, green: 0.82, blue: 0.40)
-
-    var body: some View {
-        ZStack {
-            darkBG.ignoresSafeArea()
-
-            // Ambient Liquid Glass aurora glows
-            ZStack {
-                Circle()
-                    .fill(ytRed.opacity(glowPulse ? 0.28 : 0.14))
-                    .frame(width: 260, height: 260)
-                    .offset(x: -30, y: -50)
-                    .blur(radius: 50)
-
-                Circle()
-                    .fill(mint.opacity(glowPulse ? 0.26 : 0.12))
-                    .frame(width: 240, height: 240)
-                    .offset(x: 45, y: -15)
-                    .blur(radius: 48)
-            }
-
-            VStack(spacing: 28) {
-                ZStack {
-                    // Diepe cirkelbasis achter het logo
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 0.09, green: 0.18, blue: 0.26),
-                                    Color(red: 0.05, green: 0.10, blue: 0.16).opacity(0.4),
-                                ],
-                                center: .center,
-                                startRadius: 10,
-                                endRadius: 85
-                            )
-                        )
-                        .frame(width: 156, height: 156)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                        )
-                        .scaleEffect(cardScale * 0.96)
-
-                    // Geanimeerde mintkleurige orbit-ring (achter/om de play-capsule)
-                    Ellipse()
-                        .trim(from: 0, to: orbitTrim)
-                        .stroke(
-                            LinearGradient(
-                                colors: [mint.opacity(0.25), mint, Color.white.opacity(0.9), mint],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ),
-                            style: StrokeStyle(lineWidth: 4.2, lineCap: .round)
-                        )
-                        .frame(width: 196, height: 74)
-                        .rotationEffect(.degrees(-18))
-                        .shadow(color: mint.opacity(0.55), radius: 10)
-
-                    // Rode YouTube Play-capsule met Liquid Glass rand en shimmer
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 1.0, green: 0.08, blue: 0.26),
-                                        ytRed,
-                                        Color(red: 0.80, green: 0.0, blue: 0.15),
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 146, height: 100)
-                            .overlay {
-                                // Diagonale licht-shimmer over de glazen play-knop
-                                Rectangle()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                .clear,
-                                                .white.opacity(0.32),
-                                                .clear,
-                                            ],
-                                            startPoint: .leading,
-                                            endPoint: .trailing
-                                        )
-                                    )
-                                    .frame(width: 54, height: 160)
-                                    .rotationEffect(.degrees(24))
-                                    .offset(x: shimmerOffset)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: [
-                                                .white.opacity(0.42),
-                                                .white.opacity(0.10),
-                                                mint.opacity(0.35),
-                                            ],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 1.5
-                                    )
-                            )
-                            .shadow(color: ytRed.opacity(0.52), radius: 22, x: 0, y: 10)
-
-                        // Witte Play-driehoek
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 42, weight: .bold))
-                            .foregroundStyle(.white)
-                            .offset(x: 3)
-                            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
-                            .scaleEffect(playIconScale)
-                    }
-                    .scaleEffect(cardScale)
-                    .rotationEffect(.degrees(cardRotation))
-
-                    // Draaiende mint-satelliet op de orbit-baan
-                    Circle()
-                        .fill(mint)
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.75), lineWidth: 1.5))
-                        .shadow(color: mint, radius: 8)
-                        .offset(
-                            x: 98 * cos(satelliteAngle * .pi / 180),
-                            y: 37 * sin(satelliteAngle * .pi / 180)
-                        )
-                        .rotationEffect(.degrees(-18))
-                        .opacity(Double(orbitTrim))
-
-                    // Fonkelende sterretjes
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(gold)
-                        .shadow(color: gold.opacity(0.7), radius: 8)
-                        .offset(x: -74, y: -64)
-                        .scaleEffect(starsScale)
-                        .rotationEffect(.degrees(starsRotation))
-
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color(red: 1.0, green: 0.61, blue: 0.68))
-                        .offset(x: 72, y: 58)
-                        .scaleEffect(starsScale)
-                        .rotationEffect(.degrees(-starsRotation))
-                }
-
-                // Titel + Liquid Glass SponsorBlock badge
-                VStack(spacing: 10) {
-                    Text("TufeinTube")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .tracking(0.4)
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "shield.lefthalf.filled.badge.checkmark")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(mint)
-                        Text("LIQUID GLASS · AD-FREE · SPONSORBLOCK")
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                            .tracking(0.8)
-                            .foregroundStyle(.white.opacity(0.88))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [mint.opacity(0.55), Color.white.opacity(0.15)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1
-                            )
-                    )
-                }
-                .opacity(textOpacity)
-                .offset(y: textOffset)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onFinish()
-        }
-        .task {
-            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                glowPulse = true
-            }
-            withAnimation(.spring(response: 0.58, dampingFraction: 0.68)) {
-                cardScale = 1.0
-                cardRotation = 0
-            }
-            withAnimation(.spring(response: 0.52, dampingFraction: 0.62).delay(0.10)) {
-                playIconScale = 1.0
-            }
-            withAnimation(.easeOut(duration: 0.72).delay(0.08)) {
-                orbitTrim = 1.0
-            }
-            withAnimation(.easeInOut(duration: 1.15)) {
-                satelliteAngle = 25
-            }
-            withAnimation(.spring(response: 0.50, dampingFraction: 0.60).delay(0.22)) {
-                starsScale = 1.0
-                starsRotation = 0
-            }
-            withAnimation(.easeInOut(duration: 0.65).delay(0.28)) {
-                shimmerOffset = 160
-            }
-            withAnimation(.easeOut(duration: 0.45).delay(0.18)) {
-                textOpacity = 1.0
-                textOffset = 0
-            }
-            try? await Task.sleep(nanoseconds: 1_550_000_000)
-            onFinish()
-        }
-    }
-}
-#endif
 
 // MARK: - AppSection
 
@@ -524,8 +386,8 @@ struct MainTabView: View {
                 VStack(spacing: 0) {
                     MiniPlayerView()
                     Color.clear
-                        .frame(height: tabBarBottomInset)
-                        .allowsHitTesting(false)
+                    .frame(height: tabBarBottomInset)
+                    .allowsHitTesting(false)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .animation(.easeInOut(duration: 0.2), value: playerState.presentation)
@@ -566,7 +428,8 @@ struct MainTabView: View {
                 // work there. The standard player plays with the app's own sign-in, so
                 // this one error still falls back to it on iOS.
                 if tosState.vm?.playerError == .signInRequired {
-                    rootLog.notice("[RootView] TOS sign-in required for videoId=\(video.id) — opening the standard player")
+                    rootLog.notice(
+                        "[RootView] TOS sign-in required for videoId=\(video.id) — opening the standard player")
                     tosState.markFallback(videoId: video.id)
                     playerRouter.open(video: video, api: api)
                     return
