@@ -76,15 +76,19 @@ public struct BrowseView: View {
 
     private var content: some View {
         let isShorts = vm.currentSection.type == .shorts
-        let hideShorts = settings.settings.hideShorts
+        let currentSettings = settings.settings
+        let filterPolicy = ContentFilterPolicy(settings: currentSettings)
+        let hideShorts = currentSettings.hideShorts
         let axis: Axis.Set = isShorts ? .vertical : .horizontal
 
-        // Flatten all video groups into a single ordered list, filtering hidden shorts.
+        // Flatten all video groups into a single ordered list, filtering hidden shorts
+        // and content-filter matches.
         // Non-Shorts chips show portrait cards in a horizontal shelf; the Shorts chip
         // shows them in a vertical scrolling layout.
-        let allVideos: [Video] = vm.videoGroups
-            .flatMap(\.videos)
-            .filter { !hideShorts || !$0.isShort }
+        let allVideos: [Video] = filterPolicy.filter(
+            vm.videoGroups
+                .flatMap(\.videos)
+                .filter { !hideShorts || !$0.isShort })
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {

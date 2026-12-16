@@ -28,7 +28,20 @@ extension TOSPlayerViewModel {
     /// How long to wait after a failed tracking-URL resolution before trying again.
     static let trackingResolveRetryInterval: TimeInterval = 300
 
+    /// VX-01: true when this session must not write local history, resume
+    /// positions or YouTube watchtime pings (global incognito, history disabled,
+    /// or per-video incognito).
+    var isHistorySuppressed: Bool {
+        HistoryRecordingPolicy.isSuppressed(settings: settings, perVideoIncognito: isIncognito)
+    }
+
     func ensureTrackingSession() async {
+        // Also reached from TOSPlayerViewModel.pause(), whose guard lives in the
+        // main view-model file; sync the tracker's defense-in-depth flag before
+        // any checkpoint can run so global incognito suppresses that write too.
+        let suppressed = isHistorySuppressed
+        tracker.setHistorySuppressed(suppressed)
+        guard !suppressed else { return }
         guard !tracker.hasTrackingSession else { return }
         if let task = trackingSessionTask {
             await task.value
@@ -61,20 +74,28 @@ extension TOSPlayerViewModel {
     /// `PlaybackViewModel+Loading.swift`'s load()/prefetch path, collapsed into one
     /// step since this view model never switches videos in place.
     func beginWatchtimeTracking() {
-        guard !isIncognito else {
-            tosLog.debug("[watchtime] incognito — skipping tracker session for \(self.videoId)")
+        guard HistoryRecordingPolicy.allowsRecording(settings: settings, perVideoIncognito: isIncognito)
+        else {
+            tracker.setHistorySuppressed(true)
+            if isIncognito {
+                tosLog.debug("[watchtime] incognito — skipping tracker session for \(self.videoId)")
+            } else if settings.incognitoModeEnabled {
+                tosLog.debug("[watchtime] global incognito — skipping tracker session for \(self.videoId)")
+            } else {
+                tosLog.debug("[watchtime] history disabled — skipping tracker session")
+            }
             return
         }
-        guard settings.historyState == .enabled else {
-            tosLog.debug("[watchtime] history disabled — skipping tracker session")
-            return
+        tracker.setHistorySuppressed(false)
+        // #150: on-device history (see LocalWatchHistoryStore). The policy guard
+        // above already covers per-video incognito, global incognito, and history
+        // disabled.
+        if HistoryRecordingPolicy.allowsLocalHistory(settings: settings, perVideoIncognito: isIncognito) {
+            LocalWatchHistoryStore.shared.record(
+                Video(
+                    id: videoId, title: videoTitle, channelTitle: channelTitle, channelId: channelId,
+                    thumbnailURL: thumbnailURL))
         }
-        // #150: on-device history (see LocalWatchHistoryStore). Guards above already cover
-        // Incognito / history disabled.
-        LocalWatchHistoryStore.shared.record(
-            Video(
-                id: videoId, title: videoTitle, channelTitle: channelTitle, channelId: channelId,
-                thumbnailURL: thumbnailURL))
         // No prior session in this instance's lifetime — flushPosition/flushDuration
         // of 0 means the returned flush closure is a guaranteed no-op (oldVideoId is
         // empty), exactly like the very first transition() call in a fresh
@@ -127,7 +148,14 @@ extension TOSPlayerViewModel {
     /// Throttled watch-history checkpoint driven by the player's tick, so progress
     /// survives a crash or app kill instead of only being written on dismiss.
     func checkpointIfDue() {
-        guard !isIncognito, settings.historyState == .enabled, duration > 0 else { return }
+        guard HistoryRecordingPolicy.allowsRecording(settings: settings, perVideoIncognito: isIncognito),
+            duration > 0
+        else {
+            if !HistoryRecordingPolicy.allowsRecording(settings: settings, perVideoIncognito: isIncognito) {
+                tracker.setHistorySuppressed(true)
+            }
+            return
+        }
         let pos = currentTime
         let dur = duration
         Task {
@@ -137,7 +165,14 @@ extension TOSPlayerViewModel {
     }
 
     func recordSeek(to target: Double, from position: Double) {
-        guard !isIncognito, settings.historyState == .enabled, duration > 0 else { return }
+        guard HistoryRecordingPolicy.allowsRecording(settings: settings, perVideoIncognito: isIncognito),
+            duration > 0
+        else {
+            if !HistoryRecordingPolicy.allowsRecording(settings: settings, perVideoIncognito: isIncognito) {
+                tracker.setHistorySuppressed(true)
+            }
+            return
+        }
         let dur = duration
         Task {
             await self.ensureTrackingSession()
@@ -152,7 +187,12 @@ extension TOSPlayerViewModel {
     /// only ever *read* a saved position once at startup (TOSPlayerView.task) and never
     /// wrote one back, so progress was lost on every close.
     func saveProgress() {
-        guard !isIncognito, settings.historyState == .enabled, duration > 0 else {
+        guard HistoryRecordingPolicy.allowsRecording(settings: settings, perVideoIncognito: isIncognito),
+            duration > 0
+        else {
+            if !HistoryRecordingPolicy.allowsRecording(settings: settings, perVideoIncognito: isIncognito) {
+                tracker.setHistorySuppressed(true)
+            }
             return
         }
         let pos = currentTime

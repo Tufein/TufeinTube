@@ -120,7 +120,12 @@ extension PlaybackViewModel {
         // Report watchtime for the video being replaced before tearing it down.
         // This is the only opportunity when switching via load() directly (e.g. autoplay),
         // since stop()/suspend() are not called in that path.
-        if settings.historyState == .enabled, duration > 0 {
+        // VX-01: global incognito / history disabled suppresses both the flush and
+        // the new session; the tracker's suppression flag is defense-in-depth for
+        // any late checkpoint task already queued.
+        let historyAllowed = HistoryRecordingPolicy.allowsRecording(settings: settings)
+        tracker.setHistorySuppressed(!historyAllowed)
+        if historyAllowed, duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
             let flush = tracker.transition(
@@ -135,7 +140,7 @@ extension PlaybackViewModel {
 
         // #150: on-device history, kept alongside the account reporting (which YouTube
         // doesn't always credit for device-code sign-in).
-        if settings.historyState == .enabled {
+        if HistoryRecordingPolicy.allowsLocalHistory(settings: settings) {
             LocalWatchHistoryStore.shared.record(video)
         }
 
@@ -288,7 +293,7 @@ extension PlaybackViewModel {
         playerLog.notice(
             "[suspend] suspend() called — currentVideo=\(self.currentVideo?.id ?? "nil") currentTime=\(Int(self.currentTime))s"
         )
-        if settings.historyState == .enabled, duration > 0 {
+        if HistoryRecordingPolicy.allowsRecording(settings: settings), duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
             Task {
@@ -1180,7 +1185,7 @@ extension PlaybackViewModel {
             "[stop] stop() called — currentVideo=\(self.currentVideo?.id ?? "nil") currentTime=\(Int(self.currentTime))s isLoading=\(self.isLoading)"
         )
         // Save watch position before stopping (mirrors VideoStateController)
-        if settings.historyState == .enabled, duration > 0 {
+        if HistoryRecordingPolicy.allowsRecording(settings: settings), duration > 0 {
             let pos = self.currentTime
             let dur = self.duration
             Task {
@@ -1315,19 +1320,34 @@ extension PlaybackViewModel {
                 let minDur = settings.sponsorBlockMinSegmentDuration
                 if cached.staleFields.contains(.sponsorSegments) {
                     // Stale data was already applied in Phase 1 — revalidate silently.
+                    // VX-04: failures throw and are NOT cached as an empty segment list.
                     Task(priority: .background) { [weak self] in
                         guard let self else { return }
-                        let segments = await self.sponsorBlock.fetchSegments(videoId: videoId, categories: cats)
-                        await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
+                        do {
+                            let segments = try await self.sponsorBlock.fetchSegments(
+                                videoId: videoId, categories: cats)
+                            await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
+                        } catch {
+                            playerLog.error(
+                                "[sponsorBlock] stale revalidation failed for \(videoId) — not cached: \(error.localizedDescription)"
+                            )
+                        }
                     }
                 } else {
-                    // Full miss — fetch now and apply.
-                    var segments = await sponsorBlock.fetchSegments(videoId: videoId, categories: cats)
-                    await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
-                    guard !Task.isCancelled else { return }
-                    if minDur > 0 { segments = segments.filter { ($0.end - $0.start) >= minDur } }
-                    sponsorSegments = segments
-                    playerLog.notice("[sponsorBlock] phase2 applied \(segments.count) segments for \(videoId)")
+                    // Full miss — fetch now and apply. Failures are not cached.
+                    do {
+                        var segments = try await sponsorBlock.fetchSegments(videoId: videoId, categories: cats)
+                        await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
+                        guard !Task.isCancelled else { return }
+                        if minDur > 0 { segments = segments.filter { ($0.end - $0.start) >= minDur } }
+                        sponsorSegments = segments
+                        playerLog.notice("[sponsorBlock] phase2 applied \(segments.count) segments for \(videoId)")
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        playerLog.error(
+                            "[sponsorBlock] fetch failed for \(videoId) — not cached: \(error.localizedDescription)"
+                        )
+                    }
                 }
             }
         }

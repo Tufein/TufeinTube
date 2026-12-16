@@ -1,0 +1,321 @@
+import SmartTubeIOSCore
+import SwiftUI
+
+// MARK: - ServiceHealthView (VX-04)
+//
+// Standalone Settings sub-screen showing the health of the community-data
+// services (Return YouTube Dislike, SponsorBlock, DeArrow), their last
+// attempt/success/error timestamps, and the in-memory/disk caches with
+// per-type and global clear actions.
+//
+// UX integration: link from SettingsView with
+//   NavigationLink("Service Health") { ServiceHealthView() }
+// (or push via NavigationStack). No initializer arguments are required; the
+// view reads SettingsStore from the environment and ServiceHealthStore.shared.
+
+private enum ServiceHealthA11y {
+    static func status(_ kind: ServiceKind) -> String { "serviceHealth.status.\(kind.rawValue)" }
+    static func error(_ kind: ServiceKind) -> String { "serviceHealth.error.\(kind.rawValue)" }
+    static func retry(_ kind: ServiceKind) -> String { "serviceHealth.retry.\(kind.rawValue)" }
+    static func clearCache(_ name: String) -> String { "serviceHealth.clearCache.\(name)" }
+    static let clearAllVideoCache = "serviceHealth.clearAllVideoCache"
+    static let clearRYDCache = "serviceHealth.clearRYDCache"
+}
+
+public struct ServiceHealthView: View {
+    @Environment(SettingsStore.self) private var store
+    @State private var healthStore = ServiceHealthStore.shared
+    @State private var videoStats: VideoPreloadCacheStats?
+    @State private var rydStats: ReturnYouTubeDislikeCacheStats?
+    @State private var retryingKind: ServiceKind?
+    @State private var lastActionMessage: String?
+
+    public init() {}
+
+    public var body: some View {
+        Form {
+            servicesSection
+            videoCacheSection
+            rydCacheSection
+            if let lastActionMessage {
+                Section {
+                    Text(lastActionMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Service Health")
+        #if os(macOS)
+        .formStyle(.grouped)
+        #endif
+        .task { await refreshCaches() }
+    }
+
+    // MARK: - Services
+
+    private var servicesSection: some View {
+        Section {
+            ForEach(ServiceKind.allCases) { kind in
+                serviceHealthBlock(kind)
+            }
+        } header: {
+            Text("Community Services")
+        } footer: {
+            Text(
+                "Failed requests are reported here and are never cached as empty results. Retry uses the most recent video requested for that service."
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func serviceHealthBlock(_ kind: ServiceKind) -> some View {
+        let health = healthStore.health(for: kind)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(statusColor(health.status))
+                    .frame(width: 10, height: 10)
+                Text(kind.displayName)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(health.status.label)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(statusColor(health.status))
+                    .accessibilityIdentifier(ServiceHealthA11y.status(kind))
+            }
+
+            if let lastAttempt = health.lastAttemptAt {
+                healthDateRow("Last attempt", date: lastAttempt)
+            } else {
+                healthTextRow("Last attempt", value: "Never")
+            }
+            if let lastSuccess = health.lastSuccessAt {
+                healthDateRow("Last success", date: lastSuccess)
+            }
+            if let itemCount = health.lastItemCount {
+                healthTextRow("Last result", value: resultDescription(for: kind, count: itemCount))
+            }
+            if let lastFailure = health.lastFailureAt {
+                healthDateRow("Last failure", date: lastFailure)
+            }
+            if let error = health.lastError, !error.isEmpty {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(3)
+                    .accessibilityIdentifier(ServiceHealthA11y.error(kind))
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Task { await retry(kind) }
+                } label: {
+                    if retryingKind == kind {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                    }
+                }
+                .disabled(retryingKind != nil || health.lastVideoId == nil)
+                .accessibilityIdentifier(ServiceHealthA11y.retry(kind))
+
+                if let videoId = health.lastVideoId {
+                    Text(videoId)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else {
+                    Text("No request recorded yet")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func healthTextRow(_ label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func healthDateRow(_ label: String, date: Date) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(date.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func resultDescription(for kind: ServiceKind, count: Int) -> String {
+        switch kind {
+        case .returnYouTubeDislike:
+            return "\(count) votes"
+        case .sponsorBlock:
+            return count == 1 ? "1 segment" : "\(count) segments"
+        case .deArrow:
+            return count > 0 ? "Branding available" : "No branding"
+        }
+    }
+
+    private func statusColor(_ status: ServiceHealthStatus) -> Color {
+        switch status {
+        case .unknown: return .secondary
+        case .healthy: return .green
+        case .failing: return .red
+        }
+    }
+
+    // MARK: - Video cache
+
+    private var videoCacheSection: some View {
+        Section {
+            if let stats = videoStats {
+                ForEach(CachedVideoData.DataType.allCases, id: \.self) { type in
+                    let typeStats = stats.stats(for: type)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(cacheTypeName(type))
+                                .font(.subheadline)
+                            Text(
+                                "\(typeStats.memoryEntries) in memory \u{00B7} \(typeStats.diskEntries) on disk (\u{2009}\(byteText(typeStats.diskBytes)))"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Clear", role: .destructive) {
+                            Task { await clearVideoCache(types: [type]) }
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier(ServiceHealthA11y.clearCache(cacheTypeName(type)))
+                    }
+                }
+                HStack {
+                    Text("Total disk usage")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(byteText(stats.diskTotalBytes)) / \(byteText(stats.diskMaxBytes))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Clear All Video Cache", role: .destructive) {
+                    Task { await clearVideoCache(types: Set(CachedVideoData.DataType.allCases), clearAll: true) }
+                }
+                .accessibilityIdentifier(ServiceHealthA11y.clearAllVideoCache)
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        } header: {
+            Text("Video Cache")
+        } footer: {
+            Text("Clearing a type removes both its in-memory entries and its JSON files from disk.")
+        }
+    }
+
+    private func cacheTypeName(_ type: CachedVideoData.DataType) -> String {
+        switch type {
+        case .nextInfo: return "Related / Next info"
+        case .endCards: return "End cards"
+        case .sponsorSegments: return "SponsorBlock segments"
+        case .deArrowBranding: return "DeArrow branding"
+        }
+    }
+
+    private func byteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    // MARK: - RYD cache
+
+    private var rydCacheSection: some View {
+        Section {
+            if let stats = rydStats {
+                HStack {
+                    Text("Cached votes")
+                        .font(.subheadline)
+                    Spacer()
+                    Text("\(stats.count) / \(stats.maxEntries)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("Cache TTL")
+                        .font(.subheadline)
+                    Spacer()
+                    Text("\(Int(stats.ttl / 3600)) h")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+            Button("Clear RYD Cache", role: .destructive) {
+                Task { await clearRYDCache() }
+            }
+            .accessibilityIdentifier(ServiceHealthA11y.clearRYDCache)
+        } header: {
+            Text("Return YouTube Dislike Cache")
+        } footer: {
+            Text("RYD votes are cached in memory with a time-to-live and a bounded entry count.")
+        }
+    }
+
+    // MARK: - Actions
+
+    @MainActor
+    private func refreshCaches() async {
+        videoStats = await VideoPreloadCache.shared.cacheStats()
+        rydStats = await ReturnYouTubeDislikeService.shared.cacheStats()
+    }
+
+    private func clearVideoCache(types: Set<CachedVideoData.DataType>, clearAll: Bool = false) async {
+        if clearAll {
+            await VideoPreloadCache.shared.clearAllCaches()
+            lastActionMessage = "Cleared all video caches"
+        } else {
+            await VideoPreloadCache.shared.clearCache(types: types)
+            lastActionMessage = "Cleared selected video cache"
+        }
+        await refreshCaches()
+    }
+
+    private func clearRYDCache() async {
+        await ReturnYouTubeDislikeService.shared.clearCache()
+        lastActionMessage = "Cleared RYD cache"
+        await refreshCaches()
+    }
+
+    @MainActor
+    private func retry(_ kind: ServiceKind) async {
+        guard retryingKind == nil else { return }
+        guard let videoId = healthStore.health(for: kind).lastVideoId, !videoId.isEmpty else { return }
+        retryingKind = kind
+        defer { retryingKind = nil }
+        switch kind {
+        case .returnYouTubeDislike:
+            _ = await ReturnYouTubeDislikeService.shared.fetchVoteResult(for: videoId)
+        case .sponsorBlock:
+            let active = store.settings.activeSponsorCategories
+            let categories: Set<SponsorSegment.Category> = active.isEmpty ? [.sponsor] : active
+            _ = try? await SponsorBlockService().fetchSegments(videoId: videoId, categories: categories)
+        case .deArrow:
+            _ = try? await DeArrowService().fetchBranding(videoId: videoId)
+        }
+        lastActionMessage = "Retried \(kind.displayName)"
+    }
+}

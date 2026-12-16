@@ -11,6 +11,24 @@ import Foundation
 // Files live at: <Caches>/st-video-cache/<sanitisedVideoId>-<dataType>.json
 // LRU eviction fires when directory size exceeds 20 MB.
 
+struct VideoDiskCacheTypeStats: Sendable, Equatable {
+    let fileCount: Int
+    let bytes: Int
+
+    static let zero = VideoDiskCacheTypeStats(fileCount: 0, bytes: 0)
+}
+
+struct VideoDiskCacheStats: Sendable, Equatable {
+    let byType: [String: VideoDiskCacheTypeStats]
+    let totalFiles: Int
+    let totalBytes: Int
+    let maxBytes: Int
+
+    func stats(for dataType: String) -> VideoDiskCacheTypeStats {
+        byType[dataType] ?? .zero
+    }
+}
+
 final class VideoDiskCache: @unchecked Sendable {
 
     // MARK: - Configuration
@@ -119,6 +137,59 @@ final class VideoDiskCache: @unchecked Sendable {
         }
     }
 
+    /// Removes only files belonging to the given data types, leaving other
+    /// cached data (and their files) intact.
+    func remove(dataTypes: Set<String>) {
+        guard !dataTypes.isEmpty else { return }
+        queue.sync {
+            let fm = FileManager.default
+            guard let files = try? fm.contentsOfDirectory(at: self.cacheDir, includingPropertiesForKeys: [.fileSizeKey])
+            else { return }
+            var remainingBytes = 0
+            for file in files {
+                if let type = Self.dataType(for: file), dataTypes.contains(type) {
+                    try? fm.removeItem(at: file)
+                } else if let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+                    remainingBytes += size
+                }
+            }
+            self.estimatedBytes = remainingBytes
+        }
+    }
+
+    // MARK: - Stats
+
+    /// Waits for queued writes to land, then reports per-type file counts and bytes.
+    func stats() -> VideoDiskCacheStats {
+        queue.sync {
+            let fm = FileManager.default
+            guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey]) else {
+                return VideoDiskCacheStats(
+                    byType: [:], totalFiles: 0, totalBytes: 0, maxBytes: Self.maxBytes)
+            }
+            var byType: [String: VideoDiskCacheTypeStats] = [:]
+            var totalFiles = 0
+            var totalBytes = 0
+            for file in files {
+                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                totalFiles += 1
+                totalBytes += size
+                guard let type = Self.dataType(for: file) else { continue }
+                let current = byType[type] ?? .zero
+                byType[type] = VideoDiskCacheTypeStats(
+                    fileCount: current.fileCount + 1, bytes: current.bytes + size)
+            }
+            estimatedBytes = totalBytes
+            return VideoDiskCacheStats(
+                byType: byType, totalFiles: totalFiles, totalBytes: totalBytes, maxBytes: Self.maxBytes)
+        }
+    }
+
+    /// Blocks until any already-enqueued writes have completed. Test/UI helper.
+    func synchronize() {
+        queue.sync {}
+    }
+
     // MARK: - Helpers
 
     func fileURL(videoId: String, dataType: String) -> URL {
@@ -128,5 +199,12 @@ final class VideoDiskCache: @unchecked Sendable {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "..", with: "_")
         return cacheDir.appendingPathComponent("\(safeId)-\(dataType).json")
+    }
+
+    /// Extracts the `<dataType>` suffix from `<sanitisedVideoId>-<dataType>.json`.
+    static func dataType(for file: URL) -> String? {
+        let name = file.deletingPathExtension().lastPathComponent
+        guard let dash = name.lastIndex(of: "-"), dash < name.index(before: name.endIndex) else { return nil }
+        return String(name[name.index(after: dash)...])
     }
 }

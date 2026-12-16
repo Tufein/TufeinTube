@@ -307,7 +307,8 @@ public struct PlaylistView: View {
     }
 
     private var displayVideos: [Video] {
-        vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
+        let policy = ContentFilterPolicy(settings: store.settings)
+        return policy.filter(vm.videos.filter { !store.settings.hideShorts || !$0.isShort })
     }
 
     private var canEditOrder: Bool {

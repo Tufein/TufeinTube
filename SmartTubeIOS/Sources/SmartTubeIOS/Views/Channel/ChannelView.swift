@@ -203,8 +203,20 @@ public struct ChannelView: View {
         .accessibilityIdentifier("channel.tabBar")
     }
 
+    private var filterPolicy: ContentFilterPolicy {
+        ContentFilterPolicy(settings: store.settings)
+    }
+
     private var filteredVideos: [Video] {
-        vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
+        filterPolicy.filter(vm.videos.filter { !store.settings.hideShorts || !$0.isShort })
+    }
+
+    private var filteredShorts: [Video] {
+        filterPolicy.filter(vm.shorts)
+    }
+
+    private var filteredLiveVideos: [Video] {
+        filterPolicy.filter(vm.liveVideos)
     }
 
     @ViewBuilder private var tabContent: some View {
@@ -221,20 +233,20 @@ public struct ChannelView: View {
                 }
             }
         case .shorts:
-            if vm.isLoadingShortsTab && vm.shorts.isEmpty {
+            if vm.isLoadingShortsTab && filteredShorts.isEmpty {
                 loadingTab
-            } else if vm.shorts.isEmpty {
+            } else if filteredShorts.isEmpty {
                 emptyTab("No Shorts yet")
             } else {
-                shortsGrid(vm.shorts)
+                shortsGrid(filteredShorts)
             }
         case .live:
-            if vm.isLoadingLive && vm.liveVideos.isEmpty {
+            if vm.isLoadingLive && filteredLiveVideos.isEmpty {
                 loadingTab
-            } else if vm.liveVideos.isEmpty {
+            } else if filteredLiveVideos.isEmpty {
                 emptyTab("No live streams") { vm.loadLiveTabIfNeeded(force: true) }
             } else {
-                videosGrid(vm.liveVideos, paginate: false)
+                videosGrid(filteredLiveVideos, paginate: false)
             }
         case .playlists:
             if vm.isLoadingPlaylists && vm.playlists.isEmpty {

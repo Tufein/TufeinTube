@@ -41,15 +41,15 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 @Suite("SponsorBlockService (#67)", .serialized)
 struct SponsorBlockServiceTests {
 
-    private func makeService() -> SponsorBlockService {
+    private func makeService(healthReporter: ServiceHealthReporter = .noop) -> SponsorBlockService {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubURLProtocol.self]
         let session = URLSession(configuration: config)
-        return SponsorBlockService(session: session)
+        return SponsorBlockService(session: session, healthReporter: healthReporter)
     }
 
     @Test("fetchSegments parses the API's own segment UUID into apiUUID")
-    func fetchSegmentsParsesApiUUID() async {
+    func fetchSegmentsParsesApiUUID() async throws {
         let responseJSON: [[String: Any]] = [
             ["segment": [10.0, 30.0], "category": "sponsor", "UUID": "abc123def456"]
         ]
@@ -57,7 +57,7 @@ struct SponsorBlockServiceTests {
         StubURLProtocol.responses = ["skipSegments": (200, body)]
         let service = makeService()
 
-        let segments = await service.fetchSegments(videoId: "testvid", categories: [.sponsor])
+        let segments = try await service.fetchSegments(videoId: "testvid", categories: [.sponsor])
 
         #expect(segments.count == 1)
         #expect(segments.first?.apiUUID == "abc123def456")
@@ -66,7 +66,7 @@ struct SponsorBlockServiceTests {
     }
 
     @Test("fetchSegments leaves apiUUID nil when the API response omits it")
-    func fetchSegmentsHandlesMissingUUID() async {
+    func fetchSegmentsHandlesMissingUUID() async throws {
         let responseJSON: [[String: Any]] = [
             ["segment": [10.0, 30.0], "category": "sponsor"]
         ]
@@ -74,10 +74,63 @@ struct SponsorBlockServiceTests {
         StubURLProtocol.responses = ["skipSegments": (200, body)]
         let service = makeService()
 
-        let segments = await service.fetchSegments(videoId: "testvid", categories: [.sponsor])
+        let segments = try await service.fetchSegments(videoId: "testvid", categories: [.sponsor])
 
         #expect(segments.count == 1)
         #expect(segments.first?.apiUUID == nil)
+    }
+
+    @Test("fetchSegments returns an empty array for a successful empty response")
+    func fetchSegmentsEmptySuccess() async throws {
+        StubURLProtocol.responses = ["skipSegments": (200, Data("[]".utf8))]
+        let service = makeService()
+
+        let segments = try await service.fetchSegments(videoId: "emptyvid", categories: [.sponsor])
+        #expect(segments.isEmpty)
+    }
+
+    @Test("fetchSegments throws on HTTP error instead of returning empty")
+    func fetchSegmentsHTTPErrorThrows() async {
+        StubURLProtocol.responses = ["skipSegments": (500, Data("{}".utf8))]
+        let service = makeService()
+
+        await #expect(throws: ServiceFetchError.self) {
+            _ = try await service.fetchSegments(videoId: "testvid", categories: [.sponsor])
+        }
+    }
+
+    @Test("fetchSegments throws on malformed JSON")
+    func fetchSegmentsMalformedJSONThrows() async {
+        StubURLProtocol.responses = ["skipSegments": (200, Data("not-json".utf8))]
+        let service = makeService()
+
+        await #expect(throws: ServiceFetchError.self) {
+            _ = try await service.fetchSegments(videoId: "testvid", categories: [.sponsor])
+        }
+    }
+
+    @Test("fetchSegments reports health success and failure to its reporter")
+    func fetchSegmentsHealthReporting() async {
+        let recorder = TestServiceHealthRecorder()
+        let responseJSON: [[String: Any]] = [
+            ["segment": [10.0, 30.0], "category": "sponsor", "UUID": "abc"]
+        ]
+        StubURLProtocol.responses = [
+            "skipSegments": (200, try! JSONSerialization.data(withJSONObject: responseJSON))
+        ]
+        _ = try? await makeService(healthReporter: recorder.reporter).fetchSegments(
+            videoId: "vid", categories: [.sponsor])
+        #expect(recorder.attempts.count == 1)
+        #expect(recorder.attempts.first?.kind == .sponsorBlock)
+        #expect(recorder.lastSuccess?.itemCount == 1)
+        #expect(recorder.lastSuccess?.videoId == "vid")
+
+        StubURLProtocol.responses = ["skipSegments": (503, Data("{}".utf8))]
+        _ = try? await makeService(healthReporter: recorder.reporter).fetchSegments(
+            videoId: "vid2", categories: [.sponsor])
+        #expect(recorder.attempts.count == 2)
+        #expect(recorder.lastFailure?.error?.contains("503") == true)
+        #expect(recorder.lastFailure?.videoId == "vid2")
     }
 
     @Test("reportIncorrect sends a downvote (type=0) with the segment's UUID")

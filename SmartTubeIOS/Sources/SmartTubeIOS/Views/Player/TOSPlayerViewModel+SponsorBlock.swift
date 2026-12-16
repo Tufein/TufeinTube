@@ -39,6 +39,42 @@ struct PendingSkipLog {
 // the TOS player's polled-tick architecture (no AVPlayer periodic-time-observer —
 // segment checks ride on the "tick" messages relayed by handleScriptMessage).
 
+/// UI-testing deterministic injection seam — mirrors `--uitesting-inject-related-video-ids=`
+/// in PlaybackViewModel+Loading. Returns `nil` when the launch arg is absent, or the
+/// parsed segments (possibly empty if malformed) when present.
+func parseUITestSponsorSegmentInjection() -> [SponsorSegment]? {
+    // Format: "<start>-<end>:<category>[,<start>-<end>:<category>...]"
+    //   e.g. "--uitesting-inject-sponsor-segments=2-6:sponsor"
+    // <category> must match a SponsorSegment.Category rawValue.
+    guard
+        let injectArg = ProcessInfo.processInfo.arguments.first(where: {
+            $0.hasPrefix("--uitesting-inject-sponsor-segments=")
+        })
+    else { return nil }
+    let raw = String(injectArg.dropFirst("--uitesting-inject-sponsor-segments=".count))
+    return raw.split(separator: ",").compactMap { spec in
+        let parts = spec.split(separator: ":")
+        guard parts.count == 2 else { return nil }
+        let range = parts[0].split(separator: "-")
+        guard range.count == 2,
+            let start = Double(range[0]),
+            let end = Double(range[1]),
+            let category = SponsorSegment.Category(rawValue: String(parts[1]))
+        else { return nil }
+        return SponsorSegment(start: start, end: end, category: category)
+    }
+}
+
+func sponsorSegmentInjectionSummary(_ segments: [SponsorSegment]) -> String {
+    segments
+        .map { seg -> String in
+            let start = String(format: "%.1f", seg.start)
+            let end = String(format: "%.1f", seg.end)
+            return "\(seg.category.rawValue)[\(start)–\(end)s]"
+        }
+        .joined(separator: ", ")
+}
+
 extension TOSPlayerViewModel {
 
     /// Cache-first load mirroring the standard player's SponsorBlock phase in
@@ -52,47 +88,12 @@ extension TOSPlayerViewModel {
             !settings.activeSponsorCategories.isEmpty
         else { return }
 
-        // UI-testing deterministic injection — mirrors the
-        // --uitesting-inject-related-video-ids= seam in PlaybackViewModel+Loading.
-        // Real SponsorBlock data is keyed by videoId and the home feed picks a
-        // *random* video, so a test can't rely on "the first video has segment X at
-        // time Y" — and disabling SponsorBlock outright (as the smoke test does via
-        // --uitesting-disable-sponsorblock) can't exercise this path at all. This seam
-        // injects synthetic segments straight into `sponsorSegments`, bypassing cache
-        // and network entirely, so a skip fires deterministically regardless of which
-        // video loads or whether the live API has data for it.
-        //
-        // Format: "<start>-<end>:<category>[,<start>-<end>:<category>...]"
-        //   e.g. "--uitesting-inject-sponsor-segments=2-6:sponsor"
-        // <category> must match a SponsorSegment.Category rawValue (sponsor, selfpromo,
-        // interaction, intro, outro, preview, filler, music_offtopic, poi_highlight).
-        if let injectArg = ProcessInfo.processInfo.arguments.first(where: {
-            $0.hasPrefix("--uitesting-inject-sponsor-segments=")
-        }) {
-            let raw = String(injectArg.dropFirst("--uitesting-inject-sponsor-segments=".count))
-            let injected: [SponsorSegment] = raw.split(separator: ",").compactMap { spec in
-                let parts = spec.split(separator: ":")
-                guard parts.count == 2 else { return nil }
-                let range = parts[0].split(separator: "-")
-                guard range.count == 2,
-                    let start = Double(range[0]),
-                    let end = Double(range[1]),
-                    let category = SponsorSegment.Category(rawValue: String(parts[1]))
-                else { return nil }
-                return SponsorSegment(start: start, end: end, category: category)
-            }
+        // UI-testing deterministic injection — bypasses cache/network entirely.
+        if let injected = parseUITestSponsorSegmentInjection() {
             guard !injected.isEmpty else { return }
             sponsorSegments = injected
-            let summary =
-                injected
-                .map { seg -> String in
-                    let start = String(format: "%.1f", seg.start)
-                    let end = String(format: "%.1f", seg.end)
-                    return "\(seg.category.rawValue)[\(start)–\(end)s]"
-                }
-                .joined(separator: ", ")
             tosLog.notice(
-                "[SponsorBlock] UI-TEST INJECT — bypassing cache/network, applied \(injected.count) synthetic segment(s): \(summary)"
+                "[SponsorBlock] UI-TEST INJECT — bypassing cache/network, applied \(injected.count) synthetic segment(s): \(sponsorSegmentInjectionSummary(injected))"
             )
             return
         }
@@ -123,26 +124,42 @@ extension TOSPlayerViewModel {
             guard isStale else { return }
             // Revalidate silently — re-apply when it lands so a long-running session
             // picks up the refreshed list (mirrors Phase 2's stale-revalidation path).
+            // VX-04: failures throw and are NOT cached over the stale data.
             Task(priority: .background) { [weak self] in
                 guard let self else { return }
-                let fresh = await self.sponsorService.fetchSegments(videoId: videoId, categories: categories)
-                await VideoPreloadCache.shared.store(sponsorSegments: fresh, for: videoId)
-                await MainActor.run {
-                    self.sponsorSegments = filtered(fresh)
-                    tosLog.notice(
-                        "[SponsorBlock] revalidated — \(self.sponsorSegments.count) segment(s) for \(videoId)")
+                do {
+                    let fresh = try await self.sponsorService.fetchSegments(
+                        videoId: videoId, categories: categories)
+                    await VideoPreloadCache.shared.store(sponsorSegments: fresh, for: videoId)
+                    await MainActor.run {
+                        self.sponsorSegments = filtered(fresh)
+                        tosLog.notice(
+                            "[SponsorBlock] revalidated — \(self.sponsorSegments.count) segment(s) for \(videoId)")
+                    }
+                } catch {
+                    tosLog.error(
+                        "[SponsorBlock] stale revalidation failed for \(videoId) — not cached: \(error.localizedDescription)"
+                    )
                 }
             }
             return
         }
 
-        // Full miss — fetch live, store for reuse, then apply.
-        let segments = await sponsorService.fetchSegments(videoId: videoId, categories: categories)
-        await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
-        sponsorSegments = filtered(segments)
-        tosLog.notice(
-            "[SponsorBlock] cache MISS — fetched & applied \(self.sponsorSegments.count) of \(segments.count) loaded segment(s) for \(videoId)"
-        )
+        // Full miss — fetch live, store for reuse, then apply. A failed request is
+        // NOT cached as an empty segment list so a later visit/retry can succeed.
+        do {
+            let segments = try await sponsorService.fetchSegments(videoId: videoId, categories: categories)
+            await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
+            sponsorSegments = filtered(segments)
+            tosLog.notice(
+                "[SponsorBlock] cache MISS — fetched & applied \(self.sponsorSegments.count) of \(segments.count) loaded segment(s) for \(videoId)"
+            )
+        } catch {
+            sponsorSegments = []
+            tosLog.error(
+                "[SponsorBlock] fetch failed for \(videoId) — not cached: \(error.localizedDescription)"
+            )
+        }
     }
 
     /// Evaluates the current playback time against loaded segments and either

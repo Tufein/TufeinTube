@@ -28,9 +28,9 @@ private let trackerLog = Logger(subsystem: appSubsystem, category: "WatchtimeTra
 public final class WatchtimeTracker {
 
     /// Android marks a video fully watched once less than 5% remains.
-    private nonisolated static let endThresholdFraction = 0.05
+    nonisolated private static let endThresholdFraction = 0.05
     /// Android starts the watch record at 0 for anything below this position.
-    private nonisolated static let startThreshold: TimeInterval = 180
+    nonisolated private static let startThreshold: TimeInterval = 180
     /// Android opens a fresh watch record when the previous one is older than this.
     private static let recordRenewInterval: TimeInterval = 30 * 60
     /// Minimum spacing between periodic checkpoints driven by the players' time observers.
@@ -52,11 +52,36 @@ public final class WatchtimeTracker {
     private var didReportFinal = false
     /// Throttle state for `checkpointIfDue`.
     private var lastCheckpointAt: Date?
+    /// VX-01: when set, all writes (VideoStateStore + YouTube pings) are suppressed.
+    /// Callers normally use `HistoryRecordingPolicy`; this is defense-in-depth for
+    /// paths like TOS `pause()` whose guard lives in the main view-model file.
+    private var historySuppressed = false
 
     // MARK: - Init
 
     public init(api: InnerTubeAPI) {
         self.api = api
+    }
+
+    // MARK: - Suppression (VX-01)
+
+    /// Toggles whether this tracker may write to VideoStateStore / send YouTube
+    /// watchtime pings. When suppressed, checkpoints and seeks become no-ops.
+    public func setHistorySuppressed(_ suppressed: Bool) {
+        historySuppressed = suppressed
+    }
+
+    public var isHistorySuppressed: Bool { historySuppressed }
+
+    /// Drops the current in-memory session without saving or reporting anything.
+    public func reset() {
+        videoId = ""
+        cpn = ""
+        trackingURLs = nil
+        segmentStart = nil
+        recordOpenedAt = nil
+        didReportFinal = false
+        lastCheckpointAt = nil
     }
 
     // MARK: - Transition (load → new video)
@@ -78,6 +103,19 @@ public final class WatchtimeTracker {
         flushPosition: TimeInterval,
         flushDuration: TimeInterval
     ) -> @Sendable () async -> Void {
+        // Suppressed session: drop all old state without flushing anything.
+        if historySuppressed {
+            videoId = newVideoId
+            cpn = newCPN
+            trackingURLs = nil
+            segmentStart = nil
+            recordOpenedAt = nil
+            didReportFinal = false
+            lastCheckpointAt = nil
+            trackerLog.notice(
+                "transition SUPPRESSED: → \(newVideoId, privacy: .public) — no flush/history writes")
+            return {}
+        }
         // Capture old session synchronously.
         let oldVideoId = videoId
         let oldCPN = cpn
@@ -85,6 +123,7 @@ public final class WatchtimeTracker {
         let oldSegStart = segmentStart
         let oldDidReportFinal = didReportFinal
         let api = self.api
+        let tracker = self
 
         // Reset to new session synchronously — no race with the returned closure.
         videoId = newVideoId
@@ -101,6 +140,7 @@ public final class WatchtimeTracker {
 
         return {
             guard !oldVideoId.isEmpty, flushDuration > 0, !oldDidReportFinal else { return }
+            if await tracker.isHistorySuppressed { return }
             let segStart = oldSegStart ?? Self.initialSegmentStart(for: flushPosition)
             let isFinal = Self.isNearEnd(position: flushPosition, duration: flushDuration)
             trackerLog.notice(
@@ -148,6 +188,9 @@ public final class WatchtimeTracker {
     /// at most once per `checkpointInterval`, so a tick can be wired up directly.
     /// The near-end final ping is never throttled.
     public func checkpointIfDue(position: TimeInterval, duration: TimeInterval) async {
+        guard !historySuppressed else {
+            return
+        }
         guard !didReportFinal else {
             return
         }
@@ -174,6 +217,9 @@ public final class WatchtimeTracker {
     /// report the interval [segmentStart, position]. Once less than 5% of the
     /// video remains, the final=1 pings mark it fully watched.
     public func checkpoint(position: TimeInterval, duration: TimeInterval) async {
+        guard !historySuppressed else {
+            return
+        }
         guard !videoId.isEmpty else {
             return
         }
@@ -246,6 +292,7 @@ public final class WatchtimeTracker {
     public func recordSeek(
         to targetPosition: TimeInterval, from currentPosition: TimeInterval, duration: TimeInterval
     ) async {
+        guard !historySuppressed else { return }
         guard !videoId.isEmpty, duration > 0 else { return }
         if didReportFinal {
             // Rewatching after the final ping (Loop replays via seekTo(0), or a seek back out of

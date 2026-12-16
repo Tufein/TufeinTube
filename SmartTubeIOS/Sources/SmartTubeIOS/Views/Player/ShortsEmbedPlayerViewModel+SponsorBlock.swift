@@ -26,36 +26,12 @@ extension ShortsEmbedPlayerViewModel {
         else { return }
 
         // UI-testing deterministic injection — same seam as
-        // TOSPlayerViewModel+SponsorBlock.swift's `--uitesting-inject-sponsor-segments=`.
-        // Format: "<start>-<end>:<category>[,<start>-<end>:<category>...]"
-        //   e.g. "--uitesting-inject-sponsor-segments=2-6:sponsor"
-        if let injectArg = ProcessInfo.processInfo.arguments.first(where: {
-            $0.hasPrefix("--uitesting-inject-sponsor-segments=")
-        }) {
-            let raw = String(injectArg.dropFirst("--uitesting-inject-sponsor-segments=".count))
-            let injected: [SponsorSegment] = raw.split(separator: ",").compactMap { spec in
-                let parts = spec.split(separator: ":")
-                guard parts.count == 2 else { return nil }
-                let range = parts[0].split(separator: "-")
-                guard range.count == 2,
-                    let start = Double(range[0]),
-                    let end = Double(range[1]),
-                    let category = SponsorSegment.Category(rawValue: String(parts[1]))
-                else { return nil }
-                return SponsorSegment(start: start, end: end, category: category)
-            }
+        // TOSPlayerViewModel+SponsorBlock.swift's `parseUITestSponsorSegmentInjection()`.
+        if let injected = parseUITestSponsorSegmentInjection() {
             guard !injected.isEmpty else { return }
             sponsorSegments = injected
-            let summary =
-                injected
-                .map { seg -> String in
-                    let start = String(format: "%.1f", seg.start)
-                    let end = String(format: "%.1f", seg.end)
-                    return "\(seg.category.rawValue)[\(start)–\(end)s]"
-                }
-                .joined(separator: ", ")
             shortsLog.notice(
-                "[SponsorBlock] UI-TEST INJECT — bypassing cache/network, applied \(injected.count) synthetic segment(s): \(summary)"
+                "[SponsorBlock] UI-TEST INJECT — bypassing cache/network, applied \(injected.count) synthetic segment(s): \(sponsorSegmentInjectionSummary(injected))"
             )
             return
         }
@@ -84,27 +60,41 @@ extension ShortsEmbedPlayerViewModel {
                 "[SponsorBlock] cache \(isStale ? "STALE" : "HIT") — applied \(self.sponsorSegments.count) segment(s) for \(videoId)"
             )
             guard isStale else { return }
-            // Revalidate silently — re-apply when it lands.
+            // Revalidate silently — re-apply when it lands. Failures are NOT cached.
             Task(priority: .background) { [weak self] in
                 guard let self else { return }
-                let fresh = await self.sponsorService.fetchSegments(videoId: videoId, categories: categories)
-                await VideoPreloadCache.shared.store(sponsorSegments: fresh, for: videoId)
-                await MainActor.run {
-                    self.sponsorSegments = filtered(fresh)
-                    shortsLog.notice(
-                        "[SponsorBlock] revalidated — \(self.sponsorSegments.count) segment(s) for \(videoId)")
+                do {
+                    let fresh = try await self.sponsorService.fetchSegments(
+                        videoId: videoId, categories: categories)
+                    await VideoPreloadCache.shared.store(sponsorSegments: fresh, for: videoId)
+                    await MainActor.run {
+                        self.sponsorSegments = filtered(fresh)
+                        shortsLog.notice(
+                            "[SponsorBlock] revalidated — \(self.sponsorSegments.count) segment(s) for \(videoId)")
+                    }
+                } catch {
+                    shortsLog.error(
+                        "[SponsorBlock] stale revalidation failed for \(videoId) — not cached: \(error.localizedDescription)"
+                    )
                 }
             }
             return
         }
 
-        // Full miss — fetch live, store for reuse, then apply.
-        let segments = await sponsorService.fetchSegments(videoId: videoId, categories: categories)
-        await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
-        sponsorSegments = filtered(segments)
-        shortsLog.notice(
-            "[SponsorBlock] cache MISS — fetched & applied \(self.sponsorSegments.count) of \(segments.count) loaded segment(s) for \(videoId)"
-        )
+        // Full miss — fetch live, store for reuse, then apply. Failures are NOT cached.
+        do {
+            let segments = try await sponsorService.fetchSegments(videoId: videoId, categories: categories)
+            await VideoPreloadCache.shared.store(sponsorSegments: segments, for: videoId)
+            sponsorSegments = filtered(segments)
+            shortsLog.notice(
+                "[SponsorBlock] cache MISS — fetched & applied \(self.sponsorSegments.count) of \(segments.count) loaded segment(s) for \(videoId)"
+            )
+        } catch {
+            sponsorSegments = []
+            shortsLog.error(
+                "[SponsorBlock] fetch failed for \(videoId) — not cached: \(error.localizedDescription)"
+            )
+        }
     }
 
     /// Evaluates the current playback time against loaded segments and either

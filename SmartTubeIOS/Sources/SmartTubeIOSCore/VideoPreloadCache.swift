@@ -45,9 +45,12 @@ private struct PrefetchRequest: Sendable {
     let priority: PrefetchPriority
     let enqueuedAt: Date
     /// `false` for lightweight TOS watch-page warm-up (nextInfo + SponsorBlock
-    /// only): skips the /player fetch and cosmetic endCards/DeArrow the
-    /// WKWebView embed player never consumes.
+    /// only): skips the /player fetch and cosmetic endCards the WKWebView embed
+    /// player never consumes. DeArrow is fetched only when explicitly requested
+    /// (when the user enabled it).
     let includePlayerInfo: Bool
+    /// Opt-in DeArrow branding fetch for lightweight warm-ups.
+    let includeDeArrow: Bool
 }
 
 public actor VideoPreloadCache {
@@ -148,25 +151,32 @@ public actor VideoPreloadCache {
 
     // MARK: - Disk cache (Phase J)
 
-    private let disk = VideoDiskCache()
+    private let disk: VideoDiskCache
 
     // MARK: - Network-aware throttling (Phase K)
 
     nonisolated private let pathMonitor = NWPathMonitor()
     private var currentPath: NWPath? = nil
 
-    private init(
+    /// Internal (not private) so tests can build isolated instances with a
+    /// temporary disk cache and stubbed services without touching `.shared`.
+    init(
         api: InnerTubeAPI = InnerTubeAPI(),
         sponsorBlock: SponsorBlockService = SponsorBlockService(),
-        deArrow: DeArrowService = DeArrowService()
+        deArrow: DeArrowService = DeArrowService(),
+        diskCache: VideoDiskCache? = nil,
+        startPathMonitor: Bool = true
     ) {
         self.api = api
         self.sponsorBlock = sponsorBlock
         self.deArrow = deArrow
-        pathMonitor.pathUpdateHandler = { [weak self] path in
-            Task { await self?.updatePath(path) }
+        self.disk = diskCache ?? VideoDiskCache()
+        if startPathMonitor {
+            pathMonitor.pathUpdateHandler = { [weak self] path in
+                Task { await self?.updatePath(path) }
+            }
+            pathMonitor.start(queue: .global(qos: .background))
         }
-        pathMonitor.start(queue: .global(qos: .background))
     }
 
     // MARK: - Public: auth token
@@ -196,7 +206,8 @@ public actor VideoPreloadCache {
         sponsorCategories: Set<SponsorSegment.Category>,
         authToken: String?,
         priority: PrefetchPriority = .visible,
-        includePlayerInfo: Bool = true
+        includePlayerInfo: Bool = true,
+        includeDeArrow: Bool = false
     ) {
         // Global kill-switch: DebugFlags.cachingDisabled covers both the hardcoded flag
         // and the --uitesting-disable-prefetch launch argument.
@@ -205,24 +216,35 @@ public actor VideoPreloadCache {
         let isPlaylistId = videoId == "WL" || videoId == "LL" || videoId.hasPrefix("PL")
         if isPlaylistId { return }
         // Skip if still fresh. Full prefetch keys off playerInfo; the
-        // lightweight TOS warm-up keys off nextInfo (what the watch page reads).
-        let alreadyWarm: Bool =
-            includePlayerInfo
-            ? (playerInfoCache[videoId].map { !$0.isExpired } ?? false)
-            : (nextInfoCache[videoId].map { !$0.isExpired } ?? false)
+        // lightweight TOS warm-up keys off nextInfo (what the watch page reads)
+        // plus DeArrow branding only when the caller opted in.
+        let alreadyWarm: Bool
+        if includePlayerInfo {
+            alreadyWarm = playerInfoCache[videoId].map { !$0.isExpired } ?? false
+        } else {
+            let nextFresh = nextInfoCache[videoId].map { !$0.isExpired } ?? false
+            let deArrowFresh = deArrowCache[videoId].map { !$0.isExpired } ?? false
+            alreadyWarm = nextFresh && (!includeDeArrow || deArrowFresh)
+        }
         if alreadyWarm { return }
         // Skip if already in-flight
         if prefetchTasks[videoId] != nil { return }
         // If already queued, upgrade priority if higher and re-sort
         if let idx = prefetchQueue.firstIndex(where: { $0.videoId == videoId }) {
-            if priority > prefetchQueue[idx].priority {
+            let mergedPlayerInfo = prefetchQueue[idx].includePlayerInfo || includePlayerInfo
+            let mergedDeArrow = prefetchQueue[idx].includeDeArrow || includeDeArrow
+            if priority > prefetchQueue[idx].priority
+                || mergedPlayerInfo != prefetchQueue[idx].includePlayerInfo
+                || mergedDeArrow != prefetchQueue[idx].includeDeArrow
+            {
                 prefetchQueue[idx] = PrefetchRequest(
                     videoId: videoId,
                     sponsorCategories: sponsorCategories,
                     authToken: authToken,
-                    priority: priority,
+                    priority: max(priority, prefetchQueue[idx].priority),
                     enqueuedAt: prefetchQueue[idx].enqueuedAt,
-                    includePlayerInfo: prefetchQueue[idx].includePlayerInfo || includePlayerInfo
+                    includePlayerInfo: mergedPlayerInfo,
+                    includeDeArrow: mergedDeArrow
                 )
                 prefetchQueue.sort { $0.priority > $1.priority }
             }
@@ -239,7 +261,8 @@ public actor VideoPreloadCache {
             authToken: authToken,
             priority: priority,
             enqueuedAt: .init(),
-            includePlayerInfo: includePlayerInfo
+            includePlayerInfo: includePlayerInfo,
+            includeDeArrow: includeDeArrow
         )
         let insertIdx = prefetchQueue.firstIndex(where: { $0.priority < priority }) ?? prefetchQueue.endIndex
         prefetchQueue.insert(request, at: insertIdx)
@@ -306,7 +329,8 @@ public actor VideoPreloadCache {
                     videoId: request.videoId,
                     sponsorCategories: request.sponsorCategories,
                     authToken: request.authToken,
-                    includePlayerInfo: request.includePlayerInfo
+                    includePlayerInfo: request.includePlayerInfo,
+                    includeDeArrow: request.includeDeArrow
                 )
                 self.activeWorkerCount = max(0, self.activeWorkerCount - 1)
                 self.drainQueue()
@@ -540,21 +564,128 @@ public actor VideoPreloadCache {
         wkHLSIsPreWarmCache.removeValue(forKey: videoId)
     }
 
+    // MARK: - Public: stats & clearing (VX-04 health panel)
+
+    /// Per-type in-memory + disk stats for the health panel and tests.
+    public func cacheStats() -> VideoPreloadCacheStats {
+        let diskStats = disk.stats()
+        var byType: [CachedVideoData.DataType: VideoPreloadCacheTypeStats] = [:]
+        for type in CachedVideoData.DataType.allCases {
+            let memoryCount: Int
+            switch type {
+            case .nextInfo: memoryCount = nextInfoCache.count
+            case .endCards: memoryCount = endCardsCache.count
+            case .sponsorSegments: memoryCount = sponsorCache.count
+            case .deArrowBranding: memoryCount = deArrowCache.count
+            }
+            let diskTypeStats = diskStats.stats(for: Self.diskDataType(for: type))
+            byType[type] = VideoPreloadCacheTypeStats(
+                memoryEntries: memoryCount,
+                diskEntries: diskTypeStats.fileCount,
+                diskBytes: diskTypeStats.bytes)
+        }
+        let memoryTotal =
+            playerInfoCache.count + trackingCache.count + nextInfoCache.count + endCardsCache.count
+            + sponsorCache.count + deArrowCache.count + wkHLSCache.count
+        return VideoPreloadCacheStats(
+            byType: byType,
+            playerInfoEntries: playerInfoCache.count,
+            trackingEntries: trackingCache.count,
+            wkHLSEntries: wkHLSCache.count,
+            totalMemoryEntries: memoryTotal,
+            diskTotalFiles: diskStats.totalFiles,
+            diskTotalBytes: diskStats.totalBytes,
+            diskMaxBytes: diskStats.maxBytes,
+            maxMemoryEntries: Self.maxVideoEntries)
+    }
+
+    /// Clears the requested cache data types from memory AND removes their
+    /// JSON files from disk (other cached types are left untouched).
+    public func clearCache(types: Set<CachedVideoData.DataType>) {
+        guard !types.isEmpty else { return }
+        var diskTypes = Set<String>()
+        for type in types {
+            switch type {
+            case .nextInfo: nextInfoCache.removeAll()
+            case .endCards: endCardsCache.removeAll()
+            case .sponsorSegments: sponsorCache.removeAll()
+            case .deArrowBranding: deArrowCache.removeAll()
+            }
+            diskTypes.insert(Self.diskDataType(for: type))
+        }
+        disk.remove(dataTypes: diskTypes)
+        accessOrder.removeAll()
+    }
+
+    /// Clears every in-memory sub-cache, queued prefetch and all disk cache files.
+    public func clearAllCaches() {
+        playerInfoCache.removeAll()
+        trackingCache.removeAll()
+        nextInfoCache.removeAll()
+        endCardsCache.removeAll()
+        sponsorCache.removeAll()
+        deArrowCache.removeAll()
+        wkHLSCache.removeAll()
+        wkHLSPoTokenCache.removeAll()
+        wkHLSIsPreWarmCache.removeAll()
+        accessOrder.removeAll()
+        prefetchQueue.removeAll()
+        for task in prefetchTasks.values { task.cancel() }
+        prefetchTasks.removeAll()
+        disk.removeAll()
+    }
+
+    /// Waits for already-enqueued disk writes to complete (tests / UI refresh).
+    public func flushDiskWrites() {
+        disk.synchronize()
+    }
+
+    /// Test seam: runs one prefetch worker body directly (no queue/monitor),
+    /// letting tests assert that a failing service response is not cached.
+    func runPrefetchForTesting(
+        videoId: String,
+        sponsorCategories: Set<SponsorSegment.Category>,
+        includePlayerInfo: Bool = false,
+        includeDeArrow: Bool = false
+    ) async {
+        await runPrefetch(
+            videoId: videoId,
+            sponsorCategories: sponsorCategories,
+            authToken: nil,
+            includePlayerInfo: includePlayerInfo,
+            includeDeArrow: includeDeArrow)
+    }
+
+    private static func diskDataType(for type: CachedVideoData.DataType) -> String {
+        switch type {
+        case .nextInfo: return "nextInfo"
+        case .endCards: return "endCards"
+        case .sponsorSegments: return "sponsorSegments"
+        case .deArrowBranding: return "deArrowBranding"
+        }
+    }
+
     // MARK: - Private: prefetch implementation
 
     private func runPrefetch(
         videoId: String,
         sponsorCategories: Set<SponsorSegment.Category>,
         authToken: String?,
-        includePlayerInfo: Bool = true
+        includePlayerInfo: Bool = true,
+        includeDeArrow: Bool = false
     ) async {
         guard !Task.isCancelled else { return }
         let startedAt = Date()
-        // Lightweight TOS warm-up: only the two data types the watch page
-        // actually consumes up front (related videos/chapters + sponsor skips).
-        let allowed = includePlayerInfo
+        // Lightweight TOS warm-up: only the data types the watch page actually
+        // consumes up front (related videos/chapters + sponsor skips), plus
+        // DeArrow branding when the user enabled it and the network allows it.
+        let allowedBase = includePlayerInfo
             ? allowedPrefetchDataTypes
             : allowedPrefetchDataTypes.intersection(["nextInfo", "sponsorSegments"])
+        let allowed: Set<String> =
+            includeDeArrow && allowedPrefetchDataTypes.contains("deArrowBranding")
+            ? allowedBase.union(["deArrowBranding"])
+            : allowedBase
         cacheLog.notice(
             "[prefetch] START \(videoId, privacy: .public) allowed=\(allowed.sorted().joined(separator: ","), privacy: .public)"
         )
@@ -566,9 +697,12 @@ public actor VideoPreloadCache {
         // Gate optional fetches on the current network path (Phase K).
         async let nextResult = allowed.contains("nextInfo") ? (try? await api.fetchNextInfo(videoId: videoId)) : nil
         async let endCardsResult = allowed.contains("endCards") ? (try? await api.fetchEndCards(videoId: videoId)) : nil
-        async let sponsorResult = await sponsorBlock.fetchSegments(videoId: videoId, categories: sponsorCategories)
-        async let deArrowResult =
-            allowed.contains("deArrowBranding") ? await deArrow.fetchBranding(videoId: videoId) : nil
+        // Failures resolve to nil so they are NOT cached as an empty result;
+        // a successful empty array (`.some([])`) is a legitimate cached answer.
+        async let sponsorResult: [SponsorSegment]? = try? await sponsorBlock.fetchSegments(
+            videoId: videoId, categories: sponsorCategories)
+        async let deArrowResult: DeArrowService.BrandingInfo? =
+            allowed.contains("deArrowBranding") ? try? await deArrow.fetchBranding(videoId: videoId) : nil
 
         // Pass the caller-supplied token directly — no dependency on api.authToken being set —
         // eliminating the actor-timing race that caused tracking=false on browse-phase prefetch.
@@ -602,11 +736,11 @@ public actor VideoPreloadCache {
         store(trackingURLs: tracking, for: videoId)
         if let next { store(nextInfo: next, for: videoId) }
         if let cards { store(endCards: cards, for: videoId) }
-        store(sponsorSegments: sponsor, for: videoId)
+        if let sponsor { store(sponsorSegments: sponsor, for: videoId) }
         if let dearrow { store(deArrowBranding: dearrow, for: videoId) }
 
         cacheLog.notice(
-            "[prefetch] DONE \(videoId, privacy: .public) elapsed=\(elapsed, privacy: .public) playerInfo=\(player != nil, privacy: .public) tracking=\(tracking != nil, privacy: .public) next=\(next != nil, privacy: .public) endCards=\(cards != nil, privacy: .public) sponsor=\(sponsor.count, privacy: .public) deArrow=\(dearrow != nil, privacy: .public)"
+            "[prefetch] DONE \(videoId, privacy: .public) elapsed=\(elapsed, privacy: .public) playerInfo=\(player != nil, privacy: .public) tracking=\(tracking != nil, privacy: .public) next=\(next != nil, privacy: .public) endCards=\(cards != nil, privacy: .public) sponsor=\(sponsor?.count ?? -1, privacy: .public) deArrow=\(dearrow != nil, privacy: .public)"
         )
         prefetchTasks.removeValue(forKey: videoId)
     }
@@ -650,6 +784,37 @@ public actor VideoPreloadCache {
     }
 }
 
+// MARK: - VideoPreloadCacheStats
+
+public struct VideoPreloadCacheTypeStats: Sendable, Equatable {
+    public let memoryEntries: Int
+    public let diskEntries: Int
+    public let diskBytes: Int
+
+    public init(memoryEntries: Int, diskEntries: Int, diskBytes: Int) {
+        self.memoryEntries = memoryEntries
+        self.diskEntries = diskEntries
+        self.diskBytes = diskBytes
+    }
+}
+
+public struct VideoPreloadCacheStats: Sendable, Equatable {
+    /// Disk-backed types (nextInfo, endCards, sponsorSegments, deArrowBranding).
+    public let byType: [CachedVideoData.DataType: VideoPreloadCacheTypeStats]
+    public let playerInfoEntries: Int
+    public let trackingEntries: Int
+    public let wkHLSEntries: Int
+    public let totalMemoryEntries: Int
+    public let diskTotalFiles: Int
+    public let diskTotalBytes: Int
+    public let diskMaxBytes: Int
+    public let maxMemoryEntries: Int
+
+    public func stats(for type: CachedVideoData.DataType) -> VideoPreloadCacheTypeStats {
+        byType[type] ?? VideoPreloadCacheTypeStats(memoryEntries: 0, diskEntries: 0, diskBytes: 0)
+    }
+}
+
 // MARK: - CachedVideoData
 
 /// A snapshot of whatever pre-fetched data is available for a video.
@@ -660,7 +825,7 @@ public struct CachedVideoData: Sendable {
 
     /// SWR-eligible data types. `playerInfo` and `trackingURLs` are NOT SWR-eligible
     /// (CDN/token-bound — stale stream URLs cause 403; stale tokens cause auth failures).
-    public enum DataType: CaseIterable, Sendable {
+    public enum DataType: CaseIterable, Hashable, Sendable {
         case nextInfo, endCards, sponsorSegments, deArrowBranding
     }
 

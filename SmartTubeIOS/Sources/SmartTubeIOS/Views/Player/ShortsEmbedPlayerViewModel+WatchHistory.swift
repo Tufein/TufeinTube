@@ -25,16 +25,23 @@ extension ShortsEmbedPlayerViewModel {
     /// `currentTime`/`duration`/`videoId` to the new Short's (zeroed) values — see
     /// Task 7, Step 3.
     func transitionWatchHistory(to newVideoId: String) {
-        guard settings.historyState == .enabled else {
-            shortsLog.debug("[watchtime] history disabled — skipping tracker transition")
+        guard HistoryRecordingPolicy.allowsRecording(settings: settings) else {
+            // VX-01: global incognito / history disabled — drop any previous session
+            // without flushing and never open a new one.
+            tracker.setHistorySuppressed(true)
+            tracker.reset()
+            if settings.incognitoModeEnabled {
+                shortsLog.debug("[watchtime] global incognito — skipping tracker transition")
+            } else {
+                shortsLog.debug("[watchtime] history disabled — skipping tracker transition")
+            }
             return
         }
-        // Keep the on-device history (and therefore Continue watching) in step with
-        // Shorts playback too — analogous to TOS's beginWatchtimeTracking() record.
-        // The Shorts transition only carries the video ID; LocalWatchHistoryStore
-        // preserves richer metadata if this Short was already recorded before.
-        LocalWatchHistoryStore.shared.record(
-            Video(id: newVideoId, title: "", channelTitle: "", isShort: true))
+        tracker.setHistorySuppressed(false)
+        // #150 parity: record the Short in on-device history when history is allowed
+        // (skip standby pre-warm VMs that haven't been promoted to playback).
+        // channelId is still the outgoing Short here — cleared until saveProgress.
+        recordLocalHistoryIfAllowed(videoId: newVideoId, channelIdOverride: nil)
         let outgoingVideoId = videoId
         let flush = tracker.transition(
             to: newVideoId, cpn: InnerTubeAPI.generateCPN(),
@@ -61,18 +68,33 @@ extension ShortsEmbedPlayerViewModel {
     /// TOSPlayerViewModel+WatchHistory.swift's saveProgress() — called from
     /// `ShortsPlayerView.onDisappear` (Task 9).
     func saveProgress() {
-        guard settings.historyState == .enabled, duration > 0 else {
+        guard HistoryRecordingPolicy.allowsRecording(settings: settings), duration > 0 else {
+            tracker.setHistorySuppressed(true)
             shortsLog.debug(
-                "[watchtime] saveProgress skipped — historyState=\(self.settings.historyState.rawValue, privacy: .public) duration=\(self.duration, format: .fixed(precision: 1))s"
+                "[watchtime] saveProgress skipped — incognito=\(self.settings.incognitoModeEnabled, privacy: .public) historyState=\(self.settings.historyState.rawValue, privacy: .public) duration=\(self.duration, format: .fixed(precision: 1))s"
             )
             return
         }
+        // Covers a standby VM that was promoted via activate() without a fresh
+        // transitionWatchHistory() call.
+        recordLocalHistoryIfAllowed(videoId: videoId, channelIdOverride: channelId)
         let pos = currentTime
         let dur = duration
         Task {
             await self.tracker.checkpoint(position: pos, duration: dur)
             shortsLog.notice("[watchtime] checkpoint saved — videoId=\(self.videoId) pos=\(Int(pos))s dur=\(Int(dur))s")
         }
+    }
+
+    /// Records the currently playing Short in the local watch-history store.
+    /// Standby pre-warm VMs are skipped until promoted.
+    func recordLocalHistoryIfAllowed(videoId: String, channelIdOverride: String?) {
+        guard HistoryRecordingPolicy.allowsLocalHistory(settings: settings) else { return }
+        guard !isStandby, !videoId.isEmpty else { return }
+        LocalWatchHistoryStore.shared.record(
+            Video(
+                id: videoId, title: "Short", channelTitle: "", channelId: channelIdOverride,
+                isShort: true))
     }
 }
 #endif  // !os(tvOS)

@@ -30,5 +30,29 @@ struct TOSPlayerIncognitoTests {
         #expect(vm.isIncognito)
     }
 
+    @Test("global incognito suppresses history for a non-incognito TOS instance")
+    func globalIncognitoSuppressesHistory() {
+        let vm = TOSPlayerViewModel(videoId: "test_global_incognito", api: InnerTubeAPI())
+        var settings = AppSettings()
+        settings.incognitoModeEnabled = true
+        vm.updateSettings(settings)
+        #expect(vm.isHistorySuppressed)
+    }
+
+    @Test("history disabled suppresses history writes")
+    func disabledHistorySuppresses() {
+        let vm = TOSPlayerViewModel(videoId: "test_history_disabled", api: InnerTubeAPI())
+        var settings = AppSettings()
+        settings.historyState = .disabled
+        vm.updateSettings(settings)
+        #expect(vm.isHistorySuppressed)
+    }
+
+    @Test("per-video incognito suppresses history even with defaults")
+    func perVideoIncognitoSuppresses() {
+        let vm = TOSPlayerViewModel(videoId: "test_per_video", isIncognito: true, api: InnerTubeAPI())
+        vm.updateSettings(AppSettings())
+        #expect(vm.isHistorySuppressed)
+    }
 }
 #endif

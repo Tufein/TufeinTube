@@ -511,11 +511,16 @@ public struct HomeView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let hideShorts = store.settings.hideShorts
-                let regularVideos = homeVM.homeRegularVideos.filter {
-                    !store.settings.hideMostRelevantSection || !$0.isMostRelevant
-                }
-                let shortsVideos = hideShorts ? [] : homeVM.homeShortsVideos
+                let settings = store.settings
+                let filterPolicy = ContentFilterPolicy(settings: settings)
+                let regularVideos = filterPolicy.filter(
+                    homeVM.homeRegularVideos.filter {
+                        !settings.hideMostRelevantSection || !$0.isMostRelevant
+                    })
+                let shortsVideos =
+                    InterfaceClutterPolicy.showsHomeShortsShelf(settings: settings)
+                    ? filterPolicy.filter(homeVM.homeShortsVideos)
+                    : []
                 // ShortsRowSection is placed OUTSIDE the ScrollView so it stays
                 // pinned at the top while the video grid scrolls beneath it.
                 VStack(spacing: 0) {
@@ -582,15 +587,18 @@ public struct HomeView: View {
     }
 
     private var feedContent: some View {
-        let hideShorts = store.settings.hideShorts
-        let hideMostRelevantSection = selectedSection.type == .subscriptions && store.settings.hideMostRelevantSection
-        let hideLiveShorts = store.settings.hideLiveShorts
-        let hideVideoPremieres = store.settings.hideVideoPremieres
+        let settings = store.settings
+        let filterPolicy = ContentFilterPolicy(settings: settings)
+        let hideShorts = settings.hideShorts
+        let hideShortsShelf = !InterfaceClutterPolicy.showsHomeShortsShelf(settings: settings)
+        let hideMostRelevantSection = selectedSection.type == .subscriptions && settings.hideMostRelevantSection
+        let hideLiveShorts = settings.hideLiveShorts
+        let hideVideoPremieres = settings.hideVideoPremieres
         let isShorts = selectedSection.type == .shorts
         let applyHideShorts = hideShorts && selectedSection.type != .history
         // #121: History is the one place watched videos are the point — never filtered.
-        let applyHideWatched = store.settings.hideWatchedVideos && selectedSection.type != .history
-        let hideWatchedThreshold = store.settings.hideWatchedThreshold
+        let applyHideWatched = settings.hideWatchedVideos && selectedSection.type != .history
+        let hideWatchedThreshold = settings.hideWatchedThreshold
         // #62: channel filter only applies to (and is only shown for) Subscriptions —
         // it wouldn't make sense for a single-source list like a specific Channel page,
         // and Home mixes recommendations that don't necessarily come from a subscription.
@@ -603,14 +611,16 @@ public struct HomeView: View {
         // there is no double-counting with the grid below.
         // For all other chips, extract any shorts that appear in the video groups.
         let pinnedShorts: [Video]
-        if isShorts || applyHideShorts {
+        if isShorts || applyHideShorts || hideShortsShelf {
             pinnedShorts = []
         } else if selectedSection.type == .recommended {
-            pinnedShorts = sectionVM.recommendedShortsVideos.filter { !hideLiveShorts || !($0.isLive && $0.isShort) }
+            pinnedShorts = filterPolicy.filter(
+                sectionVM.recommendedShortsVideos.filter { !hideLiveShorts || !($0.isLive && $0.isShort) })
         } else {
-            pinnedShorts = sectionVM.videoGroups.flatMap(\.videos).filter(\.isShort).filter {
-                !hideLiveShorts || !($0.isLive && $0.isShort)
-            }
+            pinnedShorts = filterPolicy.filter(
+                sectionVM.videoGroups.flatMap(\.videos).filter(\.isShort).filter {
+                    !hideLiveShorts || !($0.isLive && $0.isShort)
+                })
         }
 
         let rowGroups: [VideoGroup] = sectionVM.videoGroups.filter { $0.layout == .row }.map { g in
@@ -622,6 +632,7 @@ public struct HomeView: View {
             if hideVideoPremieres { videos = videos.filter { !$0.isUpcoming } }
             if applyHideWatched { videos = videos.filter { !$0.isWatched(threshold: hideWatchedThreshold) } }
             if let channelFilter { videos = videos.filter { $0.channelId == channelFilter } }
+            videos = filterPolicy.filter(videos)
             copy.videos = videos
             return copy
         }
@@ -631,15 +642,17 @@ public struct HomeView: View {
         // collapses to zero height — grid items become invisible and non-tappable
         // because LazyVStack never provides a measured height to LazyVGrid.
         // Row groups are few (typically ≤15 carousels) so eager rendering is fine.
-        let gridVideos = sectionVM.videoGroups.filter { $0.layout != .row }
-            .flatMap(\.videos)
-            .filter { !applyHideShorts || !$0.isShort }
-            .filter { !hideMostRelevantSection || !$0.isMostRelevant }
-            .filter { !hideLiveShorts || !($0.isLive && $0.isShort) }
-            .filter { !hideVideoPremieres || !$0.isUpcoming }
-            .filter { !applyHideWatched || !$0.isWatched(threshold: hideWatchedThreshold) }
-            .filter { channelFilter == nil || $0.channelId == channelFilter }
-            .filter { isShorts || !$0.isShort }
+        let gridVideos: [Video] = {
+            var videos = sectionVM.videoGroups.filter { $0.layout != .row }.flatMap(\.videos)
+            if applyHideShorts { videos = videos.filter { !$0.isShort } }
+            if hideMostRelevantSection { videos = videos.filter { !$0.isMostRelevant } }
+            if hideLiveShorts { videos = videos.filter { !($0.isLive && $0.isShort) } }
+            if hideVideoPremieres { videos = videos.filter { !$0.isUpcoming } }
+            if applyHideWatched { videos = videos.filter { !$0.isWatched(threshold: hideWatchedThreshold) } }
+            if let channelFilter { videos = videos.filter { $0.channelId == channelFilter } }
+            videos = videos.filter { isShorts || !$0.isShort }
+            return filterPolicy.filter(videos)
+        }()
 
         // #62: distinct (channelId, channelTitle) pairs across the currently loaded
         // Subscriptions videos, for the channel-filter menu. Derived client-side from
@@ -652,7 +665,9 @@ public struct HomeView: View {
             var seen = Set<String>()
             var result: [(id: String, title: String)] = []
             for video in sectionVM.videoGroups.flatMap(\.videos) {
-                guard let channelId = video.channelId, seen.insert(channelId).inserted else { continue }
+                guard let channelId = video.channelId, !settings.blockedChannels.keys.contains(channelId),
+                    seen.insert(channelId).inserted
+                else { continue }
                 result.append((id: channelId, title: video.channelTitle))
             }
             return result.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
@@ -740,7 +755,7 @@ public struct HomeView: View {
                 // Shorts chip: vertical portrait card list driven by ShortsRowSection's
                 // internal ScrollView. frame(maxHeight: .infinity) ensures the internal
                 // ScrollView gets the full remaining height rather than sizing to content.
-                let shortsVideos = sectionVM.videoGroups.flatMap(\.videos)
+                let shortsVideos = filterPolicy.filter(sectionVM.videoGroups.flatMap(\.videos))
                 ShortsRowSection(
                     videos: shortsVideos,
                     onSelect: { selectVideo($0, from: shortsVideos) },

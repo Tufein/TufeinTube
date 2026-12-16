@@ -14,34 +14,62 @@ public actor SponsorBlockService {
 
     private let session: URLSession
     private let baseURL = "https://sponsor.ajay.app/api"
+    private let healthReporter: ServiceHealthReporter
 
-    public init() {
+    public init(healthReporter: ServiceHealthReporter = .shared) {
         let config = URLSessionConfiguration.default
         self.session = URLSession(configuration: config)
+        self.healthReporter = healthReporter
     }
 
     /// Test-only hook for injecting a stubbed `URLSession` (mirrors `InnerTubeAPI`'s
     /// equivalent init) — lets unit tests assert on the exact request `reportIncorrect`
     /// builds without hitting the live SponsorBlock API.
-    init(session: URLSession) {
+    init(session: URLSession, healthReporter: ServiceHealthReporter = .shared) {
         self.session = session
+        self.healthReporter = healthReporter
     }
 
-    /// Fetches sponsor segments for `videoId`.  Returns an empty array if the
-    /// video has no segments or the request fails.
-    public func fetchSegments(videoId: String, categories: Set<SponsorSegment.Category>) async -> [SponsorSegment] {
+    /// Fetches sponsor segments for `videoId`.
+    ///
+    /// Throws on network failure, non-2xx HTTP status, or malformed JSON so callers
+    /// can distinguish a failed request from a successful empty segment list — and
+    /// never cache a failure as "this video has no segments".
+    public func fetchSegments(
+        videoId: String,
+        categories: Set<SponsorSegment.Category>
+    ) async throws -> [SponsorSegment] {
         guard !categories.isEmpty else { return [] }
         let cats = categories.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
         let urlStr = "\(baseURL)/skipSegments?videoID=\(videoId)&categories=[\(cats)]"
-        guard let url = URL(string: urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? urlStr)
-        else { return [] }
+        guard
+            let url = URL(
+                string: urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? urlStr)
+        else {
+            await healthReporter.onFailure(
+                .sponsorBlock, videoId, ServiceFetchError.invalidURL.localizedDescription)
+            throw ServiceFetchError.invalidURL
+        }
 
+        await healthReporter.onAttempt(.sponsorBlock, videoId)
         do {
-            let (data, _) = try await session.data(from: url)
-            let raw = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
-            return raw.compactMap { parse($0) }
+            let (data, response) = try await session.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw ServiceFetchError.httpStatus(http.statusCode)
+            }
+            guard let json = try? JSONSerialization.jsonObject(with: data) else {
+                throw ServiceFetchError.decoding("SponsorBlock response is not valid JSON")
+            }
+            guard let raw = json as? [[String: Any]] else {
+                throw ServiceFetchError.decoding("SponsorBlock response is not an array")
+            }
+            let segments = raw.compactMap { parse($0) }
+            await healthReporter.onSuccess(.sponsorBlock, videoId, segments.count)
+            return segments
         } catch {
-            return []
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            await healthReporter.onFailure(.sponsorBlock, videoId, message)
+            throw error
         }
     }
 
@@ -111,31 +139,67 @@ public actor DeArrowService {
 
     private let session: URLSession
     private let baseURL = "https://sponsor.ajay.app/api/branding"
+    private let healthReporter: ServiceHealthReporter
 
-    public init() {
+    public init(healthReporter: ServiceHealthReporter = .shared) {
         let config = URLSessionConfiguration.default
         self.session = URLSession(configuration: config)
+        self.healthReporter = healthReporter
     }
 
-    public struct BrandingInfo: Sendable, Codable {
+    /// Test-only hook for injecting a stubbed `URLSession`.
+    init(session: URLSession, healthReporter: ServiceHealthReporter = .shared) {
+        self.session = session
+        self.healthReporter = healthReporter
+    }
+
+    public struct BrandingInfo: Sendable, Codable, Equatable {
         public let title: String?
         public let thumbnailTimestamp: Double?
+
+        public init(title: String?, thumbnailTimestamp: Double?) {
+            self.title = title
+            self.thumbnailTimestamp = thumbnailTimestamp
+        }
+
+        public static let empty = BrandingInfo(title: nil, thumbnailTimestamp: nil)
+
+        public var isEmpty: Bool { title == nil && thumbnailTimestamp == nil }
     }
 
-    public func fetchBranding(videoId: String) async -> BrandingInfo {
+    /// Fetches DeArrow branding for `videoId`.
+    ///
+    /// Throws on network failure, non-2xx HTTP status, or malformed JSON so callers
+    /// can tell a failure apart from a successful "no community branding" result.
+    public func fetchBranding(videoId: String) async throws -> BrandingInfo {
         guard let url = URL(string: "\(baseURL)?videoID=\(videoId)") else {
-            return BrandingInfo(title: nil, thumbnailTimestamp: nil)
+            await healthReporter.onFailure(
+                .deArrow, videoId, ServiceFetchError.invalidURL.localizedDescription)
+            throw ServiceFetchError.invalidURL
         }
+        await healthReporter.onAttempt(.deArrow, videoId)
         do {
-            let (data, _) = try await session.data(from: url)
-            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            let (data, response) = try await session.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw ServiceFetchError.httpStatus(http.statusCode)
+            }
+            guard let object = try? JSONSerialization.jsonObject(with: data) else {
+                throw ServiceFetchError.decoding("DeArrow response is not valid JSON")
+            }
+            guard let json = object as? [String: Any] else {
+                throw ServiceFetchError.decoding("DeArrow response is not an object")
+            }
             let titles = json["titles"] as? [[String: Any]]
             let title = titles?.first(where: { ($0["votes"] as? Int ?? 0) >= 0 })?["title"] as? String
             let thumbs = json["thumbnails"] as? [[String: Any]]
             let ts = thumbs?.first(where: { ($0["votes"] as? Int ?? 0) >= 0 })?["timestamp"] as? Double
-            return BrandingInfo(title: title, thumbnailTimestamp: ts)
+            let info = BrandingInfo(title: title, thumbnailTimestamp: ts)
+            await healthReporter.onSuccess(.deArrow, videoId, info.isEmpty ? 0 : 1)
+            return info
         } catch {
-            return BrandingInfo(title: nil, thumbnailTimestamp: nil)
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            await healthReporter.onFailure(.deArrow, videoId, message)
+            throw error
         }
     }
 }

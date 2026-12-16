@@ -117,7 +117,8 @@ public struct VideoCardView: View {
                 sponsorCategories: store.settings.activeSponsorCategories,
                 authToken: authService.accessToken,
                 priority: .visible,
-                includePlayerInfo: false
+                includePlayerInfo: false,
+                includeDeArrow: store.settings.deArrowEnabled
             )
             #else
             await VideoPreloadCache.shared.prefetch(

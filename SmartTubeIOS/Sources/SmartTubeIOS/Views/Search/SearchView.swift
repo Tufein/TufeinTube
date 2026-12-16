@@ -186,10 +186,12 @@ public struct SearchView: View {
         let hideShorts = store.settings.hideShorts
         let hideLiveShorts = store.settings.hideLiveShorts
         let hideVideoPremieres = store.settings.hideVideoPremieres
+        let filterPolicy = ContentFilterPolicy(settings: store.settings)
         let displayResults = vm.results
             .filter { !hideShorts || !$0.isShort }
             .filter { !hideLiveShorts || !($0.isLive && $0.isShort) }
             .filter { !hideVideoPremieres || !$0.isUpcoming }
+            .filter { !filterPolicy.shouldHide($0) }
         let displayChannels = vm.channels
         let displayPlaylists = vm.playlists
         let hasLoadedContent = !displayResults.isEmpty || !displayChannels.isEmpty || !displayPlaylists.isEmpty

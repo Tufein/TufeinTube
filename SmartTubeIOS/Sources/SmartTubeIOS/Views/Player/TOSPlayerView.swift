@@ -376,7 +376,9 @@ public struct TOSPlayerView: View {
                         // custom overlay views. On iOS both live in the back-button row
                         // instead (see backButton()) — there's no on-screen back button here
                         // to anchor them to on macOS.
-                        topRightControls(topInset: geo.safeAreaInsets.top, vm: vm)
+                        if InterfaceClutterPolicy.showsPlayerTopControls(settings: store.settings) {
+                            topRightControls(topInset: geo.safeAreaInsets.top, vm: vm)
+                        }
                         #endif
 
                         #if os(iOS)
@@ -439,18 +441,24 @@ public struct TOSPlayerView: View {
                         // Esc fully dismisses). A small fixed padding is enough to clear the
                         // status bar — see backButton's doc comment for why `topInset` must
                         // NOT be added here too.
-                        backButton(vm: vm)
-                            .opacity(controlsVisible ? 1 : 0)
-                            .allowsHitTesting(controlsVisible)
+                        if InterfaceClutterPolicy.showsPlayerTopControls(settings: store.settings) {
+                            backButton(vm: vm)
+                                .opacity(controlsVisible ? 1 : 0)
+                                .allowsHitTesting(controlsVisible)
+                        }
                         #endif
 
                         // MARK: SponsorBlock skip toast (bottom-left)
-                        if let seg = vm.currentToastSegment {
+                        if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings),
+                            let seg = vm.currentToastSegment
+                        {
                             sponsorToast(for: seg, vm: vm)
                         }
 
                         // MARK: SponsorBlock undo-auto-skip toast (#20)
-                        if let seg = vm.recentAutoSkip {
+                        if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings),
+                            let seg = vm.recentAutoSkip
+                        {
                             undoAutoSkipToast(for: seg, vm: vm)
                         }
 
@@ -544,6 +552,10 @@ public struct TOSPlayerView: View {
             .onChange(of: store.settings.channelPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.customPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.sleepTimerFadeOutEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.incognitoModeEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.hidePlayerTopControls) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.hideSponsorToasts) { _, _ in vm.updateSettings(store.settings) }
             // Pause the embedded <video> element when this view leaves the hierarchy.
             //
             // On macOS: fires on Esc or fallback — always pause + checkpoint.

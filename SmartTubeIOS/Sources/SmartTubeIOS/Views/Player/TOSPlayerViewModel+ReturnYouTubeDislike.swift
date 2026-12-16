@@ -19,14 +19,25 @@ extension TOSPlayerViewModel {
         }
         let videoId = videoId
         if let existing = rydVote, existing.id == videoId { return }
+        if rydVote?.id != videoId { rydVote = nil }
         rydTask?.cancel()
         rydTask = Task { [weak self] in
-            let vote = await ReturnYouTubeDislikeService.shared.fetchVote(for: videoId)
+            let result = await ReturnYouTubeDislikeService.shared.fetchVoteResult(for: videoId)
             guard !Task.isCancelled, let self, self.videoId == videoId else { return }
-            if let vote { self.rydVote = vote }
-            rydLog.notice(
-                "[ryd] videoId=\(videoId, privacy: .public) likes=\(vote?.likeCount ?? -1, privacy: .public) dislikes=\(vote?.dislikeCount ?? -1, privacy: .public)"
-            )
+            switch result {
+            case .success(let vote):
+                self.rydVote = vote
+                rydLog.notice(
+                    "[ryd] videoId=\(videoId, privacy: .public) likes=\(vote.likeCount, privacy: .public) dislikes=\(vote.dislikeCount, privacy: .public)"
+                )
+            case .empty:
+                // API-confirmed deleted/no estimate — keep the watch page usable.
+                rydLog.notice("[ryd] videoId=\(videoId, privacy: .public) empty/deleted")
+            case .failure(let message):
+                rydLog.error(
+                    "[ryd] videoId=\(videoId, privacy: .public) fetch failed — not cached: \(message, privacy: .public)"
+                )
+            }
         }
     }
 }

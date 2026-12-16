@@ -97,16 +97,27 @@ struct TOSWatchPageView: View {
 
     /// Like count: YouTube's own compact like count from `/next` (e.g. "19M") first,
     /// falling back to Return YouTube Dislike's estimate if `/next` had no count.
+    /// When the user asked for exact RYD counts, prefer RYD's exact number over the
+    /// compact `/next` text.
     private var likeCountText: String? {
+        let exact = store.settings.rydShowExactCounts
+        if exact, let vote = rydVote, vote.likeCount > 0 {
+            return vote.likeCountText(exact: true)
+        }
         if let resolved = vm?.resolvedLikeCountText, !resolved.isEmpty { return resolved }
-        if let vote = rydVote, vote.likeCount > 0 { return Video.compactCount(vote.likeCount) }
+        if let vote = rydVote, vote.likeCount > 0 { return vote.likeCountText(exact: false) }
         return nil
     }
 
     /// Dislike count (community estimate) — only available when RYD is enabled.
     private var dislikeCountText: String? {
         guard let vote = rydVote, vote.dislikeCount > 0 else { return nil }
-        return Video.compactCount(vote.dislikeCount)
+        return vote.dislikeCountText(exact: store.settings.rydShowExactCounts)
+    }
+
+    private var showsIncognitoBadge: Bool {
+        InterfaceClutterPolicy.showsIncognitoBadge(
+            settings: store.settings, perVideoIncognito: vm?.isIncognito == true)
     }
 
     private let pageBackground = Color(red: 0.024, green: 0.031, blue: 0.051)
@@ -120,7 +131,7 @@ struct TOSWatchPageView: View {
                 if store.settings.watchPageShowActions {
                     actionRow
                     if let vote = rydVote, vote.totalVotes > 0 {
-                        dislikeRatioBar(vote)
+                        rydSummary(vote)
                     }
                 }
                 if store.settings.watchPageShowDescription { descriptionBlock }
@@ -174,7 +185,28 @@ struct TOSWatchPageView: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+
+            if showsIncognitoBadge {
+                incognitoBadge
+            }
         }
+    }
+
+    /// Small indicator so global/per-video incognito state is visible while watching.
+    private var incognitoBadge: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "eyeglasses")
+                .font(.system(size: 10, weight: .semibold))
+            Text("Incognito \u{00B7} history paused")
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(mint)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(mint.opacity(0.12), in: Capsule())
+        .overlay(Capsule().strokeBorder(mint.opacity(0.35), lineWidth: 0.8))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("tosWatchPage.incognitoBadge")
     }
 
     // MARK: - Channel
@@ -465,7 +497,8 @@ struct TOSWatchPageView: View {
     // MARK: - Up next
 
     private var relatedSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let visibleRelated = ContentFilterPolicy(settings: store.settings).filter(vm?.relatedVideos ?? [])
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Up next")
                     .font(.headline)
@@ -473,7 +506,7 @@ struct TOSWatchPageView: View {
             }
 
             if let vm {
-                ForEach(vm.relatedVideos.prefix(8)) { related in
+                ForEach(visibleRelated.prefix(8)) { related in
                     Button {
                         vm.onPlayNext?(related)
                     } label: {
@@ -481,14 +514,14 @@ struct TOSWatchPageView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if vm.relatedVideos.isEmpty {
+                if visibleRelated.isEmpty {
                     Text("No related videos yet")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: vm?.relatedVideos.count)
+        .animation(.easeInOut(duration: 0.25), value: visibleRelated.count)
     }
 }
 
@@ -801,6 +834,52 @@ private extension TOSWatchPageView {
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
     }
 
+    /// RYD summary under the action pills, honouring the user's ratio style
+    /// (.bar / .pill / .hidden) and percentage toggle. Exact/compact counts are
+    /// applied on the like/dislike buttons themselves.
+    @ViewBuilder
+    func rydSummary(_ vote: ReturnYouTubeDislikeVote) -> some View {
+        let style = store.settings.rydRatioStyle
+        let showPercentage = store.settings.rydShowPercentage
+        if style != .hidden || showPercentage {
+            VStack(alignment: .leading, spacing: 5) {
+                switch style {
+                case .bar:
+                    dislikeRatioBar(vote)
+                case .pill:
+                    rydRatioPill(vote)
+                case .hidden:
+                    EmptyView()
+                }
+                if showPercentage {
+                    Text("\(vote.likePercentageText) likes \u{00B7} \(vote.dislikePercentageText) dislikes")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("tosWatchPage.rydPercentage")
+                }
+            }
+        }
+    }
+
+    /// Compact percentage pill used when `rydRatioStyle == .pill`.
+    func rydRatioPill(_ vote: ReturnYouTubeDislikeVote) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(mint).frame(width: 7, height: 7)
+            Text(vote.percentageSummaryText)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+            Circle().fill(Color(red: 1.0, green: 0.27, blue: 0.23)).frame(width: 7, height: 7)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(vote.likePercentageText) likes, \(vote.dislikePercentageText) dislikes")
+        .accessibilityIdentifier("tosWatchPage.rydRatioPill")
+    }
+
     /// Like/dislike ratio bar shown under the action pills when Return YouTube
     /// Dislike data is available (mint = likes, red = dislikes).
     func dislikeRatioBar(_ vote: ReturnYouTubeDislikeVote) -> some View {
@@ -818,7 +897,9 @@ private extension TOSWatchPageView {
         .clipShape(Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
         .accessibilityElement()
-        .accessibilityLabel("\(vote.likeCount) likes, \(vote.dislikeCount) dislikes")
+        .accessibilityLabel(
+            "\(vote.likeCountText(exact: store.settings.rydShowExactCounts)) likes, \(vote.dislikeCountText(exact: store.settings.rydShowExactCounts)) dislikes, ratio \(vote.likeToDislikeRatioText)"
+        )
         .accessibilityIdentifier("tosWatchPage.dislikeRatioBar")
     }
 
