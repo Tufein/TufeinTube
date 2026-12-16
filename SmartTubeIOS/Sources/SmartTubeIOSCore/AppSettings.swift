@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 // MARK: - AppSettings
 
@@ -45,6 +44,48 @@ public struct AppSettings: Codable {
     /// Independent from `shuffleEnabled` (which shuffles YouTube recommendations after non-queue playback).
     public var queueShuffleEnabled: Bool
 
+    // MARK: Playback power-user / gestures / captions / queue / sleep
+
+    /// Global incognito: suppress all watch-history writes (local + YouTube pings) while on.
+    public var incognitoModeEnabled: Bool
+    /// Master switch for keyword/channel content filters.
+    public var contentFiltersEnabled: Bool
+    /// Case-insensitive keywords matched against video title / channel title / description.
+    public var blockedKeywords: [String]
+    /// Separate switch to hide only the Shorts shelf on Home (while `hideShorts` hides Shorts everywhere).
+    public var hideShortsRow: Bool
+    /// Hide the native TOS top control cluster (back/speed/more/PiP/landscape).
+    public var hidePlayerTopControls: Bool
+    /// Hide SponsorBlock skip/undo toasts (skipping still works if enabled).
+    public var hideSponsorToasts: Bool
+
+    /// Return YouTube Dislike presentation options.
+    public var rydShowExactCounts: Bool
+    public var rydShowPercentage: Bool
+    public var rydRatioStyle: RYDRatioStyle
+
+    /// Gesture tuning (iOS player overlays).
+    public var gestureSensitivity: GestureSensitivity
+    /// Outer fraction of screen width used for brightness (left) / volume (right) drags.
+    public var gestureEdgeZoneFraction: Double
+    /// Double-tap left/right seek and hold-for-2x speed.
+    public var doubleTapSeekEnabled: Bool
+    /// Fraction of width at each edge that triggers seek on double-tap.
+    public var doubleTapSeekZoneFraction: Double
+    public var holdForSpeedEnabled: Bool
+    public var holdForSpeedRate: Double
+    public var gestureHUDStyle: GestureHUDStyle
+    public var hapticsStrength: HapticsStrength
+    /// Extra user-defined playback speeds merged with `availableSpeeds`.
+    public var customPlaybackSpeeds: [Double]
+    /// AVPlayer-path quality memory (TOS quality is controlled by the embed).
+    public var rememberQualityPerChannel: Bool
+    public var channelPreferredQualities: [String: String]
+    public var captionStyle: CaptionStylePreference
+    /// Queue repeat behavior; `loopEnabled` remains the current-video loop switch.
+    public var queueRepeatMode: QueueRepeatMode
+    public var sleepTimerFadeOutEnabled: Bool
+
     // MARK: UI
     public var defaultSection: String
     public var compactThumbnails: Bool
@@ -77,6 +118,8 @@ public struct AppSettings: Codable {
     public var hideShorts: Bool
     public var hideLiveShorts: Bool
     public var hideVideoPremieres: Bool
+    /// Whether to show the "Continue watching" shelf on Home (default true).
+    public var showContinueWatchingShelf: Bool
     /// When `true` (default), a per-device `visitorData` token is included in home-feed
     /// requests so YouTube tailors recommendations to this device.
     /// When `false`, the token is cleared and YouTube returns its default shared feed.
@@ -112,6 +155,16 @@ public struct AppSettings: Codable {
     public var channelNotificationsEnabled: Bool
     /// When `true` (default), keeps the screen awake while a TOS video is playing.
     public var keepScreenOnEnabled: Bool
+    /// First-run onboarding completion flag.
+    public var hasCompletedOnboarding: Bool
+    /// Optional app-level lock (PIN, with biometrics when available).
+    public var appLockEnabled: Bool
+    public var useBiometricsForAppLock: Bool
+    public var useBiometricsForSettingsLock: Bool
+    /// Hide/restrict mature or live content for a safer feed.
+    public var safeModeEnabled: Bool
+    /// Card density preference (comfortable vs compact list).
+    public var density: UIDensity
 
     // MARK: General
 
@@ -166,7 +219,7 @@ public struct AppSettings: Codable {
     /// otherwise the global preference.
     public func playbackSpeed(forChannelId channelId: String?) -> Double {
         if let channelId, let speed = channelPlaybackSpeeds[channelId],
-            Self.availableSpeeds.contains(speed)
+            allAvailableSpeeds.contains(speed)
         {
             return speed
         }
@@ -285,18 +338,63 @@ public struct AppSettings: Codable {
         }
     }
 
-    public enum ThemeName: String, Codable, CaseIterable {
+    public enum ThemeName: String, Codable, CaseIterable, Sendable {
         case system = "System"
         case dark = "Dark"
         case light = "Light"
+        case oled = "OLED"
+    }
 
-        public var colorScheme: ColorScheme? {
-            switch self {
-            case .system: return nil
-            case .dark: return .dark
-            case .light: return .light
-            }
+    public enum RYDRatioStyle: String, Codable, CaseIterable, Sendable {
+        case bar, pill, hidden
+    }
+
+    public enum GestureSensitivity: String, Codable, CaseIterable, Sendable {
+        case tight, normal, loose
+    }
+
+    public enum GestureHUDStyle: String, Codable, CaseIterable, Sendable {
+        case full, compact, off
+    }
+
+    public enum HapticsStrength: String, Codable, CaseIterable, Sendable {
+        case off, light, medium, heavy
+    }
+
+    public enum QueueRepeatMode: String, Codable, CaseIterable, Sendable {
+        case off, one, all
+    }
+
+    public enum UIDensity: String, Codable, CaseIterable, Sendable {
+        case comfortable, compact
+    }
+
+    public struct CaptionStylePreference: Codable, Equatable, Sendable {
+        public var size: CaptionSize
+        public var backgroundOpacity: Double
+        public var highContrast: Bool
+
+        public enum CaptionSize: String, Codable, CaseIterable, Sendable {
+            case small, medium, large
         }
+
+        public static let `default` = CaptionStylePreference()
+
+        public init(
+            size: CaptionSize = .medium,
+            backgroundOpacity: Double = 0.78,
+            highContrast: Bool = false
+        ) {
+            self.size = size
+            self.backgroundOpacity = backgroundOpacity
+            self.highContrast = highContrast
+        }
+    }
+
+    /// All selectable speeds: canonical built-ins plus user-defined speeds (0.25...3.0).
+    public var allAvailableSpeeds: [Double] {
+        let extra = customPlaybackSpeeds.filter { $0 >= 0.25 && $0 <= 3.0 }
+        return Array(Set(Self.availableSpeeds + extra)).sorted()
     }
 
     // MARK: Defaults
@@ -318,6 +416,29 @@ public struct AppSettings: Codable {
         loopEnabled = false
         shuffleEnabled = false
         queueShuffleEnabled = false
+        incognitoModeEnabled = false
+        contentFiltersEnabled = false
+        blockedKeywords = []
+        hideShortsRow = false
+        hidePlayerTopControls = false
+        hideSponsorToasts = false
+        rydShowExactCounts = false
+        rydShowPercentage = true
+        rydRatioStyle = .bar
+        gestureSensitivity = .normal
+        gestureEdgeZoneFraction = 0.2
+        doubleTapSeekEnabled = true
+        doubleTapSeekZoneFraction = 0.33
+        holdForSpeedEnabled = true
+        holdForSpeedRate = 2.0
+        gestureHUDStyle = .full
+        hapticsStrength = .medium
+        customPlaybackSpeeds = []
+        rememberQualityPerChannel = false
+        channelPreferredQualities = [:]
+        captionStyle = .default
+        queueRepeatMode = .off
+        sleepTimerFadeOutEnabled = true
         defaultSection = BrowseSection.SectionType.home.rawValue
         compactThumbnails = false
         highResThumbnails = true
@@ -331,6 +452,7 @@ public struct AppSettings: Codable {
         hideShorts = false
         hideLiveShorts = false
         hideVideoPremieres = false
+        showContinueWatchingShelf = true
         perDeviceRecommendationsEnabled = true
         themeName = .dark
         accentColor = .system
@@ -347,6 +469,12 @@ public struct AppSettings: Codable {
         returnYouTubeDislikeEnabled = true
         channelNotificationsEnabled = false
         keepScreenOnEnabled = true
+        hasCompletedOnboarding = false
+        appLockEnabled = false
+        useBiometricsForAppLock = true
+        useBiometricsForSettingsLock = true
+        safeModeEnabled = false
+        density = .comfortable
         historyState = .enabled
         sponsorBlockEnabled = true
         // Default actions mirror Android's SponsorBlockData defaults:
@@ -420,6 +548,29 @@ extension AppSettings {
         case loopEnabled
         case shuffleEnabled
         case queueShuffleEnabled
+        case incognitoModeEnabled
+        case contentFiltersEnabled
+        case blockedKeywords
+        case hideShortsRow
+        case hidePlayerTopControls
+        case hideSponsorToasts
+        case rydShowExactCounts
+        case rydShowPercentage
+        case rydRatioStyle
+        case gestureSensitivity
+        case gestureEdgeZoneFraction
+        case doubleTapSeekEnabled
+        case doubleTapSeekZoneFraction
+        case holdForSpeedEnabled
+        case holdForSpeedRate
+        case gestureHUDStyle
+        case hapticsStrength
+        case customPlaybackSpeeds
+        case rememberQualityPerChannel
+        case channelPreferredQualities
+        case captionStyle
+        case queueRepeatMode
+        case sleepTimerFadeOutEnabled
         case defaultSection
         case compactThumbnails
         case highResThumbnails
@@ -432,6 +583,7 @@ extension AppSettings {
         case hideShorts
         case hideLiveShorts
         case hideVideoPremieres
+        case showContinueWatchingShelf
         case perDeviceRecommendationsEnabled
         case themeName
         case accentColor
@@ -448,6 +600,12 @@ extension AppSettings {
         case returnYouTubeDislikeEnabled
         case channelNotificationsEnabled
         case keepScreenOnEnabled
+        case hasCompletedOnboarding
+        case appLockEnabled
+        case useBiometricsForAppLock
+        case useBiometricsForSettingsLock
+        case safeModeEnabled
+        case density
         case historyState
         case sponsorBlockEnabled
         case sponsorBlockActions
@@ -487,6 +645,48 @@ extension AppSettings {
         loopEnabled = c.safeDecode(Bool.self, forKey: .loopEnabled, default: d.loopEnabled)
         shuffleEnabled = c.safeDecode(Bool.self, forKey: .shuffleEnabled, default: d.shuffleEnabled)
         queueShuffleEnabled = c.safeDecode(Bool.self, forKey: .queueShuffleEnabled, default: d.queueShuffleEnabled)
+        incognitoModeEnabled = c.safeDecode(
+            Bool.self, forKey: .incognitoModeEnabled, default: d.incognitoModeEnabled)
+        contentFiltersEnabled = c.safeDecode(
+            Bool.self, forKey: .contentFiltersEnabled, default: d.contentFiltersEnabled)
+        blockedKeywords = c.safeDecode([String].self, forKey: .blockedKeywords, default: d.blockedKeywords)
+        hideShortsRow = c.safeDecode(Bool.self, forKey: .hideShortsRow, default: d.hideShortsRow)
+        hidePlayerTopControls = c.safeDecode(
+            Bool.self, forKey: .hidePlayerTopControls, default: d.hidePlayerTopControls)
+        hideSponsorToasts = c.safeDecode(Bool.self, forKey: .hideSponsorToasts, default: d.hideSponsorToasts)
+        rydShowExactCounts = c.safeDecode(
+            Bool.self, forKey: .rydShowExactCounts, default: d.rydShowExactCounts)
+        rydShowPercentage = c.safeDecode(
+            Bool.self, forKey: .rydShowPercentage, default: d.rydShowPercentage)
+        rydRatioStyle = c.safeDecode(RYDRatioStyle.self, forKey: .rydRatioStyle, default: d.rydRatioStyle)
+        gestureSensitivity = c.safeDecode(
+            GestureSensitivity.self, forKey: .gestureSensitivity, default: d.gestureSensitivity)
+        gestureEdgeZoneFraction = c.safeDecode(
+            Double.self, forKey: .gestureEdgeZoneFraction, default: d.gestureEdgeZoneFraction)
+        doubleTapSeekEnabled = c.safeDecode(
+            Bool.self, forKey: .doubleTapSeekEnabled, default: d.doubleTapSeekEnabled)
+        doubleTapSeekZoneFraction = c.safeDecode(
+            Double.self, forKey: .doubleTapSeekZoneFraction, default: d.doubleTapSeekZoneFraction)
+        holdForSpeedEnabled = c.safeDecode(
+            Bool.self, forKey: .holdForSpeedEnabled, default: d.holdForSpeedEnabled)
+        holdForSpeedRate = c.safeDecode(
+            Double.self, forKey: .holdForSpeedRate, default: d.holdForSpeedRate)
+        gestureHUDStyle = c.safeDecode(
+            GestureHUDStyle.self, forKey: .gestureHUDStyle, default: d.gestureHUDStyle)
+        hapticsStrength = c.safeDecode(
+            HapticsStrength.self, forKey: .hapticsStrength, default: d.hapticsStrength)
+        customPlaybackSpeeds = c.safeDecode(
+            [Double].self, forKey: .customPlaybackSpeeds, default: d.customPlaybackSpeeds)
+        rememberQualityPerChannel = c.safeDecode(
+            Bool.self, forKey: .rememberQualityPerChannel, default: d.rememberQualityPerChannel)
+        channelPreferredQualities = c.safeDecode(
+            [String: String].self, forKey: .channelPreferredQualities, default: d.channelPreferredQualities)
+        captionStyle = c.safeDecode(
+            CaptionStylePreference.self, forKey: .captionStyle, default: d.captionStyle)
+        queueRepeatMode = c.safeDecode(
+            QueueRepeatMode.self, forKey: .queueRepeatMode, default: d.queueRepeatMode)
+        sleepTimerFadeOutEnabled = c.safeDecode(
+            Bool.self, forKey: .sleepTimerFadeOutEnabled, default: d.sleepTimerFadeOutEnabled)
         defaultSection = c.safeDecode(String.self, forKey: .defaultSection, default: d.defaultSection)
         compactThumbnails = c.safeDecode(Bool.self, forKey: .compactThumbnails, default: d.compactThumbnails)
         highResThumbnails = c.safeDecode(Bool.self, forKey: .highResThumbnails, default: d.highResThumbnails)
@@ -501,16 +701,22 @@ extension AppSettings {
         hideShorts = c.safeDecode(Bool.self, forKey: .hideShorts, default: d.hideShorts)
         hideLiveShorts = c.safeDecode(Bool.self, forKey: .hideLiveShorts, default: d.hideLiveShorts)
         hideVideoPremieres = c.safeDecode(Bool.self, forKey: .hideVideoPremieres, default: d.hideVideoPremieres)
+        showContinueWatchingShelf = c.safeDecode(
+            Bool.self, forKey: .showContinueWatchingShelf, default: d.showContinueWatchingShelf)
         perDeviceRecommendationsEnabled = c.safeDecode(
             Bool.self, forKey: .perDeviceRecommendationsEnabled, default: d.perDeviceRecommendationsEnabled)
         themeName = c.safeDecode(ThemeName.self, forKey: .themeName, default: d.themeName)
         accentColor = c.safeDecode(AccentColorChoice.self, forKey: .accentColor, default: d.accentColor)
         let columns = Self.availableGridColumnCounts
         let rawPortrait = min(
-            max(c.safeDecode(Int.self, forKey: .gridColumnsPortrait, default: d.gridColumnsPortrait), columns.lowerBound),
+            max(
+                c.safeDecode(Int.self, forKey: .gridColumnsPortrait, default: d.gridColumnsPortrait), columns.lowerBound
+            ),
             columns.upperBound)
         let rawLandscape = min(
-            max(c.safeDecode(Int.self, forKey: .gridColumnsLandscape, default: d.gridColumnsLandscape), columns.lowerBound),
+            max(
+                c.safeDecode(Int.self, forKey: .gridColumnsLandscape, default: d.gridColumnsLandscape),
+                columns.lowerBound),
             columns.upperBound)
         // Migrate legacy v1 SmartTube 2-column cramped phone grid to 1-column YouTube layout
         if decodedVersion < 2 && rawPortrait == 2 {
@@ -542,6 +748,15 @@ extension AppSettings {
             Bool.self, forKey: .channelNotificationsEnabled, default: d.channelNotificationsEnabled)
         keepScreenOnEnabled = c.safeDecode(
             Bool.self, forKey: .keepScreenOnEnabled, default: d.keepScreenOnEnabled)
+        hasCompletedOnboarding = c.safeDecode(
+            Bool.self, forKey: .hasCompletedOnboarding, default: d.hasCompletedOnboarding)
+        appLockEnabled = c.safeDecode(Bool.self, forKey: .appLockEnabled, default: d.appLockEnabled)
+        useBiometricsForAppLock = c.safeDecode(
+            Bool.self, forKey: .useBiometricsForAppLock, default: d.useBiometricsForAppLock)
+        useBiometricsForSettingsLock = c.safeDecode(
+            Bool.self, forKey: .useBiometricsForSettingsLock, default: d.useBiometricsForSettingsLock)
+        safeModeEnabled = c.safeDecode(Bool.self, forKey: .safeModeEnabled, default: d.safeModeEnabled)
+        density = c.safeDecode(UIDensity.self, forKey: .density, default: d.density)
         historyState = c.safeDecode(HistoryState.self, forKey: .historyState, default: d.historyState)
         sponsorBlockEnabled = c.safeDecode(Bool.self, forKey: .sponsorBlockEnabled, default: d.sponsorBlockEnabled)
         sponsorBlockActions = c.safeDecode(
