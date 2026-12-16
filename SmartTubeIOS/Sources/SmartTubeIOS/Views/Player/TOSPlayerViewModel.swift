@@ -1117,7 +1117,7 @@ final class TOSPlayerViewModel: NSObject {
                 // mute=1 URL param) and periodically re-applies it onto video.muted,
                 // undoing a DOM-only override ~250ms later. unMute() updates that
                 // internal flag directly.
-                if (!_autoUnmuted && !video.paused && t > 0.1) {
+                if (!_autoUnmuted && !video.paused && t > 0.1 && s === 1) {
                     _autoUnmuted = true;
                     video.muted = false;
                     var ytPlayer = document.getElementById('movie_player');
@@ -1167,6 +1167,8 @@ final class TOSPlayerViewModel: NSObject {
                         if (!_stuckJogged) {
                             _stuckPolls = 0;
                             _stuckReloaded = false;
+                        } else {
+                            _stuckPolls++;
                         }
                     } else {
                         _stuckPolls++;
