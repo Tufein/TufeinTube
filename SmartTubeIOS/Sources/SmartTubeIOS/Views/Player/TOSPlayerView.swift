@@ -278,6 +278,7 @@ public struct TOSPlayerView: View {
                     // MARK: WKWebView layer
                     YouTubeWebPlayerView(
                         webView: vm.webView,
+                        isPictureInPictureActive: { vm.isPictureInPictureActive },
                         onWindowReady: { [weak vm] in
                             // Defer the IFrame load until the WKWebView is actually
                             // in a visible window. The cover-present animation that
@@ -1020,6 +1021,11 @@ private struct YouTubeWebPlayerView: NSViewRepresentable {
 /// webView here if it was transplanted away and is now expanding back to full screen.
 private struct YouTubeWebPlayerView: UIViewRepresentable {
     let webView: WKWebView
+    /// True while AVKit Picture-in-Picture owns the web view (it has been moved
+    /// into the PiP view controller's view). `updateUIView` must not re-attach the
+    /// web view to this container while PiP is active, or a SwiftUI re-render would
+    /// yank it out of the PiP window and kill PiP.
+    let isPictureInPictureActive: () -> Bool
     /// Fires when the container view is added to a visible window (i.e. the
     /// cover-present animation has finished and the WKWebView is actually
     /// on-screen). TOSPlayerView passes a closure that calls
@@ -1108,6 +1114,9 @@ private struct YouTubeWebPlayerView: UIViewRepresentable {
                 await stale.pauseAllMediaPlayback()
             }
         }
+        // Do not re-attach while AVKit PiP is showing this web view in its own
+        // window; the PiP controller moves it back into the host container on stop.
+        if isPictureInPictureActive() { return }
         if webView.superview !== uiView {
             attach(to: uiView)
         }

@@ -37,11 +37,6 @@ extension TOSPlayerViewModel {
             surfaceTapControlsVisible = visible
             surfaceTapRevision += 1
 
-        #if os(iOS)
-        case "pipChange":
-            handlePictureInPictureModeChange((json["mode"] as? String) ?? "")
-        #endif
-
         case "ping":
             tosLog.notice("[ytCallback] JS<->Swift bridge ping received")
             CFNotificationCenterPostNotification(
@@ -74,6 +69,9 @@ extension TOSPlayerViewModel {
                 )
             }
             isReady = true
+            #if os(iOS)
+            syncAutoStart()
+            #endif
             let readyDuration = (json["duration"] as? Double) ?? 0
             if readyDuration > 0 { setDurationIfNewlyKnown(readyDuration) }
             tosLog.notice("[ytCallback] ready — duration=\(self.duration, format: .fixed(precision: 1))s")

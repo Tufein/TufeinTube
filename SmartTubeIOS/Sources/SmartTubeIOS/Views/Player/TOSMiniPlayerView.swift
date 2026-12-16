@@ -50,7 +50,9 @@ struct TOSMiniPlayerView: View {
                         // own embedded play/pause controls would otherwise show through next
                         // to our native button (a double play/pause control).
                         ZStack {
-                            TOSMiniPlayerLayerView(webView: webView)
+                            TOSMiniPlayerLayerView(
+                                webView: webView,
+                                isPictureInPictureActive: tosState.vm?.isPictureInPictureActive == true)
                             miniPlayerArtwork()
                         }
                         .frame(width: 80, height: 46)
@@ -155,6 +157,9 @@ struct TOSMiniPlayerView: View {
 /// while minimized. Mirrors MiniPlayerLayerView's transplant pattern for AVPlayer.
 private struct TOSMiniPlayerLayerView: UIViewRepresentable {
     let webView: WKWebView
+    /// True while AVKit Picture-in-Picture owns the web view; `updateUIView` must
+    /// not transplant it back into this container and kill the PiP window.
+    let isPictureInPictureActive: Bool
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
@@ -176,6 +181,7 @@ private struct TOSMiniPlayerLayerView: UIViewRepresentable {
                 await stale.pauseAllMediaPlayback()
             }
         }
+        if isPictureInPictureActive { return }
         if webView.superview !== uiView {
             attach(to: uiView)
         }

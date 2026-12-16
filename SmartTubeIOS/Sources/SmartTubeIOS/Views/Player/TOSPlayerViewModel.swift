@@ -263,15 +263,14 @@ final class TOSPlayerViewModel: NSObject {
 
     #if os(iOS)
     /// True while the video is in the system Picture-in-Picture window. Updated by
-    /// stateDetectionJS's `webkitpresentationmodechanged` bridge message.
+    /// TOSWebViewPictureInPictureController's AVKit delegate callbacks.
     var isPictureInPictureActive: Bool = false
-    /// True when PiP was engaged automatically as the app left the foreground, so
-    /// returning to the app brings the video back inline into the player.
+    /// True when PiP was armed automatically as the app left the foreground, so
+    /// returning to the app stops PiP and brings the video back inline into the player.
     var didAutoEnterPictureInPicture: Bool = false
-    /// Held while the PiP window comes up so WebKit has time to start it before the
-    /// app suspends (see TOSPlayerViewModel+PictureInPicture.swift).
-    @ObservationIgnored var pipBackgroundTask: UIBackgroundTaskIdentifier = .invalid
-    @ObservationIgnored var pipBackgroundTaskTimeout: Task<Void, Never>?
+    /// Owns the AVKit video-call PiP controller for this view model's WKWebView.
+    /// See TOSPlayerViewModel+PictureInPicture.swift.
+    @ObservationIgnored var pictureInPictureController: TOSWebViewPictureInPictureController?
     #endif
 
     // MARK: - Now Playing (see TOSPlayerViewModel+NowPlaying.swift)
@@ -531,6 +530,9 @@ final class TOSPlayerViewModel: NSObject {
         if UIApplication.shared.isIdleTimerDisabled != shouldKeepOn {
             UIApplication.shared.isIdleTimerDisabled = shouldKeepOn
         }
+        // Central hook for keeping PiP auto-start eligibility in sync with playback
+        // state and settings (called on stateChange, updateSettings, and ready).
+        syncAutoStart()
         #endif
     }
 
@@ -547,8 +549,7 @@ final class TOSPlayerViewModel: NSObject {
         #if os(iOS)
         // Never leave the idle timer disabled after the player is torn down.
         UIApplication.shared.isIdleTimerDisabled = false
-        // Leave any active Picture-in-Picture window and release the background task
-        // holding the app alive for the PiP transition.
+        // Stop any active Picture-in-Picture window before this view model is released.
         exitPictureInPictureIfActive()
         #endif
     }
@@ -852,8 +853,40 @@ final class TOSPlayerViewModel: NSObject {
     /// Injected at atDocumentStart into every frame. Hides window.webkit before any page
     /// script runs so YouTube's player can't detect the WKWebView environment. Stores
     /// the native ytCallback reference as window.__nativeYTCallback for stateDetectionJS.
+    ///
+    /// Also patches the Document.prototype visibility getters so that while AVKit PiP
+    /// is active (`window.__tufeinPiPHold === true`, set from Swift by
+    /// TOSWebViewPictureInPictureController) the page still reports itself as visible.
+    /// Otherwise YouTube's own JS sees the app backgrounding, pauses the video, and the
+    /// PiP window freezes. This is the same getter-patch Unwatched uses for the YouTube
+    /// web player; originals are returned whenever the hold flag is not set.
     private static let webkitHiderJS: String = """
         (function() {
+            try {
+                var patchVisibilityGetter = function(prop, maskedValue) {
+                    try {
+                        var proto = Document.prototype;
+                        var desc = Object.getOwnPropertyDescriptor(proto, prop);
+                        if (!desc || !desc.configurable || typeof desc.get !== 'function') return;
+                        var originalGet = desc.get;
+                        Object.defineProperty(proto, prop, {
+                            configurable: true,
+                            enumerable: desc.enumerable,
+                            get: function() {
+                                try {
+                                    if (window.__tufeinPiPHold === true) return maskedValue;
+                                } catch (e) {}
+                                return originalGet.call(this);
+                            },
+                            set: desc.set
+                        });
+                    } catch (e) {}
+                };
+                patchVisibilityGetter('hidden', false);
+                patchVisibilityGetter('visibilityState', 'visible');
+                patchVisibilityGetter('webkitHidden', false);
+                patchVisibilityGetter('webkitVisibilityState', 'visible');
+            } catch(e) {}
             try {
                 var wk = window.webkit;
                 if (!wk) return;
@@ -902,23 +935,20 @@ final class TOSPlayerViewModel: NSObject {
                 } catch(e) {}
             }
 
-            // Picture in Picture: report native presentation-mode changes back to
-            // Swift (drives the PiP button state and the inline restore on foreground).
+            // Picture in Picture: AVKit PiP sets `window.__tufeinPiPHold` from Swift
+            // for the duration of the PiP window (and webkitHiderJS patches the
+            // visibility getters from the same flag). `__tufeinPipEntering` is kept
+            // for compatibility with any in-flight mask window.
             function _inPictureInPicture() {
+                if (window.__tufeinPiPHold === true) return true;
                 if (window.__tufeinPipEntering) return true;
                 var v = document.querySelector('video');
                 return !!(v && v.webkitPresentationMode === 'picture-in-picture');
             }
-            document.addEventListener('webkitpresentationmodechanged', function(event) {
-                var video = event.target;
-                if (!video || !video.webkitPresentationMode) return;
-                postMsg({type: 'pipChange', mode: video.webkitPresentationMode});
-            }, true);
 
-            // While the video is in the PiP window (or WebKit is still bringing it
-            // up), mask the page-hidden events in the capture phase so YouTube does
-            // not pause playback on backgrounding. Window capture runs before the
-            // page's own listeners on document/target.
+            // While the video is in the PiP window, mask the page-hidden events in
+            // the capture phase so YouTube does not pause playback on backgrounding.
+            // Window capture runs before the page's own listeners on document/target.
             ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'blur'].forEach(function(type) {
                 window.addEventListener(type, function(event) {
                     if ((event.target === window || event.target === document) && _inPictureInPicture()) {

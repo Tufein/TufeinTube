@@ -288,18 +288,15 @@ public final class TOSPlayerStateStore {
     // MARK: - Picture in Picture (auto-enter when leaving the app)
 
     /// Called from `TOSPiPLifecycleObserver` when UIKit is about to resign active
-    /// (Home swipe / app switcher / locking the phone). While the TOS player is
-    /// actively playing, ask WebKit to put the video into the system PiP window so
-    /// it keeps playing after the app is backgrounded.
+    /// (Home swipe / app switcher / locking the phone). Prepares the AVKit PiP
+    /// controller and enables auto-start-from-inline; iOS itself puts the video into
+    /// the system PiP window as the app backgrounds (no explicit JS start needed).
     func handleWillResignActiveForPictureInPicture() {
         guard presentation != .hidden, let vm else { return }
         guard vm.settings.pipEnabled else { return }
-        guard !vm.isPictureInPictureActive else { return }
-        guard vm.isReady else { return }
-        guard vm.playerState == .playing || vm.playerState == .buffering else { return }
         tosStoreLog.notice(
-            "[TOSPlayerStateStore] willResignActive — requesting PiP for \(vm.videoId, privacy: .public)")
-        vm.enterPictureInPictureFromAppBackground()
+            "[TOSPlayerStateStore] willResignActive — preparing auto-PiP for \(vm.videoId, privacy: .public)")
+        vm.preparePictureInPictureForBackground()
     }
 
     /// Called when the app becomes active again: return an auto-entered PiP video
