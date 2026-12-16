@@ -1150,29 +1150,38 @@ final class TOSPlayerViewModel: NSObject {
                 if (s === 3) {
                     if (t > _lastAdvanceT + 0.05) {
                         _lastAdvanceT = t;
-                        _stuckPolls = 0;
-                        _stuckJogged = false;
-                        _stuckReloaded = false;
+                        // Natural progress re-arms the watchdog — but a seek by
+                        // our own jog also moves currentTime without unblocking
+                        // playback. Once jogged, keep counting toward the reload
+                        // instead of resetting on the seek-induced advance.
+                        if (!_stuckJogged) {
+                            _stuckPolls = 0;
+                            _stuckReloaded = false;
+                        }
                     } else {
                         _stuckPolls++;
-                        if (_stuckPolls === 24 && !_stuckJogged) {
-                            // ~6s stuck: jog + muted replay to unstall MSE appends.
-                            _stuckJogged = true;
-                            try {
-                                if (isFinite(video.duration) && video.duration > 1) {
-                                    video.currentTime = Math.min(t + 0.25, video.duration - 0.5);
-                                }
-                            } catch(e) {}
-                            video.muted = true;
-                            var pj = video.play();
-                            if (pj && pj['catch']) { pj['catch'](function() {}); }
-                            postMsg({type: 'stuckBuffering', stage: 'jog', t: t});
-                        } else if (_stuckPolls === 48 && !_stuckReloaded) {
-                            // ~12s still stuck: one reload restarts the embed.
-                            _stuckReloaded = true;
-                            postMsg({type: 'stuckBuffering', stage: 'reload', t: t});
-                            try { location.reload(); } catch(e) {}
-                        }
+                    }
+                    if (_stuckPolls === 24 && !_stuckJogged) {
+                        // ~6s stuck: jog + muted replay to unstall MSE appends.
+                        // Re-arm auto-unmute so a successful recovery unmutes
+                        // again (it already fired earlier in this session).
+                        _stuckJogged = true;
+                        _autoUnmuted = false;
+                        try {
+                            if (isFinite(video.duration) && video.duration > 1) {
+                                video.currentTime = Math.min(t + 0.25, video.duration - 0.5);
+                            }
+                        } catch(e) {}
+                        video.muted = true;
+                        var pj = video.play();
+                        if (pj && pj['catch']) { pj['catch'](function() {}); }
+                        postMsg({type: 'stuckBuffering', stage: 'jog', t: t});
+                    } else if (_stuckPolls === 48 && !_stuckReloaded) {
+                        // ~12s still stuck: one reload restarts the embed (the
+                        // page is visible by now, so the config check passes).
+                        _stuckReloaded = true;
+                        postMsg({type: 'stuckBuffering', stage: 'reload', t: t});
+                        try { location.reload(); } catch(e) {}
                     }
                 } else {
                     _stuckPolls = 0;
