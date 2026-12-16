@@ -343,7 +343,7 @@ extension TOSPlayerViewModel {
         try? FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
 
         webView.takeSnapshot(with: nil) { [weak self] image, error in
-            guard let self else {
+            guard self != nil else {
                 completion?(false)
                 CFNotificationCenterPostNotification(
                     CFNotificationCenterGetDarwinNotifyCenter(),

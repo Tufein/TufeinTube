@@ -277,10 +277,10 @@ final class TOSPlayerViewModel: NSObject {
 
     #if os(iOS)
     @ObservationIgnored var nowPlayingInfoCache: [String: Any] = [:]
-    /// `nonisolated(unsafe)` so MPMediaItemArtwork's requestHandler closure (invoked
-    /// on MediaPlayer's private serial queue) can read it without a Swift 6
+    /// `nonisolated` (safe because UIImage is immutable after creation and Sendable in
+    /// current SDKs) so an off-main-actor artwork closure can read it without a Swift 6
     /// actor-isolation assertion — mirrors PlaybackViewModel.cachedArtwork exactly.
-    nonisolated(unsafe) var cachedArtwork: UIImage? = nil
+    nonisolated var cachedArtwork: UIImage? = nil
     @ObservationIgnored var cachedArtworkVideoID: String? = nil
     #endif
 
@@ -493,7 +493,7 @@ final class TOSPlayerViewModel: NSObject {
                 return
             }
             tosLog.notice(
-                "[vm] asyncAfter fired, webView isNil=\(self.webView == nil), calling loadEmbed directly (no Task wrapper)"
+                "[vm] asyncAfter fired, calling loadEmbed directly (no Task wrapper)"
             )
             Task { @MainActor in
                 await self.syncYouTubeCookiesIntoWKWebView()
@@ -504,12 +504,8 @@ final class TOSPlayerViewModel: NSObject {
         }
     }
 
-    deinit {
-        webView.configuration.userContentController.removeScriptMessageHandler(
-            forName: "ytCallback",
-            contentWorld: .page
-        )
-    }
+    // No deinit cleanup needed: ScriptMessageProxy holds its target weakly, so
+    // the content controller retaining the proxy creates no cycle to break.
 
     // MARK: - Settings update
 

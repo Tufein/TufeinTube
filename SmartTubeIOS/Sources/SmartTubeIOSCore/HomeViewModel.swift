@@ -225,7 +225,7 @@ public final class HomeViewModel {
             sections[i].nextPageToken = nil
         }
 
-        loadTask = Task {
+        loadTask = Task { [self] in
             // Fetch shorts via FEshorts in parallel with the home/subs feed.
             // The TV home feed (FEwhat_to_watch) never includes a Shorts shelf.
             async let fetchedShortsResult: ([Video], String?) = HomeViewModel.fetchShortsVideos(api: self.api)

@@ -117,12 +117,8 @@ final class ShortsEmbedSrcSwapSpikeViewModel: NSObject {
         self.navigationDelegate = navDel
     }
 
-    deinit {
-        webView.configuration.userContentController.removeScriptMessageHandler(
-            forName: "ytCallback",
-            contentWorld: .page
-        )
-    }
+    // No deinit cleanup needed: SpikeScriptMessageProxy holds its target weakly,
+    // so the content controller retaining the proxy creates no cycle to break.
 
     // MARK: - Lifecycle
 

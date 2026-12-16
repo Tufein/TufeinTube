@@ -27,8 +27,8 @@ final class ThumbnailImageCache: @unchecked Sendable {
         let pixelWidth = image.cgImage?.width ?? Int(image.size.width * image.scale)
         let pixelHeight = image.cgImage?.height ?? Int(image.size.height * image.scale)
         #elseif canImport(AppKit)
-        let proposed = NSRect(origin: .zero, size: image.size)
-        let cgImage = image.cgImage(forProposedRegion: proposed, context: nil, hints: nil)
+        var proposed = CGRect(origin: .zero, size: image.size)
+        let cgImage = image.cgImage(forProposedRect: &proposed, context: nil, hints: nil)
         let pixelWidth = cgImage?.width ?? Int(image.size.width)
         let pixelHeight = cgImage?.height ?? Int(image.size.height)
         #else

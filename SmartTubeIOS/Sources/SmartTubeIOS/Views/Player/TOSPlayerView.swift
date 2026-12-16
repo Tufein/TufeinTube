@@ -288,7 +288,7 @@ public struct TOSPlayerView: View {
                     YouTubeWebPlayerView(
                         webView: vm.webView,
                         isPictureInPictureActive: { vm.isPictureInPictureActive },
-                        onWindowReady: { [weak vm] in
+                        onWindowReady: { [weak vm = vm] in
                             vm?.startIfNeededWhenWindowReady()
                         }
                     )
@@ -296,7 +296,7 @@ public struct TOSPlayerView: View {
                     #else
                     YouTubeWebPlayerView(
                         webView: vm.webView,
-                        onWindowReady: { [weak vm] in
+                        onWindowReady: { [weak vm = vm] in
                             vm?.startIfNeededWhenWindowReady()
                         }
                     )
