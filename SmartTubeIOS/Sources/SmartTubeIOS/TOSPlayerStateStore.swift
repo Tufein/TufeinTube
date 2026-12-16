@@ -299,9 +299,12 @@ public final class TOSPlayerStateStore {
         vm.preparePictureInPictureForBackground()
     }
 
-    /// Called when the app becomes active again: return an auto-entered PiP video
-    /// inline and lift WebKit's background media suspension (also covers the
-    /// in-app mini-player case, where TOSPlayerView is not mounted to see scenePhase).
+    /// Called when the app becomes active again. Does not stop PiP here: PiP
+    /// stop/restore is driven only by AVKit delegate callbacks (Element X pattern),
+    /// avoiding a race with the restore delegate. The vm clears its auto-arm flag,
+    /// lifts WebKit's media suspension, and resumes inline playback when appropriate
+    /// (also covers the in-app mini-player case, where TOSPlayerView is not mounted
+    /// to see scenePhase).
     func handleDidBecomeActiveForPictureInPicture() {
         guard let vm else { return }
         vm.handleAppBecameActiveFromBackground()

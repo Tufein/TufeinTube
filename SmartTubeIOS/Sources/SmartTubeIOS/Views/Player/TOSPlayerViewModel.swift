@@ -558,9 +558,17 @@ final class TOSPlayerViewModel: NSObject {
     /// Lifts the OS-level media suspension so audio comes back without the user having
     /// to toggle mute. The stateDetectionJS `visibilitychange` + `_bgRemutePollRetries`
     /// loop handles the DOM-level `video.muted` reset from inside the iframe.
+    /// Also resumes playback (play()) after unsuspending when the player is in a
+    /// playing/buffering state — the resume intent never fights a user pause, since
+    /// paused states are left alone.
     #if os(iOS)
     func handleForeground() {
-        Task { await webView.setAllMediaPlaybackSuspended(false) }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.webView.setAllMediaPlaybackSuspended(false)
+            guard self.playerState == .playing || self.playerState == .buffering else { return }
+            self.play()
+        }
     }
     #endif
 
@@ -623,8 +631,10 @@ final class TOSPlayerViewModel: NSObject {
         UIApplication.shared.isIdleTimerDisabled = false
         // Disarm automatic PiP immediately: playerState is still .playing here
         // (it updates on the next tick), so syncAutoStart() would keep auto-start
-        // armed. It re-arms on the next playing state change.
+        // armed. It re-arms on the next playing state change. Also clear the early
+        // page-visibility hold flag.
         pictureInPictureController?.setAutoStart(false)
+        pictureInPictureController?.setVisibilityHold(false)
         #endif
         Task {
             await self.webView.pauseAllMediaPlayback()
@@ -962,7 +972,7 @@ final class TOSPlayerViewModel: NSObject {
             // While the video is in the PiP window, mask the page-hidden events in
             // the capture phase so YouTube does not pause playback on backgrounding.
             // Window capture runs before the page's own listeners on document/target.
-            ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'blur'].forEach(function(type) {
+            ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze', 'blur'].forEach(function(type) {
                 window.addEventListener(type, function(event) {
                     if ((event.target === window || event.target === document) && _inPictureInPicture()) {
                         event.stopImmediatePropagation();

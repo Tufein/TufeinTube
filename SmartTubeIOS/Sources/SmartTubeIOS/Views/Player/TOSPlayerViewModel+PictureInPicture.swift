@@ -67,6 +67,9 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private var pendingStart = false
     /// True between calling `startPictureInPicture()` and AVKit's first callback.
     private var isStarting = false
+    /// Whether the embed was playing/buffering when PiP started, so stopping PiP
+    /// can auto-resume playback inline without a user tap.
+    private var wasPlayingWhenPiPStarted = false
 
     /// True while PiP is active or in the process of starting (including a manual
     /// start deferred until `isPictureInPicturePossible` flips true). Lets the PiP
@@ -79,8 +82,25 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// into its observable `isPictureInPictureActive` property.
     var onActiveChange: (@MainActor (Bool) -> Void)?
     /// Called on the main actor to set/clear `window.__tufeinPiPHold` in the embed
-    /// iframe so YouTube's page stays "visible" while PiP is active.
-    var onHoldChange: (@MainActor (Bool) -> Void)?
+    /// iframe. This is the *visibility* hold only: it is armed early (while PiP
+    /// auto-start is armed, before the app backgrounds) so YouTube's page already
+    /// reports visible when WebKit flips the document hidden. It is intentionally
+    /// separate from the chrome-hide style, which applies only while PiP is active.
+    var onVisibilityHoldChange: (@MainActor (Bool) -> Void)?
+    /// Called on the main actor ONLY while PiP is active: true at willStart adds
+    /// the chrome-hiding style element, false at didStop/failure/teardown removes it.
+    var onChromeHiddenChange: (@MainActor (Bool) -> Void)?
+    /// Queries the view model's playback state at willStart (playing/buffering).
+    var isPlaybackActiveProvider: (@MainActor () -> Bool)?
+    /// Asks the view model to unsuspend media and call play() when PiP stops while
+    /// playback was active at willStart.
+    var onResumeInlineAfterPiP: (@MainActor () -> Void)?
+
+    /// Applies the early page-visibility hold flag via `onVisibilityHoldChange`.
+    /// Called by the view model whenever PiP is armed/disarmed (not only at willStart).
+    func setVisibilityHold(_ hold: Bool) {
+        onVisibilityHoldChange?(hold)
+    }
 
     init(webView: WKWebView) {
         self.webView = webView
@@ -259,9 +279,10 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         // captured by the `@MainActor` closure (Swift 6: "Sending
         // 'completionHandler' risks causing data races"). `assumeIsolated` runs
         // synchronously on this (main) thread, so calling the handler right after
-        // the block still strictly follows the restore.
+        // the block still strictly follows the restore/resume.
         MainActor.assumeIsolated {
             self.restoreWebViewInline()
+            self.resumeInlinePlaybackIfNeeded()
         }
         completionHandler(true)
     }
@@ -272,13 +293,20 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isStarting = false
         pendingStart = false
         isActive = true
+        // Re-assert the playback audio session right before PiP starts; the app may
+        // have been backgrounded or the session may have been deactivated while idle.
+        activateAudioSession()
+        // Capture whether playback was active NOW so stop/restore can auto-resume
+        // inline without a user tap.
+        wasPlayingWhenPiPStarted = isPlaybackActiveProvider?() ?? false
         onActiveChange?(true)
-        // Keep YouTube's page from seeing itself as hidden: set the hold flag before
-        // the web view moves into the PiP window, so stateDetectionJS masks the
-        // page-hidden events and the Document.prototype getters report visible.
-        onHoldChange?(true)
+        // Hide YouTube's in-player chrome/overlays ONLY while PiP is active; the
+        // page-visibility hold flag was already armed early by the view model.
+        onChromeHiddenChange?(true)
         moveWebViewIntoPiPView()
-        tosPiPLog.notice("[pip] willStartPictureInPicture")
+        tosPiPLog.notice(
+            "[pip] willStartPictureInPicture (wasPlaying=\(self.wasPlayingWhenPiPStarted, privacy: .public))"
+        )
     }
 
     private func handleDidStartPictureInPicture() {
@@ -293,6 +321,8 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isStarting = false
         pendingStart = false
         restoreWebViewInline()
+        wasPlayingWhenPiPStarted = false
+        onChromeHiddenChange?(false)
         returnSuperview = nil
         isActive = false
         onActiveChange?(false)
@@ -306,11 +336,22 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isStarting = false
         pendingStart = false
         restoreWebViewInline()
+        resumeInlinePlaybackIfNeeded()
+        onChromeHiddenChange?(false)
         returnSuperview = nil
         isActive = false
         onActiveChange?(false)
         applyAutoStart()
         tosPiPLog.notice("[pip] didStopPictureInPicture")
+    }
+
+    /// If playback was active when PiP started, ask the view model to unsuspend the
+    /// web view's media and call play() so playback resumes inline without a tap.
+    /// Consumes `wasPlayingWhenPiPStarted` so restoreDelegate + didStop don't double-fire.
+    private func resumeInlinePlaybackIfNeeded() {
+        guard wasPlayingWhenPiPStarted else { return }
+        wasPlayingWhenPiPStarted = false
+        onResumeInlineAfterPiP?()
     }
 
     // MARK: - Web view transplant
@@ -335,9 +376,6 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     }
 
     private func restoreWebViewInline() {
-        // Clear the hold flag regardless of whether the web view moved into PiP, so
-        // a failed start can never leave the page permanently masked.
-        onHoldChange?(false)
         guard let webView, let pipVC = pipViewController else {
             returnSuperview = nil
             return
@@ -393,8 +431,10 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     }
 
     private func teardownController() {
-        // Clear the page hold flag and remove the chrome-hiding style element.
-        onHoldChange?(false)
+        // Remove the chrome-hiding style element (if any). The visibility hold flag
+        // is owned by the view model's arming state and is not cleared here.
+        onChromeHiddenChange?(false)
+        wasPlayingWhenPiPStarted = false
         pipPossibleObservation?.invalidate()
         pipPossibleObservation = nil
         controller?.delegate = nil
@@ -412,8 +452,11 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
 
 extension TOSPlayerViewModel {
 
-    /// Lazily creates the per-view-model PiP controller and wires its callbacks
-    /// (observable active flag + iframe hold flag).
+    /// Lazily creates the per-view-model PiP controller and wires its callbacks:
+    /// - active state → observable `isPictureInPictureActive`
+    /// - visibility hold → `window.__tufeinPiPHold` only (armed early, pre-background)
+    /// - chrome style → YouTube chrome hidden only while PiP is active
+    /// - playback activity query + inline resume after PiP stops
     func pictureInPictureControllerIfNeeded() -> TOSWebViewPictureInPictureController {
         if let existing = pictureInPictureController {
             return existing
@@ -422,42 +465,64 @@ extension TOSPlayerViewModel {
         newController.onActiveChange = { [weak self] active in
             self?.isPictureInPictureActive = active
         }
-        newController.onHoldChange = { [weak self] hold in
-            // One idempotent eval per transition: sets the page-visibility hold flag
-            // and hides YouTube's in-player chrome/overlays while PiP is active, so
-            // the small PiP window shows only the video. The style element is removed
-            // again when PiP stops. Wrapped in try/catch so a DOM hiccup can never
-            // break the hold flag update.
-            let holdLiteral = hold ? "true" : "false"
-            let js = """
-                (function() {
-                    try {
-                        window.__tufeinPiPHold = \(holdLiteral);
-                        var id = '__tufein_pip_style';
-                        var el = document.getElementById(id);
-                        if (\(holdLiteral)) {
-                            if (!el) {
-                                el = document.createElement('style');
-                                el.id = id;
-                                el.textContent = '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-pause-overlay,.ytp-endscreen-content,.ytp-ce-element,.ytp-cards-teaser,.ytp-paid-content-overlay,.ytp-ad-overlay-container{display:none!important}';
-                                (document.head || document.documentElement).appendChild(el);
-                            }
-                        } else if (el) {
-                            el.remove();
-                        }
-                    } catch (e) {}
-                })();
-                """
-            self?.eval("pipHold", js)
+        newController.onVisibilityHoldChange = { [weak self] hold in
+            self?.applyPageVisibilityHold(hold)
+        }
+        newController.onChromeHiddenChange = { [weak self] hidden in
+            self?.applyPageChromeHidden(hidden)
+        }
+        newController.isPlaybackActiveProvider = { [weak self] in
+            guard let self else { return false }
+            return self.playerState == .playing || self.playerState == .buffering
+        }
+        newController.onResumeInlineAfterPiP = { [weak self] in
+            self?.resumePlaybackAfterPiPInline()
         }
         pictureInPictureController = newController
         return newController
     }
 
+    /// Visibility hold eval: sets ONLY `window.__tufeinPiPHold` in the embed iframe.
+    /// Driven by PiP arming (syncAutoStart / prepareForBackground / manual toggle /
+    /// pause disarm), never by the PiP start/stop lifecycle itself.
+    private func applyPageVisibilityHold(_ hold: Bool) {
+        eval(
+            "pipHold",
+            hold ? "window.__tufeinPiPHold = true;" : "window.__tufeinPiPHold = false;"
+        )
+    }
+
+    /// Chrome-hide style eval: adds/removes a style element hiding YouTube's
+    /// in-player chrome/overlays. Applied ONLY while PiP is active. Wrapped in
+    /// try/catch so a DOM hiccup can never break anything else.
+    private func applyPageChromeHidden(_ hidden: Bool) {
+        let hiddenLiteral = hidden ? "true" : "false"
+        let js = """
+            (function() {
+                try {
+                    var id = '__tufein_pip_style';
+                    var el = document.getElementById(id);
+                    if (\(hiddenLiteral)) {
+                        if (!el) {
+                            el = document.createElement('style');
+                            el.id = id;
+                            el.textContent = '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-pause-overlay,.ytp-endscreen-content,.ytp-ce-element,.ytp-cards-teaser,.ytp-paid-content-overlay,.ytp-ad-overlay-container{display:none!important}';
+                            (document.head || document.documentElement).appendChild(el);
+                        }
+                    } else if (el) {
+                        el.remove();
+                    }
+                } catch (e) {}
+            })();
+            """
+        eval("pipChromeStyle", js)
+    }
+
     /// Called from `TOSPlayerStateStore`'s willResignActive observer. Prepares the
-    /// AVKit PiP controller and enables auto-start-from-inline; iOS itself starts
-    /// the system PiP window as the app backgrounds — no explicit start and no JS
-    /// presentation-mode call (which WebKit rejects without a user gesture).
+    /// AVKit PiP controller, enables auto-start-from-inline, and arms the early
+    /// page-visibility hold; iOS itself starts the system PiP window as the app
+    /// backgrounds — no explicit start and no JS presentation-mode call (which
+    /// WebKit rejects without a user gesture).
     func preparePictureInPictureForBackground() {
         guard settings.pipEnabled else { return }
         guard !isPictureInPictureActive else { return }
@@ -466,6 +531,7 @@ extension TOSPlayerViewModel {
         let controller = pictureInPictureControllerIfNeeded()
         controller.prepare()
         controller.setAutoStart(true)
+        controller.setVisibilityHold(true)
         tosPiPLog.notice(
             "[pip] willResignActive — prepared auto-PiP (possible=\(controller.isPossible, privacy: .public))"
         )
@@ -487,27 +553,44 @@ extension TOSPlayerViewModel {
         }
         let controller = pictureInPictureControllerIfNeeded()
         controller.prepare()
+        // Arm the visibility hold BEFORE starting PiP so the flag is already set
+        // before WebKit can flip the page hidden.
+        controller.setVisibilityHold(true)
         controller.start()
         tosPiPLog.notice("[pip] PiP button tapped (possible=\(controller.isPossible, privacy: .public))")
     }
 
     /// Called when the app becomes active again (TOSPlayerStateStore observer).
-    /// Stop PiP whenever it is active — whether it auto-started on leaving the app
-    /// or the user started it manually from the player — so the video always
-    /// returns inline into the player when the app reopens. Clears both PiP flags.
+    /// Does NOT stop PiP: stop/restore is driven solely by AVKit delegate callbacks
+    /// (Element X pattern), so this cannot race the restore delegate. Clears the
+    /// auto-arm flag, lifts WebKit's media suspension, and resumes inline playback
+    /// only when PiP is not active and playback was playing/buffering.
     func handleAppBecameActiveFromBackground() {
-        let wasAutoStarted = didAutoEnterPictureInPicture
-        let wasActive = isPictureInPictureActive || (pictureInPictureController?.isActiveOrStarting ?? false)
+        let wasAutoArmed = didAutoEnterPictureInPicture
         didAutoEnterPictureInPicture = false
-        if wasActive {
-            tosPiPLog.notice(
-                "[pip] app active again — stopping \(wasAutoStarted ? "auto-started" : "manually started", privacy: .public) PiP to return inline"
-            )
-            pictureInPictureController?.stop()
-        } else if wasAutoStarted {
-            tosPiPLog.notice("[pip] app active again — clearing auto-PiP arm (PiP never started)")
+        let pipActive = isPictureInPictureActive || (pictureInPictureController?.isActiveOrStarting ?? false)
+        tosPiPLog.notice(
+            "[pip] app became active — PiP stays AVKit-driven (active=\(pipActive, privacy: .public), autoArmed=\(wasAutoArmed, privacy: .public))"
+        )
+        let shouldResumeInline = !pipActive && (playerState == .playing || playerState == .buffering)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.webView.setAllMediaPlaybackSuspended(false)
+            if shouldResumeInline, !self.isPictureInPictureActive {
+                self.play()
+            }
         }
-        isPictureInPictureActive = false
+    }
+
+    /// Called by the PiP controller when PiP stops/restores inline while playback
+    /// was active at willStart: unsuspend media and call play() so the video
+    /// auto-resumes inline without a user tap.
+    func resumePlaybackAfterPiPInline() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.webView.setAllMediaPlaybackSuspended(false)
+            self.play()
+        }
     }
 
     /// Explicitly leave PiP (stop / cancel / swipe to another video).
@@ -525,8 +608,17 @@ extension TOSPlayerViewModel {
             let controller = pictureInPictureControllerIfNeeded()
             controller.prepare()
             controller.setAutoStart(true)
+            // Arm the page-visibility hold EARLY (while PiP is merely armed) so
+            // YouTube already sees the page as visible when WebKit hides it on
+            // backgrounding, closing the willStart eval race.
+            controller.setVisibilityHold(true)
         } else {
             pictureInPictureController?.setAutoStart(false)
+            let isActiveOrStarting =
+                isPictureInPictureActive || (pictureInPictureController?.isActiveOrStarting ?? false)
+            if !isActiveOrStarting {
+                pictureInPictureController?.setVisibilityHold(false)
+            }
         }
     }
 }
