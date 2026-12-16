@@ -11,18 +11,23 @@ private let tosPiPLog = Logger(subsystem: "com.void.smarttube.app", category: "T
 
 // MARK: - Picture in Picture (iOS)
 //
-// Primary path (ported from Unwatched): frame-targeted JS calls the standard
+// Manual PiP button: frame-targeted JS calls the standard
 // `video.requestPictureInPicture()` (legacy `webkitSetPresentationMode` fallback)
 // inside the cross-origin YouTube embed iframe, and stateDetectionJS reports
-// enter/leave events back through the bridge. Always-on visibility masking
-// (blockVisibilityChangeScript) keeps YouTube from pausing on backgrounding.
-//
-// Fallback only: if JS PiP returns unsupported/no-video or no enter event arrives
-// within ~1.5s, the AVKit video-call PiP API (`AVPictureInPictureController` +
+// enter/leave events back through the bridge. If JS PiP returns unsupported/no-video
+// or fails, the AVKit video-call PiP API (`AVPictureInPictureController` +
 // `AVPictureInPictureVideoCallViewController`) transplants the WKWebView into the
 // PiP view controller's view so the floating system PiP window still shows the
 // live video. This stays on the single WKWebView engine (no AVPlayer handoff,
 // conform ADR-0007).
+//
+// Background auto-PiP (`willResignActive`) uses the AVKit video-call PiP directly:
+// device logs show JS `requestPictureInPicture()` issued during the background
+// transition enters and immediately exits again, whereas a pre-prepared video-call
+// controller auto-starts reliably when the app enters the background. The prepared
+// controller is disarmed while manual JS PiP owns the window so the two paths never
+// start double PiP sessions. Always-on visibility masking (blockVisibilityChangeScript)
+// keeps YouTube from pausing on backgrounding.
 
 /// Owns the AVKit PiP controller for one `TOSPlayerViewModel`'s `WKWebView`.
 ///
@@ -137,6 +142,17 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     init(webView: WKWebView) {
         self.webView = webView
         super.init()
+        // TOSPlayerViewModel.loadEmbed() already configures and activates the shared
+        // session (.playback/.moviePlayback) before loading the embed. Re-calling
+        // setCategory/setActive(true) here while WebKit is already playing triggers a
+        // system audio interruption that pauses/stalls the YouTube video (observed on
+        // device: state 1→2 right after `[pip] prepared`). Treat that player-owned
+        // session as our activation; the interruption/media-services observers below
+        // reset this flag so we only re-activate after an actual interruption.
+        let existing = AVAudioSession.sharedInstance()
+        if existing.category == .playback, existing.mode == .moviePlayback {
+            didActivateAudioSession = true
+        }
         // The system deactivates the shared session on interruption (e.g. a call);
         // clear the activation guard so the next PiP start re-activates it once.
         audioInterruptionObserver = NotificationCenter.default.addObserver(
@@ -144,13 +160,13 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
             object: nil,
             queue: .main
         ) { [weak self] notification in
+            // Read the non-Sendable Notification payload outside the main-actor
+            // closure so only the extracted Bool crosses isolation (Swift 6).
+            let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
+            guard began else { return }
             MainActor.assumeIsolated {
-                guard let self,
-                    let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                    let type = AVAudioSession.InterruptionType(rawValue: raw),
-                    type == .began
-                else { return }
-                self.didActivateAudioSession = false
+                self?.didActivateAudioSession = false
             }
         }
         // Media daemon reset recreates the session with defaults; clear the guard
@@ -166,7 +182,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         }
     }
 
-    deinit {
+    isolated deinit {
         if let audioInterruptionObserver {
             NotificationCenter.default.removeObserver(audioInterruptionObserver)
         }
@@ -308,7 +324,9 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isPossible = possible
         guard possible, pendingStart, !isActive, !isStarting else { return }
         pendingStart = false
-        guard let controller, controller.isPictureInPicturePossible, !controller.isPictureInPictureActive else { return }
+        guard let controller, controller.isPictureInPicturePossible, !controller.isPictureInPictureActive else {
+            return
+        }
         isStarting = true
         tosPiPLog.notice("[pip] isPictureInPicturePossible became true — starting deferred PiP")
         controller.startPictureInPicture()
@@ -539,20 +557,54 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         return CGSize(width: 1920, height: max(200, (1920 / clampedAspect).rounded()))
     }
 
+    /// Activates the shared playback audio session for PiP without preparing any
+    /// AVKit video-call controller. The JS PiP path needs this to keep WebKit media
+    /// playing when the app enters the background; preparing the AVKit controller
+    /// itself is deferred to the fallback path (a prepared video-call controller
+    /// auto-starts when the app backgrounds, which would race JS PiP).
+    func activateAudioSessionForPictureInPicture() {
+        activateAudioSession()
+    }
+
     private func activateAudioSession() {
         // Once-only per controller lifetime (reset on teardown/interruption):
         // repeating setCategory/setActive on an already-active session stalls
         // WebKit media on device (state oscillation 1↔3 at t=0 with SessionCore
         // main-thread warnings — see didActivateAudioSession's doc comment).
         guard !didActivateAudioSession else { return }
+        let session = AVAudioSession.sharedInstance()
+        // TOSPlayerViewModel.loadEmbed() configures and activates this exact
+        // category/mode before loading the embed. Calling setCategory/setActive(true)
+        // again while WebKit is playing triggers an audio interruption that pauses
+        // the video right as PiP starts (observed on device). Accept the player-owned
+        // configuration as activated instead of renegotiating it.
+        if session.category == .playback, session.mode == .moviePlayback {
+            didActivateAudioSession = true
+            return
+        }
         do {
-            let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .moviePlayback)
             try session.setActive(true)
             didActivateAudioSession = true
         } catch {
             tosPiPLog.error("[pip] audioSession failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Drops the prepared (inactive) AVKit controller so it cannot auto-start when
+    /// the app backgrounds while JS PiP owns the PiP window. Keeps PiP audio-session
+    /// state and the visibility hold intact (teardownController resets those).
+    func disarmPreparedController() {
+        guard !isActive, !isStarting, !pendingStart, !(controller?.isPictureInPictureActive ?? false) else { return }
+        pipPossibleObservation?.invalidate()
+        pipPossibleObservation = nil
+        controller?.delegate = nil
+        controller = nil
+        pipViewController = nil
+        sourceView = nil
+        pendingTransplant = false
+        isPossible = false
+        returnSuperview = nil
     }
 
     private func teardownController() {
@@ -724,7 +776,7 @@ extension TOSPlayerViewModel {
                         if (!el) {
                             el = document.createElement('style');
                             el.id = id;
-                            el.textContent = '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-pause-overlay,.ytp-endscreen-content,.ytp-ce-element,.ytp-cards-teaser,.ytp-paid-content-overlay,.ytp-ad-overlay-container{display:none!important}';
+                            el.textContent = '#player-control-overlay,.player-controls-background,.player-controls-background-container,.player-controls-content,.player-controls-top,.player-controls-middle,.player-controls-bottom,.fullscreen-controls,.top-full-screen-controls,.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-pause-overlay,.ytp-endscreen-content,.ytp-ce-element,.ytp-cards-teaser,.ytp-paid-content-overlay,.ytp-ad-overlay-container,.ytp-popup,.ytp-settings-menu,.ytp-contextmenu{display:none!important}';
                             (document.head || document.documentElement).appendChild(el);
                         }
                     } else if (el) {
@@ -765,12 +817,20 @@ extension TOSPlayerViewModel {
             if pictureInPictureController?.isActiveOrStarting == true {
                 tosPiPLog.notice("[pip] js-active event while AVKit fallback active/starting — stopping AVKit fallback")
                 pictureInPictureController?.stop()
+            } else {
+                // JS PiP owns the floating window now. Drop the prepared video-call
+                // controller so it cannot auto-start a second PiP when the app
+                // subsequently enters the background.
+                pictureInPictureController?.disarmPreparedController()
             }
         } else if normalized == "exit" || normalized == "inline" {
             isJavaScriptPictureInPictureActive = false
             isJavaScriptPictureInPicturePending = false
             isPictureInPictureActive = pictureInPictureController?.isActive ?? false
             tosPiPLog.notice("[pip] js-active event — exit (mode=\(mode, privacy: .public))")
+            // Re-arm the video-call controller for background auto-PiP if playback
+            // is still active (it was disarmed while JS PiP was in control).
+            syncAutoStart()
         } else {
             tosPiPLog.notice("[pip] js-active event — unknown mode=\(mode, privacy: .public)")
         }
@@ -872,10 +932,16 @@ extension TOSPlayerViewModel {
         controller.start()
     }
 
-    /// Called from `TOSPlayerStateStore`'s willResignActive observer. Primary path
-    /// is a frame-targeted JS `requestPictureInPicture()` into the embed iframe;
-    /// the AVKit controller is prepared as a fallback only (never armed with
-    /// canStartPictureInPictureAutomaticallyFromInline so it cannot double-start).
+    /// Called from `TOSPlayerStateStore`'s willResignActive observer.
+    ///
+    /// Uses the AVKit video-call PiP controller directly: device logs on iOS 27 show
+    /// that a JS `requestPictureInPicture()` issued during the background transition
+    /// enters and then immediately exits (`js-active enter` → `exit` within ~250 ms,
+    /// with the video pausing), whereas a prepared `AVPictureInPictureVideoCallViewController`
+    /// automatically starts when the app enters the background (AVKit ignores
+    /// `canStartPictureInPictureAutomaticallyFromInline` for video-call sources). The
+    /// JS PiP path remains the primary path for the manual PiP button; backgrounding
+    /// uses AVKit only so there is never a double PiP session.
     func preparePictureInPictureForBackground() {
         guard settings.pipEnabled else { return }
         guard !isPictureInPictureActiveOrStarting else { return }
@@ -887,14 +953,11 @@ extension TOSPlayerViewModel {
         didAutoEnterPictureInPicture = true
         let controller = pictureInPictureControllerIfNeeded()
         controller.prepare()
-        // AVKit is FALLBACK only: keep auto-start-from-inline off so iOS does not
-        // start the video-call transplant in parallel with the JS enter request.
         controller.setAutoStart(false)
         controller.setVisibilityHold(true)
         tosPiPLog.notice(
-            "[pip] willResignActive — requesting JS PiP (AVKit fallback ready, possible=\(controller.isPossible, privacy: .public))"
+            "[pip] willResignActive — preparing AVKit video-call PiP (possible=\(controller.isPossible, privacy: .public))"
         )
-        requestPictureInPictureEnter(reason: "background")
     }
 
     /// Manual toggle for the player's PiP button. JS PiP enter is primary; a second
@@ -912,12 +975,10 @@ extension TOSPlayerViewModel {
             return
         }
         let controller = pictureInPictureControllerIfNeeded()
-        controller.prepare()
+        controller.activateAudioSessionForPictureInPicture()
         controller.setAutoStart(false)
         controller.setVisibilityHold(true)
-        tosPiPLog.notice(
-            "[pip] PiP button tapped — js-enter (possible=\(controller.isPossible, privacy: .public))"
-        )
+        tosPiPLog.notice("[pip] PiP button tapped — js-enter (AVKit fallback deferred until JS fails)")
         requestPictureInPictureEnter(reason: "manual")
     }
 
@@ -975,16 +1036,29 @@ extension TOSPlayerViewModel {
         }
     }
 
-    /// Keeps the AVKit fallback controller prepared in sync with the current
-    /// playback state and the user's PiP setting. JS PiP is primary; never arm
-    /// canStartPictureInPictureAutomaticallyFromInline (AVKit fallback only).
+    /// Keeps PiP state in sync with the current playback state and the user's PiP
+    /// setting. JS PiP is primary. The AVKit fallback controller is deliberately NOT
+    /// prepared here: a prepared video-call PiP controller auto-starts on backgrounding
+    /// (even with `canStartPictureInPictureAutomaticallyFromInline = false`), which
+    /// would double-start alongside JS PiP. It is prepared lazily in
+    /// `startAVKitPictureInPictureFallback` only after JS PiP fails.
     /// Called on state changes, settings updates, and when the app is about to
     /// resign active.
     func syncAutoStart() {
         let on = settings.pipEnabled && isReady && (playerState == .playing || playerState == .buffering)
         if on {
             let controller = pictureInPictureControllerIfNeeded()
-            controller.prepare()
+            controller.activateAudioSessionForPictureInPicture()
+            // Prepare the AVKit video-call controller while still foreground: iOS
+            // uses its source view's visibility at the moment of backgrounding to
+            // auto-start PiP, and prepare() activates the playback audio session
+            // (which can take ~1 s on device — too slow to do during willResignActive).
+            // Never prepare it while JS PiP owns the window (and it is disarmed on
+            // JS PiP enter, see handlePictureInPictureModeChange) so the two paths
+            // cannot double-start.
+            if !isJavaScriptPictureInPictureActive {
+                controller.prepare()
+            }
             controller.setAutoStart(false)
             // Arm the page-visibility hold EARLY (still used for blur masking and
             // kept from the surge fixes); the always-on blockVisibilityChangeScript
@@ -995,6 +1069,9 @@ extension TOSPlayerViewModel {
             let isActiveOrStarting = isPictureInPictureActiveOrStarting
             if !isActiveOrStarting {
                 pictureInPictureController?.setVisibilityHold(false)
+                // Paused/ended: drop the prepared video-call controller so it cannot
+                // auto-start PiP for a paused video when the app backgrounds.
+                pictureInPictureController?.disarmPreparedController()
             }
         }
     }
