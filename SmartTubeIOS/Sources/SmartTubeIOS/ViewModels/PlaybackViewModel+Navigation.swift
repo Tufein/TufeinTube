@@ -196,7 +196,7 @@ extension PlaybackViewModel {
         switch decision {
         case .replayCurrent:
             playerLog.notice("Autoplay (queue): loop/repeat current video")
-            player.seek(to: .zero)
+            await player.seek(to: .zero)
             player.rate = Float(settings.playbackSpeed)
         case .playQueueItem(let nextIndex):
             guard let next = await queue.videoAt(index: nextIndex) else {
