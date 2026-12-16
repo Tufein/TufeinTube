@@ -35,6 +35,12 @@ extension TOSPlayerViewModel {
         }
 
         switch type {
+        #if os(iOS)
+        case "pipChange":
+            handlePictureInPictureModeChange((json["mode"] as? String) ?? "")
+        case "pipEnterFailed":
+            handleJSPiPEnterFailed((json["error"] as? String) ?? "unknown")
+        #endif
         case "surfaceTap":
             guard let visible = json["controlsVisible"] as? Bool else { return }
             surfaceTapControlsVisible = visible
@@ -123,11 +129,16 @@ extension TOSPlayerViewModel {
             updateNowPlayingPlayback()
             #endif
             if playerState == .playing {
+                notePlaybackPlayingForBackgroundForcePlay()
                 CFNotificationCenterPostNotification(
                     CFNotificationCenterGetDarwinNotifyCenter(),
                     CFNotificationName("com.void.smarttube.tosplayer.playing" as CFString),
                     nil, nil, true
                 )
+            } else if playerState == .paused {
+                #if os(iOS)
+                forcePlayIfPausedInBackground()
+                #endif
             } else if playerState == .ended {
                 // #109: TOSPlayerViewModel never had any end-of-video handling at
                 // all — never ported from PlaybackViewModel+Navigation.handlePlaybackEnd()

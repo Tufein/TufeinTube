@@ -270,19 +270,31 @@ final class TOSPlayerViewModel: NSObject {
     /// re-assertion checks this is unchanged, so it never overrides a newer
     /// deliberate pause or another play. Mirrors ShortsEmbedPlayerViewModel.
     private var playPauseEpoch: Int = 0
+    /// Epoch of the last background force-play, so a single pause episode is
+    /// resumed once (Unwatched BackgroundMonitor equivalent).
+    private var backgroundForcePlayEpoch: Int?
 
     // MARK: - Picture in Picture (iOS — see TOSPlayerViewModel+PictureInPicture.swift)
 
     #if os(iOS)
-    /// True while the video is in the system Picture-in-Picture window. Updated by
-    /// TOSWebViewPictureInPictureController's AVKit delegate callbacks.
+    /// True while the video is in the system Picture-in-Picture window (JavaScript
+    /// PiP primary path OR the AVKit fallback transplant).
     var isPictureInPictureActive: Bool = false
-    /// True when PiP was armed automatically as the app left the foreground, so
-    /// returning to the app stops PiP and brings the video back inline into the player.
+    /// True when PiP was armed automatically as the app left the foreground.
     var didAutoEnterPictureInPicture: Bool = false
-    /// Owns the AVKit video-call PiP controller for this view model's WKWebView.
-    /// See TOSPlayerViewModel+PictureInPicture.swift.
+    /// Owns the AVKit video-call PiP controller for this view model's WKWebView
+    /// (fallback transplant path). See TOSPlayerViewModel+PictureInPicture.swift.
     @ObservationIgnored var pictureInPictureController: TOSWebViewPictureInPictureController?
+    /// True while WebKit's native JS Picture-in-Picture is active (enterpictureinpicture
+    /// reported through the bridge). The JS PiP path is primary.
+    @ObservationIgnored var isJavaScriptPictureInPictureActive: Bool = false
+    /// True while a JS `requestPictureInPicture()` enter is awaiting its active event.
+    @ObservationIgnored var isJavaScriptPictureInPicturePending: Bool = false
+    /// Generation token so stale JS enter results/timeouts are ignored.
+    @ObservationIgnored var jsPictureInPictureAttempt: Int = 0
+    /// ~1.5s timer that falls back to the AVKit transplant if the JS PiP enter
+    /// request fails to produce a `pipChange` enter event.
+    @ObservationIgnored var jsPictureInPictureFallbackTask: Task<Void, Never>?
     #endif
 
     // MARK: - Now Playing (see TOSPlayerViewModel+NowPlaying.swift)
@@ -387,6 +399,21 @@ final class TOSPlayerViewModel: NSObject {
         contentController.addUserScript(webkitHiderScript)
 
         #if os(iOS)
+        // Always-on Page Visibility masking ported from Unwatched's
+        // blockVisibilityChangeScript. Injected AFTER webkitHiderJS (which captured the
+        // original addEventListener as window.__tufeinNativeAddEventListener first)
+        // and forMainFrameOnly: false so it reaches the cross-origin YouTube embed too.
+        // Installed unconditionally like Unwatched's default-on backgroundPlayback
+        // setting; if the user later disables PiP in Settings the masking simply stays
+        // on, which is acceptable.
+        let visibilityBlockScript = WKUserScript(
+            source: Self.blockVisibilityChangeScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: .page
+        )
+        contentController.addUserScript(visibilityBlockScript)
+
         contentController.addUserScript(
             WKUserScript(
                 source: TOSPlayerSurfaceTapScript.source,
@@ -583,6 +610,34 @@ final class TOSPlayerViewModel: NSObject {
         }
     }
     #endif
+
+    // MARK: - Background pause recovery (Unwatched BackgroundMonitor equivalent)
+
+    /// Called from the bridge "stateChange" handler when YouTube reports paused.
+    /// If the app is not active, PiP/background play is enabled, and the latest
+    /// intent was play, re-issue play() once for this pause episode. The epoch
+    /// guard prevents re-forcing on repeated paused events and never fights a user
+    /// pause (pause() clears lastPlaybackIntentWasPlay).
+    func forcePlayIfPausedInBackground() {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState != .active else { return }
+        guard settings.pipEnabled else { return }
+        guard lastPlaybackIntentWasPlay else { return }
+        let epochBefore = playPauseEpoch
+        guard backgroundForcePlayEpoch != epochBefore else { return }
+        tosLog.notice(
+            "[pip] background paused — force play() (epoch=\(epochBefore, privacy: .public))"
+        )
+        play()
+        backgroundForcePlayEpoch = playPauseEpoch
+        #endif
+    }
+
+    /// Clears the background force-play guard once playback reports playing again,
+    /// so a later pause episode can be forced once more.
+    func notePlaybackPlayingForBackgroundForcePlay() {
+        backgroundForcePlayEpoch = nil
+    }
 
     // MARK: - JS Commands (operating on YouTube embed page's <video> element)
 
@@ -917,42 +972,34 @@ final class TOSPlayerViewModel: NSObject {
 
     // MARK: - WKUserScripts
 
-    /// Injected at atDocumentStart into every frame. Hides window.webkit before any page
-    /// script runs so YouTube's player can't detect the WKWebView environment. Stores
-    /// the native ytCallback reference as window.__nativeYTCallback for stateDetectionJS.
+    /// Injected at atDocumentStart into every frame BEFORE blockVisibilityChangeScript.
+    /// Hides window.webkit before any page script runs so YouTube's player can't detect
+    /// the WKWebView environment. Stores the native ytCallback reference as
+    /// window.__nativeYTCallback for stateDetectionJS.
     ///
-    /// Also patches the Document.prototype visibility getters so that while AVKit PiP
-    /// is active (`window.__tufeinPiPHold === true`, set from Swift by
-    /// TOSWebViewPictureInPictureController) the page still reports itself as visible.
-    /// Otherwise YouTube's own JS sees the app backgrounding, pauses the video, and the
-    /// PiP window freezes. This is the same getter-patch Unwatched uses for the YouTube
-    /// web player; originals are returned whenever the hold flag is not set.
+    /// Also captures the native `addEventListener` as
+    /// `window.__tufeinNativeAddEventListener` BEFORE blockVisibilityChangeScript
+    /// overrides `EventTarget.prototype.addEventListener`: stateDetectionJS's own
+    /// visibilitychange handler (pageVisible recovery + _wasHidden bg-remute) must
+    /// still register and fire even while page scripts are blocked from those events.
     private static let webkitHiderJS: String = """
         (function() {
             try {
-                var patchVisibilityGetter = function(prop, maskedValue) {
-                    try {
-                        var proto = Document.prototype;
-                        var desc = Object.getOwnPropertyDescriptor(proto, prop);
-                        if (!desc || !desc.configurable || typeof desc.get !== 'function') return;
-                        var originalGet = desc.get;
-                        Object.defineProperty(proto, prop, {
-                            configurable: true,
-                            enumerable: desc.enumerable,
-                            get: function() {
-                                try {
-                                    if (window.__tufeinPiPHold === true) return maskedValue;
-                                } catch (e) {}
-                                return originalGet.call(this);
-                            },
-                            set: desc.set
-                        });
-                    } catch (e) {}
-                };
-                patchVisibilityGetter('hidden', false);
-                patchVisibilityGetter('visibilityState', 'visible');
-                patchVisibilityGetter('webkitHidden', false);
-                patchVisibilityGetter('webkitVisibilityState', 'visible');
+                var nativeAdd = null;
+                try {
+                    if (typeof EventTarget !== 'undefined' && EventTarget
+                        && EventTarget.prototype
+                        && typeof EventTarget.prototype.addEventListener === 'function') {
+                        nativeAdd = EventTarget.prototype.addEventListener;
+                    }
+                } catch (e0) {}
+                if (!nativeAdd && typeof document !== 'undefined' && document
+                    && typeof document.addEventListener === 'function') {
+                    nativeAdd = document.addEventListener;
+                }
+                if (nativeAdd) {
+                    window.__tufeinNativeAddEventListener = nativeAdd;
+                }
             } catch(e) {}
             try {
                 var wk = window.webkit;
@@ -966,6 +1013,65 @@ final class TOSPlayerViewModel: NSObject {
                     enumerable: false
                 });
             } catch(e) {}
+        })();
+        """
+
+    /// Always-on Page Visibility masking adapted from Unwatched (github.com/fer0n/Unwatched,
+    /// GPL-3.0) — `Unwatched/Unwatched/View/Player/PlayerWebView/PlayerWebView+Scripts.swift`
+    /// (`blockVisibilityChangeScript`). Injected at atDocumentStart AFTER webkitHiderJS
+    /// and forMainFrameOnly: false (the video lives in the cross-origin YouTube iframe).
+    /// Replaces the old conditional getter patch: document.hidden/visibilityState are
+    /// masked unconditionally, page addEventListener registrations for visibility/lifecycle
+    /// events are dropped, and the inline handlers are neutralized. stateDetectionJS keeps
+    /// its own visibilitychange handler via the saved native addEventListener.
+    private static let blockVisibilityChangeScript: String = """
+        (function() {
+            try {
+                Object.defineProperty(document, 'hidden', {
+                    get: function() { return false; },
+                    configurable: true
+                });
+                Object.defineProperty(document, 'visibilityState', {
+                    get: function() { return 'visible'; },
+                    configurable: true
+                });
+                try {
+                    Object.defineProperty(document, 'webkitHidden', {
+                        get: function() { return false; },
+                        configurable: true
+                    });
+                    Object.defineProperty(document, 'webkitVisibilityState', {
+                        get: function() { return 'visible'; },
+                        configurable: true
+                    });
+                } catch (e) {}
+                document.hasFocus = function() { return true; };
+
+                var blockedTypes = ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze'];
+                if (typeof EventTarget !== 'undefined' && EventTarget && EventTarget.prototype
+                    && typeof EventTarget.prototype.addEventListener === 'function') {
+                    var originalAddEventListener = EventTarget.prototype.addEventListener;
+                    EventTarget.prototype.addEventListener = function(type, listener, options) {
+                        if (blockedTypes.indexOf(type) !== -1) {
+                            return;
+                        }
+                        return originalAddEventListener.call(this, type, listener, options);
+                    };
+                }
+
+                Object.defineProperty(document, 'onvisibilitychange', {
+                    get: function() { return null; },
+                    set: function() {},
+                    configurable: true
+                });
+                Object.defineProperty(document, 'onwebkitvisibilitychange', {
+                    get: function() { return null; },
+                    set: function() {},
+                    configurable: true
+                });
+            } catch (error) {
+                // best-effort: leave visibility reporting untouched if anything throws
+            }
         })();
         """
 
@@ -1013,18 +1119,62 @@ final class TOSPlayerViewModel: NSObject {
                 } catch(e) {}
             }
 
-            // Picture in Picture: AVKit PiP sets `window.__tufeinPiPHold` from Swift
-            // for the duration of the PiP window (and webkitHiderJS patches the
-            // visibility getters from the same flag).
+            // Uses the original addEventListener saved by webkitHiderJS before
+            // blockVisibilityChangeScript replaced EventTarget.prototype.addEventListener,
+            // so this internal handler still receives real visibilitychange events while
+            // page listeners remain blocked.
+            function addNativeEventListener(target, type, fn, options) {
+                try {
+                    var nativeAdd = window.__tufeinNativeAddEventListener;
+                    if (typeof nativeAdd === 'function') {
+                        nativeAdd.call(target, type, fn, options);
+                        return;
+                    }
+                } catch (e) {}
+                try { target.addEventListener(type, fn, options); } catch (e) {}
+            }
+
+            // Picture in Picture active-state reporting (JS PiP primary path).
+            // enterpictureinpicture / leavepictureinpicture are the standard API events;
+            // webkitpresentationmodechanged covers legacy webkitSetPresentationMode.
+            // Adapted from Unwatched PlayerWebView+Initscript.swift (pip listeners).
+            function reportPiPChange(mode) {
+                postMsg({type: 'pipChange', mode: mode});
+            }
+            document.addEventListener('enterpictureinpicture', function(e) {
+                if (e && e.target && e.target.tagName === 'VIDEO') reportPiPChange('enter');
+            }, true);
+            document.addEventListener('leavepictureinpicture', function(e) {
+                if (e && e.target && e.target.tagName === 'VIDEO') reportPiPChange('exit');
+            }, true);
+            document.addEventListener('webkitpresentationmodechanged', function(event) {
+                var video = event && event.target;
+                if (!video || !video.webkitPresentationMode) return;
+                reportPiPChange(video.webkitPresentationMode === 'picture-in-picture' ? 'enter' : 'exit');
+            }, true);
+            document.addEventListener('canplay', function(e) {
+                if (e && e.target && e.target.tagName === 'VIDEO') {
+                    try {
+                        e.target.addEventListener('webkitpresentationmodechanged', function(ev) {
+                            try { ev.stopPropagation(); } catch (err) {}
+                        }, true);
+                    } catch (err) {}
+                }
+            }, { capture: true, once: true, passive: true });
+
+            // Picture in Picture: Swift sets `window.__tufeinPiPHold` while PiP is
+            // armed/active; keep blur masking via _inPictureInPicture. Visibility events
+            // are neutralized globally by blockVisibilityChangeScript.
             function _inPictureInPicture() {
                 if (window.__tufeinPiPHold === true) return true;
                 var v = document.querySelector('video');
-                return !!(v && v.webkitPresentationMode === 'picture-in-picture');
+                return !!(v && (v.webkitPresentationMode === 'picture-in-picture' || document.pictureInPictureElement === v));
             }
 
-            // While the video is in the PiP window, mask the page-hidden events in
-            // the capture phase so YouTube does not pause playback on backgrounding.
-            // Window capture runs before the page's own listeners on document/target.
+            // While the video is in the PiP window, mask the remaining page-lifecycle
+            // events in the capture phase so YouTube does not pause playback on
+            // backgrounding (visibilitychange/pagehide/freeze are already dropped by
+            // blockVisibilityChangeScript). Window capture runs before page listeners.
             ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze', 'blur'].forEach(function(type) {
                 window.addEventListener(type, function(event) {
                     if ((event.target === window || event.target === document) && _inPictureInPicture()) {
@@ -1033,23 +1183,13 @@ final class TOSPlayerViewModel: NSObject {
                 }, true);
             });
 
-            // Page Visibility API — fires when the app backgrounds (hidden=true) or
-            // returns to foreground (hidden=false). Used to distinguish iOS background
-            // re-muting from a user-intentional mute: if video.muted flips to true
-            // within a poll or two of becoming hidden, it's the OS, not the user.
-            //
-            // Also: when the WKWebView becomes visible again, iOS often leaves the
-            // <video> element paused (the WKWebView was hidden briefly during
-            // XCUITest's UI query or system events; iOS pauses HTML5 video on view
-            // hide and doesn't auto-resume). We call video.play() on the
-            // visible transition to recover — without this, the video stays
-            // stuck in buffering state=3 at t=0 and `timeadvanced` never fires,
-            // which breaks TOSPlayerIOSUITests.testTOSPlayerIOSSmoke's strict
-            // "video is actually playing" assertion. The play() is silent
-            // (catch-swallowed) because iOS may reject the call if no user
-            // gesture has been seen for several minutes — that's fine, the
-            // user will be tapping the screen and play() will work then.
-            document.addEventListener('visibilitychange', function() {
+            // Page Visibility handler — registered through the saved native
+            // addEventListener because blockVisibilityChangeScript drops page-level
+            // registrations. Always-on masking makes document.hidden always false, so
+            // the pageHidden/_wasHidden branch is effectively dead (kept harmless);
+            // the visible branch still runs on visibilitychange and performs the
+            // paused-video recovery play() when the page becomes visible again.
+            addNativeEventListener(document, 'visibilitychange', function() {
                 if (document.hidden) {
                     _wasHidden = true;
                     postMsg({type: 'pageHidden'});
