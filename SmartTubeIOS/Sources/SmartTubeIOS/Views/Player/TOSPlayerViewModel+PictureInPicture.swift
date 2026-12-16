@@ -71,6 +71,16 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// stop/restore can auto-resume playback without a user tap. Captured once at
     /// willStart; start-time resume reads it without consuming it, restore consumes it.
     private var wasPlayingWhenPiPStarted = false
+    /// True once this controller has activated the shared audio session. Guards
+    /// against re-running setCategory/setActive on every prepare(): syncAutoStart
+    /// runs prepare() on every playback state change, and re-activating an already
+    /// active session on the main thread renegotiates WebKit's media route — on
+    /// device that stalls the embed (readyState drops, state flips buffering,
+    /// which triggers the next state change, which re-activates… see device log
+    /// loop with SessionCore main-thread warnings at t=0). Reset on teardown and
+    /// on audio interruptions so the next real start re-activates exactly once.
+    private var didActivateAudioSession = false
+    private var audioInterruptionObserver: NSObjectProtocol?
     /// Set when the PiP view controller's view has no window yet at willStart, so
     /// the WKWebView transplant is deferred until didStart (when the PiP window exists).
     private var pendingTransplant = false
@@ -103,15 +113,53 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// transplant suspended WebKit media at start). Does not consume the restore flag.
     var onResumePlaybackRequested: (@MainActor () -> Void)?
 
+    /// Last hold value actually requested from the view model for the current embed
+    /// document. Dedupes per-state-change `syncAutoStart` calls; invalidated on bridge
+    /// "ready" because an iframe reload (e.g. stuck-buffering `location.reload()`)
+    /// resets `window.__tufeinPiPHold` in the new document.
+    private var lastRequestedVisibilityHold: Bool?
+
     /// Applies the early page-visibility hold flag via `onVisibilityHoldChange`.
     /// Called by the view model whenever PiP is armed/disarmed (not only at willStart).
+    /// Deduped: only issues the `pipHold` eval when the desired value changes.
     func setVisibilityHold(_ hold: Bool) {
+        guard lastRequestedVisibilityHold != hold else { return }
+        lastRequestedVisibilityHold = hold
         onVisibilityHoldChange?(hold)
+    }
+
+    /// Clears the visibility-hold dedupe cache after the embed document reloads, so
+    /// the next `setVisibilityHold` re-applies `window.__tufeinPiPHold` in the new
+    /// iframe (called from the bridge "ready" handler before `syncAutoStart()`).
+    func invalidateVisibilityHoldCache() {
+        lastRequestedVisibilityHold = nil
     }
 
     init(webView: WKWebView) {
         self.webView = webView
         super.init()
+        // The system deactivates the shared session on interruption (e.g. a call);
+        // clear the activation guard so the next PiP start re-activates it once.
+        audioInterruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated {
+                guard let self,
+                    let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                    let type = AVAudioSession.InterruptionType(rawValue: raw),
+                    type == .began
+                else { return }
+                self.didActivateAudioSession = false
+            }
+        }
+    }
+
+    deinit {
+        if let audioInterruptionObserver {
+            NotificationCenter.default.removeObserver(audioInterruptionObserver)
+        }
     }
 
     // MARK: - Preparation
@@ -129,19 +177,19 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         guard source.window != nil, !source.isHidden, source.alpha > 0.01 else { return }
         guard source.bounds.width > 0, source.bounds.height > 0 else { return }
 
-        // PiP needs an active playback audio session before starting (the app
-        // declares the `audio` background mode). Re-assert on every prepare since
-        // the session can be deactivated while the player was idle or backgrounded.
-        activateAudioSession()
-
         let contentSize = preferredPiPContentSize(for: source)
 
         if let controller, sourceView === source {
-            // Same host container — keep the existing controller, just refresh the
-            // preferred PiP content size in case the source view's aspect changed
-            // (for example rotating between portrait and landscape).
-            pipViewController?.preferredContentSize = contentSize
-            controller.delegate = self
+            // Same host container — keep the existing controller. prepare() runs on
+            // every playback state change via syncAutoStart, so only touch the PiP
+            // view controller when the computed aspect actually changed (e.g.
+            // rotating portrait/landscape) and never reassign an unchanged delegate.
+            if pipViewController?.preferredContentSize != contentSize {
+                pipViewController?.preferredContentSize = contentSize
+            }
+            if (controller.delegate as? TOSWebViewPictureInPictureController) !== self {
+                controller.delegate = self
+            }
             isPossible = controller.isPictureInPicturePossible
             return
         }
@@ -149,6 +197,13 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         if controller != nil {
             teardownController()
         }
+
+        // PiP needs an active playback audio session before starting (the app
+        // declares the `audio` background mode). Activate only on the (re)build
+        // path, and only once (see didActivateAudioSession): prepare() also runs
+        // on every playback state change via syncAutoStart, and re-activating an
+        // already-active session stalls the embed in a buffering loop on device.
+        activateAudioSession()
 
         let pipVC = AVPictureInPictureVideoCallViewController()
         pipVC.preferredContentSize = contentSize
@@ -472,10 +527,16 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     }
 
     private func activateAudioSession() {
+        // Once-only per controller lifetime (reset on teardown/interruption):
+        // repeating setCategory/setActive on an already-active session stalls
+        // WebKit media on device (state oscillation 1↔3 at t=0 with SessionCore
+        // main-thread warnings — see didActivateAudioSession's doc comment).
+        guard !didActivateAudioSession else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .moviePlayback)
             try session.setActive(true)
+            didActivateAudioSession = true
         } catch {
             tosPiPLog.error("[pip] audioSession failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -487,6 +548,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         onChromeHiddenChange?(false)
         wasPlayingWhenPiPStarted = false
         pendingTransplant = false
+        didActivateAudioSession = false
         pipPossibleObservation?.invalidate()
         pipPossibleObservation = nil
         controller?.delegate = nil

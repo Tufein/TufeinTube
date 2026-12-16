@@ -73,6 +73,11 @@ extension TOSPlayerViewModel {
             }
             isReady = true
             #if os(iOS)
+            // A newly loaded embed document starts with window.__tufeinPiPHold unset
+            // (the iframe was reloaded, e.g. by the stuck-buffering recovery), so
+            // clear the PiP visibility-hold dedupe cache before syncAutoStart() can
+            // re-apply it.
+            pictureInPictureController?.invalidateVisibilityHoldCache()
             syncAutoStart()
             #endif
             let readyDuration = (json["duration"] as? Double) ?? 0
