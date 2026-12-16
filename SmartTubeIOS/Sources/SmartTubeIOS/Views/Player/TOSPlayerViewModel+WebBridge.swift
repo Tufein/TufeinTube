@@ -166,6 +166,25 @@ extension TOSPlayerViewModel {
                 CFNotificationName("com.void.smarttube.tosplayer.pagevisible" as CFString),
                 nil, nil, true
             )
+            // Recovery for a first-frame wedge: a buffering embed at t=0 whose
+            // 'ready' fired while the page was still hidden can stay stuck even
+            // after becoming visible (the JS visible-branch calls play(), but
+            // MSE appends that were suspended may never resume). Lifting the
+            // OS-level suspension plus an explicit play() from the correct
+            // iframe frame restarts the media pipeline. Cheap and idempotent.
+            if playerState == .buffering, currentTime <= 0.1 {
+                #if os(iOS)
+                Task { await webView.setAllMediaPlaybackSuspended(false) }
+                #endif
+                play()
+            }
+
+        case "stuckBuffering":
+            let stage = (json["stage"] as? String) ?? "?"
+            let stuckT = (json["t"] as? Double) ?? 0
+            tosLog.notice(
+                "[ytCallback] ⏳ stuck buffering recovered — stage=\(stage, privacy: .public) at t=\(stuckT, format: .fixed(precision: 1))s"
+            )
 
         case "bgRemute":
             let bgrT = (json["t"] as? Double) ?? 0

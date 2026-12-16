@@ -476,14 +476,14 @@ final class TOSPlayerViewModel: NSObject {
         // here was the SwiftUI cover-present animation (UIKit .fullScreen modal)
         // that hides the WKWebView's view during presentation — YouTube's 5s
         // player-config check would time out against a hidden page, producing
-        // error 153. The cover animation itself takes ~0.4s and the embed's
-        // config check only starts once its JS has loaded (well after that),
-        // so 0.6s leaves a safety margin while opening ~1s faster than the
-        // old fixed 1.5s. With the test-only inline presentation path (see
-        // RootView.swift `--uitesting-inline-tos`), the WKWebView is visible
-        // from frame 1, so we use a much smaller delay there.
+        // error 153 (and, at 0.6s on device, a wedged buffering state at t=0).
+        // 1.0s keeps a safety margin over the ~0.4s cover animation while
+        // still opening 0.5s faster than the old fixed 1.5s. With the
+        // test-only inline presentation path (see RootView.swift
+        // `--uitesting-inline-tos`), the WKWebView is visible from frame 1,
+        // so we use a much smaller delay there.
         let useInlinePresentation = ProcessInfo.processInfo.arguments.contains("--uitesting-inline-tos")
-        let delaySeconds: TimeInterval = useInlinePresentation ? 0.3 : 0.6
+        let delaySeconds: TimeInterval = useInlinePresentation ? 0.3 : 1.0
         tosLog.notice(
             "[vm] startIfNeededWhenWindowReady — useInlinePresentation=\(useInlinePresentation) delaySeconds=\(delaySeconds)"
         )
@@ -931,6 +931,17 @@ final class TOSPlayerViewModel: NSObject {
             // re-initialising after setAllMediaPlaybackSuspended(false), but short enough
             // that we don't fight a user-intentional mute forever.
             var _bgRemutePollRetries = 0;
+            // Stuck-buffering recovery: if the reported state stays buffering (3)
+            // while currentTime does not advance for ~6s (≈24 polls), the embed
+            // has wedged (hidden-page config check, stalled MSE append, suspended
+            // media). pollVideo then jogs the playhead and re-plays muted; if it
+            // is STILL stuck after a second window, a single location.reload()
+            // restarts the embed. Both steps are once-per-stall and re-armed by
+            // any forward progress.
+            var _stuckPolls = 0;
+            var _stuckJogged = false;
+            var _stuckReloaded = false;
+            var _lastAdvanceT = 0;
 
             function postMsg(obj) {
                 try {
@@ -1131,6 +1142,43 @@ final class TOSPlayerViewModel: NSObject {
                     var ytp = document.getElementById('movie_player');
                     if (ytp && typeof ytp.unMute === 'function') { ytp.unMute(); }
                     postMsg({type: 'pollUnmuted', t: t, retriesLeft: _bgRemutePollRetries, muted: video.muted});
+                }
+
+                // Stuck-buffering watchdog (see _stuckPolls declaration): counts
+                // buffering polls without forward progress; a user pause reports
+                // state 2, so it never triggers this.
+                if (s === 3) {
+                    if (t > _lastAdvanceT + 0.05) {
+                        _lastAdvanceT = t;
+                        _stuckPolls = 0;
+                        _stuckJogged = false;
+                        _stuckReloaded = false;
+                    } else {
+                        _stuckPolls++;
+                        if (_stuckPolls === 24 && !_stuckJogged) {
+                            // ~6s stuck: jog + muted replay to unstall MSE appends.
+                            _stuckJogged = true;
+                            try {
+                                if (isFinite(video.duration) && video.duration > 1) {
+                                    video.currentTime = Math.min(t + 0.25, video.duration - 0.5);
+                                }
+                            } catch(e) {}
+                            video.muted = true;
+                            var pj = video.play();
+                            if (pj && pj['catch']) { pj['catch'](function() {}); }
+                            postMsg({type: 'stuckBuffering', stage: 'jog', t: t});
+                        } else if (_stuckPolls === 48 && !_stuckReloaded) {
+                            // ~12s still stuck: one reload restarts the embed.
+                            _stuckReloaded = true;
+                            postMsg({type: 'stuckBuffering', stage: 'reload', t: t});
+                            try { location.reload(); } catch(e) {}
+                        }
+                    }
+                } else {
+                    _stuckPolls = 0;
+                    _stuckJogged = false;
+                    _stuckReloaded = false;
+                    _lastAdvanceT = t;
                 }
 
                 postMsg({type: 'tick', t: t, state: s, duration: video.duration || 0});

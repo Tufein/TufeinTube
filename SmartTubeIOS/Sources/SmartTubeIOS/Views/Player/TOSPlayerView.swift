@@ -1113,7 +1113,7 @@ private struct YouTubeWebPlayerView: UIViewRepresentable {
         // already key when the WKWebView is added to it (the cover-present
         // animation runs in a key window, not a window that's about to
         // become key), so `UIWindow.didBecomeKeyNotification` never fires.
-        // The 0.6s asyncAfter inside TOSPlayerViewModel.startIfNeededWhenWindowReady
+        // The 1.0s asyncAfter inside TOSPlayerViewModel.startIfNeededWhenWindowReady
         // is the actual delay that lets the cover-present complete before
         // loadEmbed runs.
         if let cb = onWindowReady {
