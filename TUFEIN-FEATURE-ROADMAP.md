@@ -265,3 +265,63 @@ Effort: **S** = dagen, **M** = 1 week, **L** = 2–3 weken, **XL** = 4+ weken (g
 - **ENG-02:** `cd SmartTubeIOS && swift test --parallel` is groen (incl. de voorheen flaky parallel-suites): `CrashlyticsLogger.isEnabled` default `false`, injecteerbare `NotificationCenter`/`CurrentQueueStore` in tests, en polling op condities i.p.v. vaste `Task.sleep`-delays. `just test-unit` gebruikt dit pad.
 - **ENG-05:** `scripts/release_zip.sh <versie>` maakt een reproduceerbare source-zip vanaf `HEAD` (zonder `.git`, `Secrets.xcconfig`, `GoogleService-Info.plist`, `.build`, `DerivedData`) en draait `unzip -tq`; gedocumenteerd in `docs/how-to/release.md`. **Open:** de versiebump in `project.pbxproj` van 5.6 → 1.2.1/build ophogen moet in Xcode UI door de maintainer (agents mogen pbxproj niet bewerken); `Base.xcconfig` is niet gekoppeld en heeft nog 5.1/3. Tag `v1.2.1` + zip moeten na die bump nog worden gemaakt.
 - **ENG-07:** `THIRD_PARTY_NOTICES.md` (yt.solver Unlicense/ISC/MIT, Firebase Apache-2.0, SponsorBlock/DeArrow/RYD-diensten), herschreven `PRIVACY_POLICY.md`, en GPL-3.0-bronvermelding + "geen affiliatie met YouTube/Google"-disclaimer in `README.md`/`TUFEIN-README.md`. Daar ook de downloads-claim (niet gecompileerd zonder `ENABLE_DOWNLOADS`) en macOS-claim (native macOS-target, geen Catalyst) gecorrigeerd.
+
+---
+
+## 10. Implementatiestatus na de grote uitwerkronde (16 december 2026)
+
+**Kwaliteitsgates:** iOS-simulatorbuild, macOS-build, tvOS-build en signed iOS-device-build (`generic/platform=iOS`, team `87AUAV66A3`) zijn groen; `just ci` (secrets, doc-links, format-check, lint, unit tests) is groen. De package-testrun telt **1211 tests in 188 suites**.
+
+Legenda: ✅ uitgewerkt · 🟡 grotendeels uitgewerkt / restpunt · ⛔ nog open (bewust of geblokkeerd)
+
+| ID | Status | Toelichting / restpunt |
+|---|---|---|
+| ENG-01 | ✅ | `pr.yml` detecteert Xcode; `just build-macos` toegevoegd en in CI; `build.yml` bijgewerkt. |
+| ENG-02 | ✅ | `swift test --parallel` stabiel; parallelle races geïsoleerd met injecteerbare `NotificationCenter`/`CurrentQueueStore`; 1211 tests groen. |
+| ENG-05 | 🟡 | `scripts/release_zip.sh` + release-docs klaar. Versiebump 5.6→1.2.1 en tag vereisen maintainer-actie in Xcode UI (pbxproj-hook). |
+| ENG-07 | ✅ | `THIRD_PARTY_NOTICES.md`, accurate `PRIVACY_POLICY.md`, README/TUFEIN-README GPL-/affiliatie-disclaimer en gecorrigeerde claims. |
+| ENG-03 | ✅ | Diagnostiekview (logs met redactie, export, metadata) + Service Health-paneel (RYD/SB/DeArrow-status, cache wissen/retry). |
+| ENG-04 | 🟡 | Launch/feed-hardening aanwezig; 1-uur soak en Instruments-meting op toestel nog uitvoeren. |
+| ENG-06 | 🟡 | `AppSettings`/queue-seams opgeschoond; volledige WS4/WS5/WS7-decompositie blijft meerwerk. |
+| PL-01 | 🟡 | PiP/audio/Now Playing-hardening en tests; 1-uur soak + 10 min achtergrond-matrix nog op toestel. |
+| PL-02 | 🟡 | Handmatige PiP (JS) + auto-PiP (AVKit), chrome-vrij, audio-sessiefix en inline herstel op toestel getest; Shorts-portrait/rotatie/mini-player-matrix nog formeel doorlopen. |
+| PL-03 | ✅ | Continue watching-shelf op Home (max 10, voortgang, verwijderen), resume-consistentie, minimize-save en Shorts-historie. |
+| PL-04 | 🟡 | Caption-stijl (grootte/opacity/hoog contrast) live; audiotalen-picker ook op iOS; audio-only-instelling; TOS-captions/audiotracks blijven embed-beperking. |
+| PL-05 | ✅ | Gedeelde `QueuePlaybackPolicy`, repeat off/one/all, shuffle, autoplay, queue leegmaken bij uitputting, Save Queue as Playlist. |
+| PL-06 | 🟡 | Fallback-branch ongewijzigd; hardening nog niet uitgewerkt. |
+| PL-07 | 🟡 | SponsorBlock-fouten worden niet meer gecachet, health-store en cachebeheer toegevoegd; volledige undo/report-pariteit op AVPlayer nog open. |
+| PL-08 | 🟡 | Shorts-historie geregistreerd; bestaande swipe/standby-flow behouden; preload/portrait-PiP-matrix nog open. |
+| PL-09 | ⛔ | Live 2.0/DVR nog niet uitgewerkt. |
+| PL-10 | ✅ | Deadline-gebaseerde slaaptimer met einde-video-modus, fade-out, countdown in speler/menu's; timer overleeft background-foreground. |
+| PL-11 | ⛔ | Advertentiemeting TOS-embed nog niet formeel uitgevoerd/vastgelegd. |
+| YT-01 | ✅ | Liked videos (`LL`), geschiedenis per item verwijderen/wissen, Watch Later-membership/paginering en continue watching. Remote history-delete blijft API-beperking. |
+| YT-02 | ✅ | Kanalen/playlists/did-you-mean in zoekresultaten, navigatie, filterpersistentie, tests (voice search niet toegevoegd). |
+| YT-03 | 🟡 | Contentfilters/blocked-channels/safe mode en bestaande hide-opties; volledige feed-sectie-herordening en offline-UX nog deels open. |
+| YT-04 | 🟡 | Watch page uitgebreid met incognito-badge/RYD/clutter-gates; end screens/playlistpaneel/"Watch on YouTube" nog open. |
+| YT-05 | 🟡 | Bestaande subscribe/bell-mute in About; rijkere kanaalkop/zoeken in kanaal nog open. |
+| YT-06 | 🟡 | Bestaande paginering/replies/likes/sortering/plaatsen/dislikes; bewerken/verwijderen/pinned nog open. |
+| YT-07 | ⛔ | Live-badges/DVR/livechat nog niet uitgewerkt. |
+| YT-08 | 🟡 | Save queue as playlist, multi-add API + multi-video picker, bestaande reorder; playlistcover/omschrijving/drag-reorder nog open. |
+| YT-09 | 🟡 | Injectable notification service, round-robin poll, grouping, tap-cleanup/badge, pending cold-start deep link, permission helpers en tests; BGTask-registratie en uitgebreide permission-UI nog open. |
+| YT-10 | ⛔ | Multi-account/sessiebeheer nog niet uitgewerkt. |
+| VX-01 | ✅ | Globale incognito + history-pause gehandhaafd in TOS, Shorts, AVPlayer, WatchtimeTracker en lokale historie; badge op watch page. |
+| VX-02 | ✅ | `ContentFilterPolicy` (keywords titel/kanaal/beschrijving, blocked channels, safe mode) toegepast op feeds/zoek/kanaal/playlist/RSS/Shorts/related. |
+| VX-03 | ✅ | Hide shorts-rij, player-topcontrols en SponsorBlock-toasts (TOS); YouTube-embedchrome blijft embed-beperking. |
+| VX-04 | ✅ | RYD exact/percentage/ratio-stijl, TTL/limiet/cache-statistieken, foutdetectie zonder negatieve cache, Service Health-paneel + cache wissen. DeArrow-rendering op TOS-kaarten blijft bestaand aandachtspunt. |
+| VX-05 | ✅ | Configureerbare gevoeligheid/zones/double-tap/hold-for-speed/HUD/haptics in AVPlayer en TOS + Core-tests. |
+| VX-06 | 🟡 | Custom speeds, per-kanaal snelheid, quality-memory, audio-only-instelling en live settings-propagatie; TOS-kwaliteit/audio-only blijft embed-beperking, custom-speed-editor in TOS-menu niet toegevoegd. |
+| VX-07 | 🟡 | OLED/dark/light toegepast op iOS, design tokens, dichtheid; alternatieve app-iconen vereisen pbxproj-assetconfiguratie (niet toegestaan). |
+| VX-08 | ✅ | PIN/Face ID-app-lock, settings-lock met biometrie, safe mode, PIN-toegankelijkheid; nood-ontgrendeling blijft gedocumenteerd aandachtspunt. |
+| UX-01 | 🟡 | Tokens/palettes/motion toegevoegd en op hoofdschermen toegepast; niet elke legacy hardcoded stijl is gemigreerd. |
+| UX-02 | ✅ | Eerste-start onboarding (login/guest, externe diensten, geen affiliatie, analytics-opt-in), privacyview, replay vanuit Settings. |
+| UX-03 | 🟡 | Verbeterde lege/error-toestanden op nieuwe schermen; volledige audit van alle hoofdweergaven nog open. |
+| UX-04 | ✅ | Doorzoekbare Settings, per-sectie reset, export/import met PIN-redactie, diagnostics. |
+| UX-05 | 🟡 | Catalogus bijgewerkt met nieuwe EN/NL-strings; native NL-review blijft mensenwerk. |
+| UX-06 | 🟡 | `AccessibilityID`-register, VoiceOver-labels in nieuwe views/PIN, deels Dynamic Type; grootschalige migratie van 225 raw IDs en volledige Dynamic Type-audit nog open. |
+| UX-07 | ⛔ | Adaptieve iPad/Stage Manager-root bewust uitgesteld wegens regressierisico; bestaande iPad-rotatie/grids blijven. |
+| UX-08 | 🟡 | Theme/OLED/contrast op nieuwe oppervlakken; volledige audit nog open. |
+| ECO-01 | ✅ | URL-parsing uitgebreid (`live/embed/no-cookie`), Safari-content-SPA-detectie, Share-activatieregels; App Group-entitlement teruggedraaid voor Personal Team-builds. |
+| ECO-02 | 🟡 | Widget-accessory-families en deep links verbeterd; App Group-entitlement kan niet mee met Personal Team-profielen, dus gedeelde widgetcontainer blijft fallback/leeg tot capability beschikbaar is. |
+| ECO-03 | 🟡 | Extra App Intents (kanaal/Watch Later/queue/previous/audio-only), Spotlight-domeinen voor Watch Later/queue en AppEntry-sync; tvOS-intents nog open. |
+| ECO-04 | 🟡 | Gedeelde `NowPlayingCommandCenter` tegen `removeTarget(nil)`-clash, instelbare skip-intervals, rijkere metadata, TOS `isLive`; TOS-AirPlay-kiezer nog open. |
+| ECO-05 | ✅ | iOS-simulator, macOS en tvOS builds groen (tvOS-destination naar generic simulator; tvOS-unavailable APIs geguard). |
