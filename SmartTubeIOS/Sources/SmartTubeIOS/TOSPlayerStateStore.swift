@@ -247,6 +247,9 @@ public final class TOSPlayerStateStore {
         tosStoreLog.notice(
             "[TOSPlayerStateStore] minimize — currentPresentation=\(String(describing: self.presentation))")
         guard presentation == .fullScreen else { return }
+        // Persist the current position when collapsing to the mini-player so the video
+        // resumes from here after minimizing, switching videos, or an app restart.
+        vm?.saveProgress()
         let wasActive = vm?.playerState == .playing || vm?.playerState == .buffering
         presentation = .miniPlayer
         let action = dismissPlayerAction

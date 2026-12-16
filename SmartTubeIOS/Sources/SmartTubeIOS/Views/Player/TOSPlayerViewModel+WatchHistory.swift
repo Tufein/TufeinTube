@@ -157,6 +157,12 @@ extension TOSPlayerViewModel {
         }
         let pos = currentTime
         let dur = duration
+        // TOS restore polls VideoStateStore and resumes saved positions > 1 s
+        // (ContinueWatchingBuilder.minimumPosition); log the checkpointed position so
+        // resume/fallback transitions can be traced consistently.
+        tosLog.notice(
+            "[watchtime] saveProgress videoId=\(self.videoId, privacy: .public) pos=\(Int(pos))s dur=\(Int(dur))s threshold=\(Int(ContinueWatchingBuilder.minimumPosition))s"
+        )
         // Strong capture is intentional and required: this fires from onDisappear,
         // at which point SwiftUI may release `vm` (and thus `self`) at any moment.
         // [weak self] here would make the entire feature a no-op — exactly the bug

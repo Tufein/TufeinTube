@@ -26,6 +26,21 @@ public actor VideoStateStore: UserDefaultsBackedStore {
         }
     }
 
+    /// A saved per-video position joined with its video ID, for recent/continue lists.
+    public struct ProgressEntry: Equatable, Sendable {
+        public let videoId: String
+        public let position: TimeInterval
+        public let watchedFraction: Double
+        public let timestamp: Date
+
+        public init(videoId: String, position: TimeInterval, watchedFraction: Double, timestamp: Date) {
+            self.videoId = videoId
+            self.position = position
+            self.watchedFraction = watchedFraction
+            self.timestamp = timestamp
+        }
+    }
+
     // MARK: - Singleton
 
     public static let shared = VideoStateStore()
@@ -75,6 +90,36 @@ public actor VideoStateStore: UserDefaultsBackedStore {
     /// Removes any saved position for `videoId` (e.g. when the user finishes watching).
     public func clear(videoId: String) {
         states.removeValue(forKey: videoId)
+        persist()
+    }
+
+    /// All saved positions, newest first, capped at `limit`.
+    public func recent(limit: Int = 20) -> [ProgressEntry] {
+        guard limit > 0 else { return [] }
+        let sorted = states.map { videoId, state in
+            ProgressEntry(
+                videoId: videoId, position: state.position,
+                watchedFraction: state.watchedFraction, timestamp: state.timestamp)
+        }.sorted { $0.timestamp > $1.timestamp }
+        return Array(sorted.prefix(limit))
+    }
+
+    /// Saved positions that are still resumable (beyond the first second and before
+    /// the near-end threshold), newest first, capped at `limit`.
+    public func inProgress(limit: Int = 20) -> [ProgressEntry] {
+        guard limit > 0 else { return [] }
+        let result = recent(limit: states.count).filter { entry in
+            entry.position > ContinueWatchingBuilder.minimumPosition
+                && entry.watchedFraction > 0
+                && entry.watchedFraction < ContinueWatchingBuilder.nearEndFraction
+        }
+        return Array(result.prefix(limit))
+    }
+
+    /// Removes every saved position (e.g. "Clear history").
+    public func clearAll() {
+        guard !states.isEmpty else { return }
+        states = [:]
         persist()
     }
 

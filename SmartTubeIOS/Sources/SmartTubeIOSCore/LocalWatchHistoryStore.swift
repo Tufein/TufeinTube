@@ -47,19 +47,47 @@ public final class LocalWatchHistoryStore {
     /// kept — per-fetch state like tracking tokens is dropped so stale tokens are never
     /// replayed from disk.
     public func record(_ video: Video, at date: Date = Date()) {
+        // Preserve known display metadata when a caller only has partial identity
+        // info (e.g. the Shorts player transition), instead of blanking a richer entry.
+        let existing = entries.first { $0.video.id == video.id }?.video
         let slim = Video(
-            id: video.id, title: video.title, channelTitle: video.channelTitle,
-            channelId: video.channelId, thumbnailURL: video.thumbnailURL,
-            duration: video.duration, isLive: video.isLive, isShort: video.isShort)
+            id: video.id,
+            title: video.title.isEmpty ? (existing?.title ?? "") : video.title,
+            channelTitle: video.channelTitle.isEmpty ? (existing?.channelTitle ?? "") : video.channelTitle,
+            channelId: video.channelId ?? existing?.channelId,
+            thumbnailURL: video.thumbnailURL ?? existing?.thumbnailURL,
+            duration: video.duration ?? existing?.duration,
+            isLive: video.isLive,
+            isShort: video.isShort || (existing?.isShort ?? false))
         entries.removeAll { $0.video.id == video.id }
         entries.insert(LocalWatchHistoryEntry(video: slim, watchedAt: date), at: 0)
         if entries.count > Self.maxEntries { entries.removeLast(entries.count - Self.maxEntries) }
         persist()
+        postChange(action: "record", videoId: video.id)
+    }
+
+    /// Removes a single video from the local history (e.g. Library history delete).
+    @discardableResult
+    public func remove(videoId: String) -> Bool {
+        let before = entries.count
+        entries.removeAll { $0.video.id == videoId }
+        guard entries.count != before else { return false }
+        persist()
+        postChange(action: "remove", videoId: videoId)
+        return true
     }
 
     public func clear() {
         entries = []
         persist()
+        postChange(action: "clear")
+    }
+
+    private func postChange(action: String, videoId: String? = nil) {
+        var userInfo: [String: Any] = ["action": action]
+        if let videoId { userInfo["videoId"] = videoId }
+        NotificationCenter.default.post(
+            name: .localWatchHistoryDidChange, object: self, userInfo: userInfo)
     }
 
     /// Videos in the History tab's shape: local entries first (newest first).

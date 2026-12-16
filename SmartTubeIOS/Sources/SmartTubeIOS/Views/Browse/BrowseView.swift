@@ -198,6 +198,7 @@ struct VideoGridSection: View {
     let videos: [Video]
     let onSelect: (Video) -> Void
     var loadMore: (() -> Void)? = nil
+    var onRemoveFromHistory: ((Video) -> Void)? = nil
 
     @Environment(SettingsStore.self) private var store
     #if !os(tvOS)
@@ -214,24 +215,31 @@ struct VideoGridSection: View {
             LazyVStack(spacing: 0) {
                 ForEach(videos) { video in
                     #if os(tvOS)
-                    VideoCardView(video: video, compact: true, onSelect: { onSelect(video) })
-                        .padding(.horizontal)
-                        .padding(.vertical, 6)
-                        .accessibilityIdentifier("video.card.\(video.id)")
-                        .onAppear {
-                            if video.id == videos.last?.id { loadMore?() }
-                        }
+                    VideoCardView(
+                        video: video, compact: true,
+                        onSelect: { onSelect(video) },
+                        onRemoveFromHistory: onRemoveFromHistory.map { action in { action(video) } }
+                    )
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+                    .accessibilityIdentifier("video.card.\(video.id)")
+                    .onAppear {
+                        if video.id == videos.last?.id { loadMore?() }
+                    }
                     #else
 
-                    VideoCardView(video: video, compact: true)
-                        .padding(.horizontal)
-                        .padding(.vertical, 6)
-                        .accessibilityIdentifier("video.card.\(video.id)")
-                        .accessibilityValue(video.isShort ? "short" : "")
-                        .onTapGesture { onSelect(video) }
-                        .onAppear {
-                            if video.id == videos.last?.id { loadMore?() }
-                        }
+                    VideoCardView(
+                        video: video, compact: true,
+                        onRemoveFromHistory: onRemoveFromHistory.map { action in { action(video) } }
+                    )
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+                    .accessibilityIdentifier("video.card.\(video.id)")
+                    .accessibilityValue(video.isShort ? "short" : "")
+                    .onTapGesture { onSelect(video) }
+                    .onAppear {
+                        if video.id == videos.last?.id { loadMore?() }
+                    }
                     #endif
                     Divider().padding(.horizontal)
                 }
@@ -251,9 +259,13 @@ struct VideoGridSection: View {
                     let rowVideos = Array(videos[startIdx..<min(startIdx + columnCount, videos.count)])
                     HStack(alignment: .top, spacing: videoGridRowSpacing) {
                         ForEach(rowVideos) { video in
-                            VideoCardView(video: video, compact: false, onSelect: { onSelect(video) })
-                                .frame(maxWidth: .infinity)
-                                .accessibilityIdentifier("video.card.\(video.id)")
+                            VideoCardView(
+                                video: video, compact: false,
+                                onSelect: { onSelect(video) },
+                                onRemoveFromHistory: onRemoveFromHistory.map { action in { action(video) } }
+                            )
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("video.card.\(video.id)")
                         }
                         let remainder = columnCount - rowVideos.count
                         if remainder > 0 {
@@ -277,13 +289,16 @@ struct VideoGridSection: View {
                 columns: videoGridColumns(store.settings, landscape: isLandscapeLayout), spacing: videoGridRowSpacing
             ) {
                 ForEach(videos) { video in
-                    VideoCardView(video: video, compact: false)
-                        .accessibilityIdentifier("video.card.\(video.id)")
-                        .accessibilityValue(video.isShort ? "short" : "")
-                        .onTapGesture { onSelect(video) }
-                        .onAppear {
-                            if video.id == videos.last?.id { loadMore?() }
-                        }
+                    VideoCardView(
+                        video: video, compact: false,
+                        onRemoveFromHistory: onRemoveFromHistory.map { action in { action(video) } }
+                    )
+                    .accessibilityIdentifier("video.card.\(video.id)")
+                    .accessibilityValue(video.isShort ? "short" : "")
+                    .onTapGesture { onSelect(video) }
+                    .onAppear {
+                        if video.id == videos.last?.id { loadMore?() }
+                    }
                 }
             }
             // Column count now follows isLandscapeLayout (set by a later layout pass than the

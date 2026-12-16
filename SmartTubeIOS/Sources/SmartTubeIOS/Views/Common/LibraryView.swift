@@ -24,6 +24,7 @@ public struct LibraryView: View {
     @State private var newPlaylistTitle = ""
     @State private var isCreatingPlaylist = false
     @State private var createPlaylistError: String?
+    @State private var showClearHistoryConfirm = false
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -34,6 +35,7 @@ public struct LibraryView: View {
     enum LibrarySection: String, CaseIterable, Identifiable {
         case subscriptions = "Subs"
         case history = "History"
+        case liked = "Liked"
         case playlists = "Playlists"
         case rss = "RSS Feeds"
         case downloads = "Downloads"
@@ -42,7 +44,7 @@ public struct LibraryView: View {
         // Downloads saves to Photos library — not supported on tvOS, and compiled out of
         // App Store builds (guideline 5.2.3). Exclude the chip by hiding it from allCases.
         static var allCases: [LibrarySection] {
-            [.subscriptions, .history, .playlists, .rss]
+            [.subscriptions, .history, .liked, .playlists, .rss]
         }
         #endif
 
@@ -51,6 +53,7 @@ public struct LibraryView: View {
             switch self {
             case .subscriptions: return .subscriptions
             case .history: return .history
+            case .liked: return .history  // not used — LikedVideosContent loads LL directly
             case .playlists: return .playlists
             case .rss: return .history  // not used — RSS renders its own view
             case .downloads: return .history  // not used — DownloadsView renders its own content
@@ -97,6 +100,14 @@ public struct LibraryView: View {
             Button("OK", role: .cancel) { createPlaylistError = nil }
         } message: {
             Text(createPlaylistError ?? "")
+        }
+        .alert("Clear Watch History?", isPresented: $showClearHistoryConfirm) {
+            Button("Clear", role: .destructive) {
+                browseVM.clearHistory()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes your on-device watch history and saved resume positions from Continue watching.")
         }
     }
 
@@ -207,6 +218,12 @@ public struct LibraryView: View {
                     RSSFeedsView()
                 } else if selectedSection == .downloads {
                     downloadsContent
+                } else if selectedSection == .liked {
+                    if auth.isSignedIn {
+                        LikedVideosContent(api: api, onSelect: openVideo)
+                    } else {
+                        segmentSignInPrompt
+                    }
                 } else if !auth.isSignedIn && selectedSection != .subscriptions {
                     segmentSignInPrompt
                 } else if browseVM.isLoading && browseVM.videoGroups.flatMap({ $0.videos }).isEmpty {
@@ -231,24 +248,38 @@ public struct LibraryView: View {
                         if selectedSection == .playlists, queueVideosCount > 0 {
                             currentQueueRow
                         }
+                        if selectedSection == .history, !videos.isEmpty {
+                            HStack {
+                                Spacer()
+                                Button(role: .destructive) {
+                                    showClearHistoryConfirm = true
+                                } label: {
+                                    Label("Clear History", systemImage: "trash")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("library.clearHistoryButton")
+                            }
+                            .padding(.horizontal)
+                            .padding(.top, 8)
+                        }
                         VideoGridSection(
                             videos: videos,
                             onSelect: { video in
                                 if video.playlistId == video.id {
                                     selectedPlaylist = video
                                 } else {
-                                    #if os(iOS)
-                                    playerRouter.open(video: video, api: api)
-                                    #else
-                                    selectedVideo = video
-                                    #endif
+                                    openVideo(video)
                                 }
                             },
                             loadMore: {
                                 if let last = videos.last {
                                     browseVM.loadMoreIfNeeded(lastVideo: last)
                                 }
-                            }
+                            },
+                            onRemoveFromHistory: selectedSection == .history
+                                ? { video in browseVM.removeHistoryItem(videoId: video.id) }
+                                : nil
                         )
                         // Offset restorer — always present; no-op when restoreOffset is nil.
                         #if os(iOS) || os(tvOS)
@@ -276,7 +307,7 @@ public struct LibraryView: View {
             }
         }
         .onChange(of: selectedSection) { _, section in
-            guard section != .rss && section != .downloads else { return }
+            guard section != .rss && section != .downloads && section != .liked else { return }
             browseVM.select(
                 section: BrowseSection(
                     id: section.id,
@@ -317,7 +348,7 @@ public struct LibraryView: View {
         }
         .onAppear {
             browseVM.setSettingsProvider(store)
-            guard selectedSection != .rss && selectedSection != .downloads else { return }
+            guard selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked else { return }
             browseVM.select(
                 section: BrowseSection(
                     id: selectedSection.id,
@@ -402,6 +433,24 @@ public struct LibraryView: View {
         }
     }
 
+}
+
+extension LibraryView {
+    @ViewBuilder fileprivate var downloadsContent: some View {
+        #if ENABLE_DOWNLOADS
+        DownloadsView()
+            .environment(DownloadStore.shared)
+        #endif
+    }
+
+    private func openVideo(_ video: Video) {
+        #if os(iOS)
+        playerRouter.open(video: video, api: api)
+        #else
+        selectedVideo = video
+        #endif
+    }
+
     private var segmentSignInPrompt: some View {
         VStack(spacing: 16) {
             Image(systemName: AppSymbol.personCircleQuestion)
@@ -419,11 +468,80 @@ public struct LibraryView: View {
     }
 }
 
-extension LibraryView {
-    @ViewBuilder fileprivate var downloadsContent: some View {
-        #if ENABLE_DOWNLOADS
-        DownloadsView()
-            .environment(DownloadStore.shared)
-        #endif
+// MARK: - LikedVideosContent
+//
+// Dedicated read-only "Liked videos" section backed by the system LL playlist.
+// Reorder/delete are not exposed (PlaylistViewModel.canReorder is false for LL).
+
+private struct LikedVideosContent: View {
+    let api: InnerTubeAPI
+    let onSelect: (Video) -> Void
+
+    @Environment(SettingsStore.self) private var store
+    @State private var vm: PlaylistViewModel
+
+    init(api: InnerTubeAPI, onSelect: @escaping (Video) -> Void) {
+        self.api = api
+        self.onSelect = onSelect
+        _vm = State(initialValue: PlaylistViewModel(api: api))
+    }
+
+    private var displayVideos: [Video] {
+        vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
+    }
+
+    var body: some View {
+        Group {
+            if vm.isLoading && vm.videos.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = vm.error, vm.videos.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.secondary)
+                    Text("Could Not Load Liked Videos")
+                        .font(.headline)
+                    Text(error.localizedDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Retry") {
+                        vm.error = nil
+                        vm.load(playlistId: "LL", refresh: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if displayVideos.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "hand.thumbsup")
+                        .font(.system(size: 54))
+                        .foregroundStyle(.secondary)
+                    Text("No liked videos yet")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VideoGridSection(
+                        videos: displayVideos,
+                        onSelect: onSelect,
+                        loadMore: {
+                            if let last = displayVideos.last {
+                                vm.loadMoreIfNeeded(lastVideo: last)
+                            }
+                        }
+                    )
+                    if vm.isLoading {
+                        ProgressView().frame(maxWidth: .infinity).padding()
+                    }
+                }
+                .refreshable { vm.load(playlistId: "LL", refresh: true) }
+            }
+        }
+        .task { vm.load(playlistId: "LL") }
     }
 }

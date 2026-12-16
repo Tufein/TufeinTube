@@ -18,7 +18,9 @@ struct PlaylistPickerSheet: View {
     }
 
     let mode: Mode
-    let video: Video
+    /// One or more videos to add/move. The single-video initializer below keeps
+    /// existing call sites unchanged.
+    let videos: [Video]
     /// The playlist this card is currently being browsed from, if any. Excluded from the
     /// destination list (copying/moving a video into the playlist it's already in is a no-op),
     /// and required (along with `video.setVideoId`) for `.move` to know what to remove from.
@@ -38,6 +40,41 @@ struct PlaylistPickerSheet: View {
     @State private var renamePlaylistTitle = ""
     @State private var pendingDelete: PlaylistInfo?
     @State private var actionErrorMessage: String?
+
+    init(
+        mode: Mode,
+        video: Video,
+        sourcePlaylistId: String?,
+        api: InnerTubeAPI,
+        onFinished: @escaping (Result<PlaylistInfo, Error>) -> Void
+    ) {
+        self.init(
+            mode: mode, videos: [video], sourcePlaylistId: sourcePlaylistId, api: api,
+            onFinished: onFinished)
+    }
+
+    init(
+        mode: Mode,
+        videos: [Video],
+        sourcePlaylistId: String?,
+        api: InnerTubeAPI,
+        onFinished: @escaping (Result<PlaylistInfo, Error>) -> Void
+    ) {
+        self.mode = mode
+        self.videos = videos
+        self.sourcePlaylistId = sourcePlaylistId
+        self.api = api
+        self.onFinished = onFinished
+    }
+
+    private var videoIds: [String] {
+        PlaylistDraftBuilder.deduplicatedVideoIds(from: videos)
+    }
+
+    private var singleMoveVideo: Video? {
+        guard mode == .move, videos.count == 1 else { return nil }
+        return videos.first
+    }
 
     private var trimmedNewTitle: String {
         newPlaylistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -242,6 +279,9 @@ struct PlaylistPickerSheet: View {
             if let sourcePlaylistId {
                 fetched.removeAll { $0.id == sourcePlaylistId }
             }
+            // Liked videos ("LL") is a read-only system collection via the playlist-edit
+            // API — don't offer it as an add destination. Watch Later ("WL") is supported.
+            fetched.removeAll { $0.id == "LL" }
             playlists = fetched
         } catch {
             loadErrorMessage = error.localizedDescription
@@ -250,16 +290,24 @@ struct PlaylistPickerSheet: View {
     }
 
     private func select(_ playlist: PlaylistInfo) {
+        let ids = videoIds
+        guard !ids.isEmpty, !isSubmitting else { return }
         isSubmitting = true
         actionErrorMessage = nil
         Task {
             do {
-                try await api.addToPlaylist(playlistId: playlist.id, videoId: video.id)
-                if playlist.id == "WL" { WatchLaterMembershipStore.shared.markSaved(video, setVideoId: nil) }
-                if mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId {
+                try await api.addToPlaylist(playlistId: playlist.id, videoIds: ids)
+                if playlist.id == "WL" {
+                    for video in videos {
+                        WatchLaterMembershipStore.shared.markSaved(video, setVideoId: nil)
+                    }
+                }
+                if let video = singleMoveVideo, let sourcePlaylistId, let setVideoId = video.setVideoId {
                     try await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)
                     if sourcePlaylistId == "WL" { WatchLaterMembershipStore.shared.markRemoved(video.id) }
                 }
+                NotificationCenter.default.post(
+                    name: .playlistsDidChange, object: nil, userInfo: ["addedTo": playlist.id])
                 onFinished(.success(playlist))
                 dismiss()
             } catch {
@@ -271,19 +319,22 @@ struct PlaylistPickerSheet: View {
 
     private func createPlaylistAndSelect() {
         let title = trimmedNewTitle
-        guard !title.isEmpty, !isSubmitting else { return }
+        let ids = videoIds
+        guard !title.isEmpty, !ids.isEmpty, !isSubmitting else { return }
         isSubmitting = true
         actionErrorMessage = nil
         Task {
             do {
-                guard let id = try await api.createPlaylist(title: title, videoIds: [video.id]), !id.isEmpty else {
+                guard let id = try await api.createPlaylist(title: title, videoIds: ids), !id.isEmpty else {
                     throw APIError.unavailable("Playlist could not be created.")
                 }
-                if mode == .move, let sourcePlaylistId, let setVideoId = video.setVideoId {
+                if let video = singleMoveVideo, let sourcePlaylistId, let setVideoId = video.setVideoId {
                     try? await api.removeFromPlaylist(playlistId: sourcePlaylistId, setVideoId: setVideoId)
                     if sourcePlaylistId == "WL" { WatchLaterMembershipStore.shared.markRemoved(video.id) }
                 }
-                let created = PlaylistInfo(id: id, title: title, videoCount: 1, thumbnailURL: nil)
+                let created = PlaylistInfo(id: id, title: title, videoCount: ids.count, thumbnailURL: nil)
+                NotificationCenter.default.post(
+                    name: .playlistsDidChange, object: nil, userInfo: ["playlistId": id])
                 onFinished(.success(created))
                 dismiss()
             } catch {
@@ -314,6 +365,8 @@ struct PlaylistPickerSheet: View {
                     updated.title = name
                     playlists[idx] = updated
                 }
+                NotificationCenter.default.post(
+                    name: .playlistsDidChange, object: nil, userInfo: ["playlistId": playlist.id])
                 renamingPlaylist = nil
                 renamePlaylistTitle = ""
             } catch {
@@ -332,6 +385,8 @@ struct PlaylistPickerSheet: View {
             do {
                 try await api.deletePlaylist(playlistId: playlist.id)
                 playlists.removeAll { $0.id == playlist.id }
+                NotificationCenter.default.post(
+                    name: .playlistsDidChange, object: nil, userInfo: ["playlistId": playlist.id])
             } catch {
                 actionErrorMessage = error.localizedDescription
             }

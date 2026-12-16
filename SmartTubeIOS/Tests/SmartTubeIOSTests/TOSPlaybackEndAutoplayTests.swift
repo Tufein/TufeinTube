@@ -16,7 +16,7 @@ import Testing
 // suggestions navigation to the already-tested playNext() — these tests only
 // need to verify handlePlaybackEnd()'s own gating decision.
 
-@Suite("TOS playback end — autoplay/queue gating (#109)")
+@Suite("TOS playback end — autoplay/queue gating (#109)", .serialized)
 @MainActor
 struct TOSPlaybackEndAutoplayTests {
 
@@ -26,6 +26,14 @@ struct TOSPlaybackEndAutoplayTests {
         while !condition() && Date() < deadline {
             await Task.yield()
         }
+    }
+
+    private func waitForAdvance(_ advancedTo: @escaping @MainActor () -> Video?) async -> Video? {
+        for _ in 0..<200 {
+            if let video = advancedTo() { return video }
+            await Task.yield()
+        }
+        return nil
     }
 
     @Test("Queue context advances unconditionally, even with Autoplay disabled")
@@ -94,6 +102,133 @@ struct TOSPlaybackEndAutoplayTests {
         vm.handlePlaybackEnd()
 
         #expect(!advanced, "Must not advance when Autoplay is disabled and there's no queue")
+    }
+
+    @Test("Queue repeat-all wraps back to the first item at the end")
+    func queueRepeatAllWraps() async {
+        await CurrentQueueStore.shared.clear()
+        defer { Task { await CurrentQueueStore.shared.clear() } }
+        let first = Video(id: "tos-repeat-1", title: "First", channelTitle: "Ch")
+        let second = Video(id: "tos-repeat-2", title: "Second", channelTitle: "Ch")
+        await CurrentQueueStore.shared.replaceAll(with: [first, second])
+
+        let vm = TOSPlayerViewModel(
+            videoId: second.id,
+            playlistId: CurrentQueueStore.playlistID,
+            playlistIndex: 1,
+            api: InnerTubeAPI()
+        )
+        var settings = AppSettings()
+        settings.autoplayEnabled = false
+        settings.loopEnabled = false
+        settings.queueRepeatMode = .all
+        settings.queueShuffleEnabled = false
+        vm.updateSettings(settings)
+
+        var advancedTo: Video?
+        vm.onPlayNext = { advancedTo = $0 }
+        vm.handlePlaybackEnd()
+        let picked = await waitForAdvance { advancedTo }
+        let remaining = await CurrentQueueStore.shared.videos
+        #expect(picked?.id == first.id)
+        #expect(remaining.count == 2)
+    }
+
+    @Test("Queue exhaustion clears the queue and falls back to suggestions when autoplay is enabled")
+    func queueExhaustionClearsAndFallsBack() async {
+        await CurrentQueueStore.shared.clear()
+        defer { Task { await CurrentQueueStore.shared.clear() } }
+        let first = Video(id: "tos-exhaust-1", title: "First", channelTitle: "Ch")
+        let second = Video(id: "tos-exhaust-2", title: "Second", channelTitle: "Ch")
+        await CurrentQueueStore.shared.replaceAll(with: [first, second])
+
+        let vm = TOSPlayerViewModel(
+            videoId: second.id,
+            playlistId: CurrentQueueStore.playlistID,
+            playlistIndex: 1,
+            api: InnerTubeAPI()
+        )
+        var settings = AppSettings()
+        settings.autoplayEnabled = true
+        settings.loopEnabled = false
+        settings.queueRepeatMode = .off
+        settings.queueShuffleEnabled = false
+        vm.updateSettings(settings)
+        let suggestion = Video(id: "tos-suggestion-end", title: "Suggestion", channelTitle: "Ch")
+        vm.relatedVideos = [suggestion]
+
+        var advancedTo: Video?
+        vm.onPlayNext = { advancedTo = $0 }
+        vm.handlePlaybackEnd()
+        let picked = await waitForAdvance { advancedTo }
+        for _ in 0..<100 {
+            if (await CurrentQueueStore.shared.videos).isEmpty { break }
+            await Task.yield()
+        }
+        let remaining = await CurrentQueueStore.shared.videos
+        #expect(picked?.id == suggestion.id)
+        #expect(remaining.isEmpty, "Exhausted queue should be cleared before falling back")
+    }
+
+    @Test("Queue exhaustion with autoplay disabled clears the queue and does not advance")
+    func queueExhaustionWithAutoplayDisabledEnds() async {
+        await CurrentQueueStore.shared.clear()
+        defer { Task { await CurrentQueueStore.shared.clear() } }
+        let first = Video(id: "tos-exhaust-off-1", title: "First", channelTitle: "Ch")
+        let second = Video(id: "tos-exhaust-off-2", title: "Second", channelTitle: "Ch")
+        await CurrentQueueStore.shared.replaceAll(with: [first, second])
+
+        let vm = TOSPlayerViewModel(
+            videoId: second.id,
+            playlistId: CurrentQueueStore.playlistID,
+            playlistIndex: 1,
+            api: InnerTubeAPI()
+        )
+        var settings = AppSettings()
+        settings.autoplayEnabled = false
+        settings.loopEnabled = false
+        settings.queueRepeatMode = .off
+        settings.queueShuffleEnabled = false
+        vm.updateSettings(settings)
+        vm.relatedVideos = [Video(id: "tos-unused", title: "Unused", channelTitle: "Ch")]
+
+        var advanced = false
+        vm.onPlayNext = { _ in advanced = true }
+        vm.handlePlaybackEnd()
+        for _ in 0..<100 {
+            if (await CurrentQueueStore.shared.videos).isEmpty { break }
+            await Task.yield()
+        }
+        let remaining = await CurrentQueueStore.shared.videos
+        #expect(!advanced)
+        #expect(remaining.isEmpty, "Exhausted queue should be cleared even when autoplay is off")
+    }
+
+    @Test("Manual playNext with queue repeat off advances sequentially")
+    func manualPlayNextAdvancesQueue() async {
+        await CurrentQueueStore.shared.clear()
+        defer { Task { await CurrentQueueStore.shared.clear() } }
+        let first = Video(id: "tos-manual-1", title: "First", channelTitle: "Ch")
+        let second = Video(id: "tos-manual-2", title: "Second", channelTitle: "Ch")
+        await CurrentQueueStore.shared.replaceAll(with: [first, second])
+
+        let vm = TOSPlayerViewModel(
+            videoId: first.id,
+            playlistId: CurrentQueueStore.playlistID,
+            playlistIndex: 0,
+            api: InnerTubeAPI()
+        )
+        var settings = AppSettings()
+        settings.autoplayEnabled = false
+        settings.loopEnabled = false
+        settings.queueRepeatMode = .off
+        settings.queueShuffleEnabled = false
+        vm.updateSettings(settings)
+        var advancedTo: Video?
+        vm.onPlayNext = { advancedTo = $0 }
+        vm.playNext()
+        let picked = await waitForAdvance { advancedTo }
+        #expect(picked?.id == second.id)
     }
 }
 #endif

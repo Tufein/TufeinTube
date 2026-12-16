@@ -29,6 +29,12 @@ extension ShortsEmbedPlayerViewModel {
             shortsLog.debug("[watchtime] history disabled — skipping tracker transition")
             return
         }
+        // Keep the on-device history (and therefore Continue watching) in step with
+        // Shorts playback too — analogous to TOS's beginWatchtimeTracking() record.
+        // The Shorts transition only carries the video ID; LocalWatchHistoryStore
+        // preserves richer metadata if this Short was already recorded before.
+        LocalWatchHistoryStore.shared.record(
+            Video(id: newVideoId, title: "", channelTitle: "", isShort: true))
         let outgoingVideoId = videoId
         let flush = tracker.transition(
             to: newVideoId, cpn: InnerTubeAPI.generateCPN(),

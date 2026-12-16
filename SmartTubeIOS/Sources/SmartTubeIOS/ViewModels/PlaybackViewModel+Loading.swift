@@ -755,11 +755,14 @@ extension PlaybackViewModel {
                 sponsorCached = true  // disabled/excluded — no fetch needed in Phase 2
             }
 
-            // Restore saved watch position (mirrors VideoStateController)
+            // Restore saved watch position (mirrors VideoStateController). Uses the same
+            // >1 s threshold as the TOS resume path and Continue watching shelf.
             let savedState = await VideoStateStore.shared.state(for: video.id)
-            if let pos = savedState?.position, pos > 5 {
+            if let pos = savedState?.position, pos > ContinueWatchingBuilder.minimumPosition {
                 savedPositionToRestore = pos
-                playerLog.notice("Restoring position \(Int(pos))s for \(video.id)")
+                playerLog.notice(
+                    "Restoring position \(Int(pos))s for \(video.id) (threshold \(Int(ContinueWatchingBuilder.minimumPosition))s)"
+                )
             }
             // Filter the quality picker to only heights that the HLS manifest actually
             // offers. The iOS player response lists all adaptive CDN formats at every

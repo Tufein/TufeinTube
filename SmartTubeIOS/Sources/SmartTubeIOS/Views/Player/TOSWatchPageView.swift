@@ -59,7 +59,8 @@ struct TOSWatchPageView: View {
     }
 
     private var metaDateText: String? {
-        let publishedText = vm?.publishedTimeText
+        let publishedText =
+            vm?.publishedTimeText
             ?? vm?.resolvedPublishedTimeText
             ?? currentVideo.publishedTimeText
         // Prefer the locale-aware computed label (e.g. NL "5 maanden geleden");
@@ -211,16 +212,16 @@ struct TOSWatchPageView: View {
                             ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe")
                     )
                     .font(.caption.weight(.semibold))
-                        .foregroundStyle(vm?.channelSubscribed == true ? Color.secondary : mint)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(
-                                (vm?.channelSubscribed == true ? Color.white : mint).opacity(0.3),
-                                lineWidth: 0.8
-                            )
+                    .foregroundStyle(vm?.channelSubscribed == true ? Color.secondary : mint)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(
+                        Capsule().strokeBorder(
+                            (vm?.channelSubscribed == true ? Color.white : mint).opacity(0.3),
+                            lineWidth: 0.8
                         )
+                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(vm?.isUpdatingChannelSubscription == true)
@@ -519,7 +520,7 @@ private extension TOSWatchPageView {
             name: .openChannel,
             object: nil,
             userInfo: [
-                "channelId": channelId, "channelTitle": vm?.channelTitle ?? currentVideo.channelTitle
+                "channelId": channelId, "channelTitle": vm?.channelTitle ?? currentVideo.channelTitle,
             ]
         )
     }
@@ -687,7 +688,9 @@ private extension TOSWatchPageView {
                                         onPost: {
                                             let target = reply
                                             Task {
-                                                if await vm.postReply(text: replyDraft, root: comment, repliedTo: target) {
+                                                if await vm.postReply(
+                                                    text: replyDraft, root: comment, repliedTo: target)
+                                                {
                                                     replyingToCommentId = nil
                                                     replyDraft = ""
                                                 }
@@ -822,9 +825,11 @@ private extension TOSWatchPageView {
     var saveButton: some View {
         Button {
             guard authService.isSignedIn else { return }
+            let videoToSave = currentVideo
             Task {
                 do {
-                    _ = try await api.addToWatchLater(videoId: currentVideo.id)
+                    let setVideoId = try await api.addToWatchLater(videoId: videoToSave.id)
+                    WatchLaterMembershipStore.shared.markSaved(videoToSave, setVideoId: setVideoId)
                     didSaveToWatchLater = true
                     try? await Task.sleep(for: .seconds(1.5))
                     didSaveToWatchLater = false
@@ -856,6 +861,12 @@ private extension TOSWatchPageView {
                 }
             } label: {
                 Label("Play Next", systemImage: "text.insert")
+            }
+            Divider()
+            Button(role: .destructive) {
+                Task { await CurrentQueueStore.shared.clear() }
+            } label: {
+                Label("Clear Queue", systemImage: "trash")
             }
         } label: {
             actionPill(icon: "list.bullet", label: "Queue")

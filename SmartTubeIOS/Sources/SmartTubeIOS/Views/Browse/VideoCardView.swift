@@ -36,6 +36,9 @@ public struct VideoCardView: View {
     /// these only for editable playlists and stops at the list boundaries).
     public var onMoveUp: (() -> Void)? = nil
     public var onMoveDown: (() -> Void)? = nil
+    /// When set (Library > History), adds a destructive "Remove from History"
+    /// action to the card's context menu.
+    public var onRemoveFromHistory: (() -> Void)? = nil
 
     @Environment(AuthService.self) private var authService
     @Environment(SettingsStore.self) private var store
@@ -71,7 +74,8 @@ public struct VideoCardView: View {
 
     public init(
         video: Video, compact: Bool = false, currentPlaylistId: String? = nil, onSelect: (() -> Void)? = nil,
-        onMoveUp: (() -> Void)? = nil, onMoveDown: (() -> Void)? = nil
+        onMoveUp: (() -> Void)? = nil, onMoveDown: (() -> Void)? = nil,
+        onRemoveFromHistory: (() -> Void)? = nil
     ) {
         self.video = video
         self.compact = compact
@@ -79,6 +83,7 @@ public struct VideoCardView: View {
         self.onSelect = onSelect
         self.onMoveUp = onMoveUp
         self.onMoveDown = onMoveDown
+        self.onRemoveFromHistory = onRemoveFromHistory
     }
 
     // MARK: - Shared card content (tasks + context menu)
@@ -371,14 +376,26 @@ public struct VideoCardView: View {
             }
         }
         if let onMoveUp {
-            Button { onMoveUp() } label: {
+            Button {
+                onMoveUp()
+            } label: {
                 Label("Move Up", systemImage: "arrow.up")
             }
         }
         if let onMoveDown {
-            Button { onMoveDown() } label: {
+            Button {
+                onMoveDown()
+            } label: {
                 Label("Move Down", systemImage: "arrow.down")
             }
+        }
+        if let onRemoveFromHistory {
+            Button(role: .destructive) {
+                onRemoveFromHistory()
+            } label: {
+                Label("Remove from History", systemImage: "trash")
+            }
+            .accessibilityIdentifier("video.menu.removeFromHistory")
         }
         Button {
             Task { await CurrentQueueStore.shared.append(video) }
@@ -653,7 +670,8 @@ public struct VideoCardView: View {
 
     /// The title to show — community de-arrow title when enabled, raw title otherwise.
     private var displayTitle: String {
-        if store.settings.deArrowEnabled, let t = video.deArrowTitle { return t }
+        if store.settings.deArrowEnabled, let t = video.deArrowTitle, !t.isEmpty { return t }
+        if video.title.isEmpty, video.isShort { return "Short" }
         return video.title
     }
 

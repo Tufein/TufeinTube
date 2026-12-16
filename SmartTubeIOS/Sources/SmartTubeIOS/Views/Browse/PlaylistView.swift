@@ -23,6 +23,10 @@ public struct PlaylistView: View {
     @State private var showDeleteConfirm = false
     @State private var isManagingPlaylist = false
     @State private var manageErrorMessage: String?
+    @State private var showSaveQueueAlert = false
+    @State private var queuePlaylistTitle = ""
+    @State private var showClearQueueConfirm = false
+    @State private var isSavingQueue = false
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -60,25 +64,41 @@ public struct PlaylistView: View {
             if playlistId == CurrentQueueStore.playlistID {
                 #if os(iOS) || os(tvOS)
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        beginSaveQueue()
+                    } label: {
+                        Label("Save as Playlist", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(isSavingQueue || vm.videos.isEmpty)
+                    .accessibilityIdentifier("playlistView.saveQueueButton")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .destructive) {
-                        Task {
-                            await CurrentQueueStore.shared.clear()
-                            dismiss()
-                        }
+                        showClearQueueConfirm = true
                     } label: {
                         Label("Clear Queue", systemImage: "trash")
                     }
+                    .disabled(vm.videos.isEmpty)
+                    .accessibilityIdentifier("playlistView.clearQueueButton")
                 }
                 #else
                 ToolbarItem {
+                    Button {
+                        beginSaveQueue()
+                    } label: {
+                        Label("Save as Playlist", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(isSavingQueue || vm.videos.isEmpty)
+                    .accessibilityIdentifier("playlistView.saveQueueButton")
+                }
+                ToolbarItem {
                     Button(role: .destructive) {
-                        Task {
-                            await CurrentQueueStore.shared.clear()
-                            dismiss()
-                        }
+                        showClearQueueConfirm = true
                     } label: {
                         Label("Clear Queue", systemImage: "trash")
                     }
+                    .disabled(vm.videos.isEmpty)
+                    .accessibilityIdentifier("playlistView.clearQueueButton")
                 }
                 #endif
             }
@@ -114,6 +134,22 @@ public struct PlaylistView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(String(format: String(localized: "\"%@\" will be deleted.", bundle: .module), playlistTitle))
+        }
+        .alert("Save Queue as Playlist", isPresented: $showSaveQueueAlert) {
+            TextField("Playlist Name", text: $queuePlaylistTitle)
+            Button("Save") { saveQueueAsPlaylist(clearQueue: false) }
+            Button("Save & Clear Queue") { saveQueueAsPlaylist(clearQueue: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "Saves \(PlaylistDraftBuilder.deduplicatedVideoIds(from: vm.videos).count) video\(vm.videos.count == 1 ? "" : "s") to a new private playlist."
+            )
+        }
+        .alert("Clear Queue?", isPresented: $showClearQueueConfirm) {
+            Button("Clear", role: .destructive) { clearQueue() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Remove all videos from the queue?")
         }
         .alert(
             "Could Not Update Playlist",
@@ -155,25 +191,26 @@ public struct PlaylistView: View {
                         #else
                         VideoCardView(
                             video: video, compact: true, currentPlaylistId: playlistId,
-                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video))
-                            .padding(.horizontal)
-                            .padding(.vertical, 6)
-                            .accessibilityIdentifier("video.card.\(video.id)")
-                            .onTapGesture {
-                                #if os(iOS)
-                                Task { @MainActor in
-                                    let captured = displayVideos
-                                    await CurrentQueueStore.shared.replaceAll(with: captured)
-                                    let startIdx =
-                                        video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                                    let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                                    playerRouter.open(video: toPlay, api: api)
-                                }
-                                #else
-                                selectedVideo = video
-                                #endif
+                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
+                        )
+                        .padding(.horizontal)
+                        .padding(.vertical, 6)
+                        .accessibilityIdentifier("video.card.\(video.id)")
+                        .onTapGesture {
+                            #if os(iOS)
+                            Task { @MainActor in
+                                let captured = displayVideos
+                                await CurrentQueueStore.shared.replaceAll(with: captured)
+                                let startIdx =
+                                    video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
+                                let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                                playerRouter.open(video: toPlay, api: api)
                             }
-                            .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
+                            #else
+                            selectedVideo = video
+                            #endif
+                        }
+                        .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
                         #endif
                         Divider().padding(.horizontal)
                     }
@@ -230,29 +267,30 @@ public struct PlaylistView: View {
                     ForEach(displayVideos) { video in
                         VideoCardView(
                             video: video, compact: false, currentPlaylistId: playlistId,
-                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video))
-                            .accessibilityIdentifier("video.card.\(video.id)")
-                            .onTapGesture {
-                                #if os(iOS)
-                                Task { @MainActor in
-                                    let captured = displayVideos
-                                    await CurrentQueueStore.shared.replaceAll(with: captured)
-                                    let startIdx =
-                                        video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                                    let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                                    playerRouter.open(video: toPlay, api: api)
-                                }
-                                #else
-                                Task { @MainActor in
-                                    let captured = displayVideos
-                                    await CurrentQueueStore.shared.replaceAll(with: captured)
-                                    let startIdx =
-                                        video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                                    selectedVideo = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                                }
-                                #endif
+                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
+                        )
+                        .accessibilityIdentifier("video.card.\(video.id)")
+                        .onTapGesture {
+                            #if os(iOS)
+                            Task { @MainActor in
+                                let captured = displayVideos
+                                await CurrentQueueStore.shared.replaceAll(with: captured)
+                                let startIdx =
+                                    video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
+                                let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                                playerRouter.open(video: toPlay, api: api)
                             }
-                            .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
+                            #else
+                            Task { @MainActor in
+                                let captured = displayVideos
+                                await CurrentQueueStore.shared.replaceAll(with: captured)
+                                let startIdx =
+                                    video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
+                                selectedVideo = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                            }
+                            #endif
+                        }
+                        .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
                     }
                 }
                 .id(isLandscapeLayout)  // reset on column-count change — see VideoGridSection (#82)
@@ -273,10 +311,16 @@ public struct PlaylistView: View {
     }
 
     private var canEditOrder: Bool {
-        auth.isSignedIn && vm.canReorder
+        playlistId == CurrentQueueStore.playlistID || (auth.isSignedIn && vm.canReorder)
     }
 
     private func moveUpAction(for video: Video) -> (() -> Void)? {
+        if playlistId == CurrentQueueStore.playlistID {
+            guard let index = video.playlistIndex ?? vm.videos.firstIndex(where: { $0.id == video.id }),
+                index > 0
+            else { return nil }
+            return { moveQueueItem(from: index, by: -1) }
+        }
         guard canEditOrder, video.setVideoId != nil,
             let index = vm.videos.firstIndex(where: { $0.id == video.id }), index > 0
         else { return nil }
@@ -333,6 +377,12 @@ public struct PlaylistView: View {
     }
 
     private func moveDownAction(for video: Video) -> (() -> Void)? {
+        if playlistId == CurrentQueueStore.playlistID {
+            guard let index = video.playlistIndex ?? vm.videos.firstIndex(where: { $0.id == video.id }),
+                index + 1 < vm.videos.count
+            else { return nil }
+            return { moveQueueItem(from: index, by: 1) }
+        }
         guard canEditOrder, video.setVideoId != nil,
             let index = vm.videos.firstIndex(where: { $0.id == video.id }), index + 1 < vm.videos.count
         else { return nil }
@@ -349,5 +399,56 @@ public struct PlaylistView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private extension PlaylistView {
+    func moveQueueItem(from index: Int, by delta: Int) {
+        let destination = index + delta
+        guard vm.videos.indices.contains(index), vm.videos.indices.contains(destination) else { return }
+        Task { @MainActor in
+            // Array.move(fromOffsets:toOffset:) uses the post-removal insertion index.
+            let toOffset = delta > 0 ? destination + 1 : destination
+            await CurrentQueueStore.shared.move(from: IndexSet(integer: index), to: toOffset)
+            vm.load(playlistId: playlistId, refresh: true)
+        }
+    }
+
+    func beginSaveQueue() {
+        guard !vm.videos.isEmpty, !isSavingQueue else { return }
+        queuePlaylistTitle = "Current Queue"
+        showSaveQueueAlert = true
+    }
+
+    func saveQueueAsPlaylist(clearQueue: Bool) {
+        let title = queuePlaylistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let videoIds = PlaylistDraftBuilder.deduplicatedVideoIds(from: vm.videos)
+        guard !title.isEmpty, !videoIds.isEmpty, !isSavingQueue else { return }
+        isSavingQueue = true
+        Task {
+            defer { isSavingQueue = false }
+            do {
+                guard let newPlaylistId = try await api.createPlaylist(title: title, videoIds: videoIds),
+                    !newPlaylistId.isEmpty
+                else {
+                    throw APIError.unavailable("Playlist could not be created.")
+                }
+                NotificationCenter.default.post(
+                    name: .playlistsDidChange, object: nil, userInfo: ["playlistId": newPlaylistId])
+                if clearQueue {
+                    await CurrentQueueStore.shared.clear()
+                }
+                dismiss()
+            } catch {
+                manageErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func clearQueue() {
+        Task {
+            await CurrentQueueStore.shared.clear()
+            dismiss()
+        }
     }
 }

@@ -131,12 +131,51 @@ public final class BrowseViewModel {
                     self.loadContent(refresh: true, source: "channelSwitch")
                 }
             })
+        hideObserverTasks.append(
+            Task { [weak self] in
+                for await note in NotificationCenter.default.notifications(named: .localWatchHistoryDidChange) {
+                    guard let self, self.currentSection.type == .history else { continue }
+                    let action = note.userInfo?["action"] as? String
+                    if action == "clear" {
+                        self.videoGroups = []
+                    } else if action == "remove", let videoId = note.userInfo?["videoId"] as? String {
+                        self.removeVideo(id: videoId)
+                    } else if action == "record" {
+                        self.loadContent(refresh: true, source: "localHistoryRecord")
+                    }
+                }
+            })
+        hideObserverTasks.append(
+            Task { [weak self] in
+                for await _ in NotificationCenter.default.notifications(named: .playlistsDidChange) {
+                    guard let self, self.hasAuthToken, self.currentSection.type == .playlists else { continue }
+                    self.loadContent(for: self.currentSection, refresh: true, source: "playlistsDidChange")
+                }
+            })
     }
 
     public func removeVideo(id: String) {
         for i in videoGroups.indices {
             videoGroups[i].videos.removeAll { $0.id == id }
         }
+    }
+
+    /// Removes a single video from on-device watch history (and its saved resume
+    /// position) and drops it from the open History list immediately.
+    public func removeHistoryItem(videoId: String) {
+        localHistory.remove(videoId: videoId)
+        removeVideo(id: videoId)
+        Task { await VideoStateStore.shared.clear(videoId: videoId) }
+    }
+
+    /// Clears on-device watch history and saved resume positions. The visible
+    /// History list empties immediately; account history refreshes on next load.
+    public func clearHistory() {
+        localHistory.clear()
+        if currentSection.type == .history {
+            videoGroups = []
+        }
+        Task { await VideoStateStore.shared.clearAll() }
     }
 
     /// Keeps an open Watch Later section in step with adds/removes made in this app, instead
@@ -830,6 +869,24 @@ public final class BrowseViewModel {
                         "fetchNextPage success: section=\(section.title) newVideos=\(group.videos.count) nextToken=\(group.nextPageToken != nil)"
                     )
                     mergeIntoFirstGroup(group)
+                }
+            case .watchLater:
+                let group = try await retryWithBackoff(label: "BrowseVM[\(section.title)]") {
+                    try await api.fetchPlaylistVideos(playlistId: "WL", continuationToken: token)
+                }
+                if Task.isCancelled {
+                    browseLog.notice("fetchNextPage cancelled: section=\(section.title)")
+                } else {
+                    var stamped = group
+                    stamped.videos = group.videos.map { video -> Video in
+                        var copy = video
+                        copy.playlistId = "WL"
+                        return copy
+                    }
+                    browseLog.notice(
+                        "fetchNextPage success: section=\(section.title) newVideos=\(stamped.videos.count) nextToken=\(group.nextPageToken != nil)"
+                    )
+                    mergeIntoFirstGroup(stamped)
                 }
             default:
                 break

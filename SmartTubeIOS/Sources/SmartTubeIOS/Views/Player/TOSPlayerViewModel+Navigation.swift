@@ -33,38 +33,57 @@ extension TOSPlayerViewModel {
     }
 
     /// Swipe-left handler.
-    /// - CurrentQueue: advance to the next queue item, wrapping to index 0 at end.
+    /// - CurrentQueue: advance using the shared queue policy (repeat/shuffle, clear
+    ///   on exhaustion and fall back to the first suggestion).
     /// - Suggestions: play the first related video.
     func playNext() {
         if playlistId == CurrentQueueStore.playlistID, let idx = playlistIndex {
             let queue = queueStore
+            let repeatMode = settings.queueRepeatMode
+            let shuffleEnabled = settings.queueShuffleEnabled
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let count = await queue.videos.count
-                guard count > 0 else { return }
-                let nextIdx = (idx + 1) % count
-                guard let next = await queue.videoAt(index: nextIdx) else { return }
-                tosLog.notice(
-                    "[navigation] playNext (queue) — index=\(nextIdx)/\(count) id=\(next.id, privacy: .public)")
-                onPlayNext?(next)
+                let policy = QueuePlaybackPolicy()
+                let decision = policy.nextQueueDecision(
+                    currentIndex: idx,
+                    itemCount: count,
+                    repeatMode: repeatMode,
+                    shuffleEnabled: shuffleEnabled,
+                    includeRepeatOne: false)
+                switch decision {
+                case .replayCurrent:
+                    tosLog.notice("[navigation] playNext (queue) — replaying current index=\(idx)")
+                    self.seekTo(0)
+                    self.play()
+                case .playQueueItem(let nextIdx):
+                    guard let next = await queue.videoAt(index: nextIdx) else { return }
+                    tosLog.notice(
+                        "[navigation] playNext (queue) — index=\(nextIdx)/\(count) id=\(next.id, privacy: .public)")
+                    self.onPlayNext?(next)
+                case .queueExhausted:
+                    await queue.clear()
+                    tosLog.notice(
+                        "[navigation] playNext (queue) — exhausted at index=\(idx), cleared queue")
+                    if let fallback = self.manualRelatedSuggestion() {
+                        tosLog.notice(
+                            "[navigation] playNext (queue) — fallback suggestion id=\(fallback.id, privacy: .public)")
+                        self.onPlayNext?(fallback)
+                    }
+                }
             }
             return
         }
         tosLog.notice(
             "[navigation] playNext called — relatedVideos=\(self.relatedVideos.count) hasNext=\(self.hasNext)")
-        guard let next = relatedVideos.first else { return }
+        guard let next = manualRelatedSuggestion() else { return }
         tosLog.notice("[navigation] playNext — \(next.id, privacy: .public)")
         onPlayNext?(next)
     }
 
-    /// Called when the embed reports `playerState == .ended`. Mirrors
-    /// PlaybackViewModel+Navigation.handlePlaybackEnd()'s gating exactly:
-    /// loop takes priority, then queue/playlist continuation happens
-    /// unconditionally (matches the AVPlayer pipeline — playlist intent implies
-    /// sequential playback regardless of the general Autoplay toggle), and only
-    /// the final "suggestions" fallback is gated by `settings.autoplayEnabled`.
-    /// `playNext()` already contains the queue-vs-suggestions logic, so this only
-    /// needs to add the gating `handlePlaybackEnd()` itself doesn't have.
+    /// Called when the embed reports `playerState == .ended`. Uses the shared
+    /// QueuePlaybackPolicy: loop/repeat takes priority, then queue continuation
+    /// (clear on exhaustion), then suggestions gated by `settings.autoplayEnabled`.
     func handlePlaybackEnd() {
         // PL-10: sleep timer armed for "End of Video" stops here instead of
         // looping, advancing the queue, or autoplaying a suggestion.
@@ -74,23 +93,93 @@ extension TOSPlayerViewModel {
             tosLog.notice("[sleepTimer] end-of-video stop — suppressing loop/queue/autoplay")
             return
         }
-        if settings.loopEnabled {
+        let policy = QueuePlaybackPolicy()
+        let settingsSnapshot = settings
+        let queue = queueStore
+        if playlistId == CurrentQueueStore.playlistID, let idx = playlistIndex {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let queueCount = await queue.videos.count
+                let related = self.relatedVideos
+                let decision = policy.playbackEndDecision(
+                    context: PlaybackEndContext(
+                        isQueueContext: true,
+                        currentQueueIndex: idx,
+                        queueCount: queueCount,
+                        loopEnabled: settingsSnapshot.loopEnabled,
+                        queueRepeatMode: settingsSnapshot.queueRepeatMode,
+                        queueShuffleEnabled: settingsSnapshot.queueShuffleEnabled,
+                        autoplayEnabled: settingsSnapshot.autoplayEnabled,
+                        shuffleEnabled: settingsSnapshot.shuffleEnabled,
+                        relatedCount: related.count))
+                switch decision {
+                case .replayCurrent:
+                    tosLog.notice("[navigation] handlePlaybackEnd — loop/repeat current video")
+                    self.seekTo(0)
+                    self.play()
+                case .playQueueItem(let nextIdx):
+                    guard let next = await queue.videoAt(index: nextIdx) else { return }
+                    tosLog.notice(
+                        "[navigation] handlePlaybackEnd — queue index=\(nextIdx) id=\(next.id, privacy: .public)")
+                    self.onPlayNext?(next)
+                case .clearQueueAndAutoplay(let suggestionIndex):
+                    await queue.clear()
+                    guard related.indices.contains(suggestionIndex) else { return }
+                    let next = related[suggestionIndex]
+                    tosLog.notice(
+                        "[navigation] handlePlaybackEnd — queue exhausted, cleared, autoplay suggestion id=\(next.id, privacy: .public)"
+                    )
+                    self.onPlayNext?(next)
+                case .clearQueueAndEnd:
+                    await queue.clear()
+                    tosLog.notice(
+                        "[navigation] handlePlaybackEnd — queue exhausted, cleared, leaving native end screen")
+                case .autoplaySuggestion(let suggestionIndex):
+                    guard related.indices.contains(suggestionIndex) else { return }
+                    self.onPlayNext?(related[suggestionIndex])
+                case .end:
+                    tosLog.notice("[navigation] handlePlaybackEnd — nothing to play")
+                }
+            }
+            return
+        }
+        let related = relatedVideos
+        let decision = policy.playbackEndDecision(
+            context: PlaybackEndContext(
+                isQueueContext: false,
+                currentQueueIndex: nil,
+                queueCount: 0,
+                loopEnabled: settingsSnapshot.loopEnabled,
+                queueRepeatMode: settingsSnapshot.queueRepeatMode,
+                queueShuffleEnabled: settingsSnapshot.queueShuffleEnabled,
+                autoplayEnabled: settingsSnapshot.autoplayEnabled,
+                shuffleEnabled: settingsSnapshot.shuffleEnabled,
+                relatedCount: related.count))
+        switch decision {
+        case .replayCurrent:
             tosLog.notice("[navigation] handlePlaybackEnd — loop enabled, replaying")
             seekTo(0)
             play()
-            return
-        }
-        if playlistId == CurrentQueueStore.playlistID {
-            tosLog.notice("[navigation] handlePlaybackEnd — queue context, advancing unconditionally")
-            playNext()
-            return
-        }
-        guard settings.autoplayEnabled else {
+        case .autoplaySuggestion(let suggestionIndex):
+            guard related.indices.contains(suggestionIndex) else { return }
+            let next = related[suggestionIndex]
+            tosLog.notice(
+                "[navigation] handlePlaybackEnd — autoplay enabled, advancing to suggestion id=\(next.id, privacy: .public)"
+            )
+            onPlayNext?(next)
+        case .end:
             tosLog.notice("[navigation] handlePlaybackEnd — autoplay disabled, leaving native end screen")
-            return
+        default:
+            break
         }
-        tosLog.notice("[navigation] handlePlaybackEnd — autoplay enabled, advancing to suggestion")
-        playNext()
+    }
+
+    private func manualRelatedSuggestion() -> Video? {
+        let planner = AutoplayPlanner()
+        guard let index = planner.manualSuggestionIndex(count: relatedVideos.count),
+            relatedVideos.indices.contains(index)
+        else { return nil }
+        return relatedVideos[index]
     }
 
     /// Swipe-right handler.

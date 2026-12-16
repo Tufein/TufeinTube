@@ -33,6 +33,7 @@ public struct HomeView: View {
     @State private var subscriptionsChannelFilter: String? = nil
     @State private var showSignIn = false
     @State private var queueVideosCount: Int = 0
+    @State private var continueWatchingItems: [ContinueWatchingItem] = []
     // Auto-retry tracking: record the type-specific video count at the moment a
     // scroll trigger fires so onChange can detect whether the next page helped.
     @State private var needsMoreShorts = false
@@ -146,6 +147,13 @@ public struct HomeView: View {
             sectionVM.setSettingsProvider(store)
             await homeVM.updateAuthToken(auth.accessToken)
             await sectionVM.updateAuthToken(auth.accessToken)
+        }
+        .task { await refreshContinueWatching() }
+        .onReceive(NotificationCenter.default.publisher(for: .localWatchHistoryDidChange)) { _ in
+            Task { await refreshContinueWatching() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .videoProgressDidChange)) { _ in
+            Task { await refreshContinueWatching() }
         }
         .task(id: selectedSection) {
             // Reset auto-retry flags when switching sections to prevent stale
@@ -524,6 +532,15 @@ public struct HomeView: View {
                     }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
+                            if store.settings.showContinueWatchingShelf, !continueWatchingItems.isEmpty {
+                                ContinueWatchingShelf(
+                                    items: continueWatchingItems,
+                                    onSelect: { video in
+                                        selectVideo(video, from: continueWatchingItems.map(\.video))
+                                    },
+                                    onRemove: { item in removeFromContinueWatching(item) }
+                                )
+                            }
                             VideoGridSection(
                                 videos: regularVideos,
                                 onSelect: { selectVideo($0, from: regularVideos) },
@@ -535,7 +552,10 @@ public struct HomeView: View {
                             }
                         }
                     }
-                    .refreshable { homeVM.load() }
+                    .refreshable {
+                        homeVM.load()
+                        await refreshContinueWatching()
+                    }
                     #if os(iOS)
                     .simultaneousGesture(sectionSwipe)
                     #endif
@@ -943,6 +963,21 @@ public struct HomeView: View {
         #endif
     }
 
+    // MARK: - Continue watching
+
+    @MainActor
+    private func refreshContinueWatching() async {
+        let entries = LocalWatchHistoryStore.shared.entries
+        let states = await VideoStateStore.shared.inProgress(limit: LocalWatchHistoryStore.maxEntries)
+        continueWatchingItems = ContinueWatchingBuilder.build(entries: entries, states: states)
+    }
+
+    private func removeFromContinueWatching(_ item: ContinueWatchingItem) {
+        LocalWatchHistoryStore.shared.remove(videoId: item.video.id)
+        Task { await VideoStateStore.shared.clear(videoId: item.video.id) }
+        continueWatchingItems.removeAll { $0.id == item.id }
+    }
+
     // MARK: - Video selection
 
     private func selectVideo(_ video: Video, from groupVideos: [Video]) {
@@ -963,5 +998,114 @@ public struct HomeView: View {
             selectedVideo = video
             #endif
         }
+    }
+}
+
+// MARK: - ContinueWatchingShelf
+
+/// Horizontal "Continue watching" shelf shown above the Home grid: at most 10
+/// in-progress videos joined from LocalWatchHistoryStore + VideoStateStore.
+struct ContinueWatchingShelf: View {
+    let items: [ContinueWatchingItem]
+    let onSelect: (Video) -> Void
+    let onRemove: (ContinueWatchingItem) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Continue watching")
+                    .font(.headline)
+                Spacer()
+            }
+            .padding(.horizontal)
+            .padding(.top, 12)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(items) { item in
+                        ContinueWatchingCard(
+                            item: item,
+                            onSelect: { onSelect(item.video) },
+                            onRemove: { onRemove(item) }
+                        )
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+            }
+        }
+        .accessibilityIdentifier("home.continueWatchingShelf")
+    }
+}
+
+private struct ContinueWatchingCard: View {
+    let item: ContinueWatchingItem
+    let onSelect: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ThumbnailFillView(
+                primaryURL: item.video.thumbnailURL,
+                fallbackURLs: item.video.thumbnailFallbackURLs
+            )
+            .frame(width: 220, height: 124)
+            .overlay(alignment: .bottom) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Color.black.opacity(0.45))
+                        Rectangle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 1.0, green: 0.0, blue: 0.22),
+                                        Color(red: 0.37, green: 0.92, blue: 0.83),
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(0, min(1, item.watchedFraction)) * geo.size.width)
+                    }
+                }
+                .frame(height: 3.5)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            )
+            .overlay(alignment: .topTrailing) {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .background(Color.black.opacity(0.45), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(6)
+                .accessibilityLabel(Text("Remove from Continue Watching"))
+                .accessibilityIdentifier("continueWatching.remove.\(item.id)")
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onSelect)
+
+            Text(item.video.title.isEmpty ? "Short" : item.video.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            if !item.video.channelTitle.isEmpty {
+                Text(item.video.channelTitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: 220, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("continueWatching.card.\(item.id)")
     }
 }

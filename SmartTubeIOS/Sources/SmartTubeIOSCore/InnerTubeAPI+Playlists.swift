@@ -33,6 +33,15 @@ extension InnerTubeAPI {
         if !playlists.contains(where: { $0.id == "WL" }) {
             playlists.insert(PlaylistInfo(id: "WL", title: "Watch Later"), at: 0)
         }
+        // Liked videos (id "LL") is the other special system playlist. It likewise may
+        // be omitted from the grid renderers; surface it so Library can show a dedicated
+        // Liked section (read-only: reorder/delete are disabled for system playlists).
+        if !playlists.contains(where: { $0.id == "LL" }) {
+            let insertIndex = (playlists.firstIndex(where: { $0.id == "WL" }).map { $0 + 1 }) ?? 0
+            playlists.insert(
+                PlaylistInfo(id: "LL", title: "Liked videos"),
+                at: min(insertIndex, playlists.count))
+        }
         return playlists
     }
 

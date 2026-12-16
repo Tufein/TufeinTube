@@ -101,6 +101,22 @@ extension InnerTubeAPI {
         tubeLog.notice("addToPlaylist playlistId=\(playlistId, privacy: .public) videoId=\(videoId, privacy: .public)")
     }
 
+    /// Adds multiple videos to a user playlist in one `browse/edit_playlist` request
+    /// carrying one `ACTION_ADD_VIDEO` action per video (order preserved, duplicates
+    /// dropped). Used by multi-video playlist pickers and "Save queue as playlist"-style
+    /// flows. Requires authentication.
+    public func addToPlaylist(playlistId: String, videoIds: [String]) async throws {
+        let uniqueIds = PlaylistDraftBuilder.deduplicatedVideoIds(videoIds)
+        guard !uniqueIds.isEmpty else { return }
+        var body = makeBody(client: tvClientContext)
+        body["playlistId"] = playlistId
+        body["actions"] = uniqueIds.map { ["addedVideoId": $0, "action": "ACTION_ADD_VIDEO"] }
+        _ = try await postTV(endpoint: "browse/edit_playlist", body: body)
+        tubeLog.notice(
+            "addToPlaylist playlistId=\(playlistId, privacy: .public) videoIds=\(uniqueIds.count, privacy: .public)"
+        )
+    }
+
     /// Removes a video from an arbitrary user playlist (#8). Same mechanics as
     /// `removeFromWatchLater` — keyed by `setVideoId`, not the raw video ID (see that
     /// function's doc comment for why).
@@ -524,7 +540,8 @@ extension InnerTubeAPI {
                 if let secondary = dict["videoSecondaryInfoRenderer"] as? [String: Any] {
                     if result.shortDescription == nil {
                         let desc = (secondary["description"] as? [String: Any]).flatMap { extractText($0) }
-                        let attributed = (secondary["attributedDescription"] as? [String: Any])?["content"]
+                        let attributed =
+                            (secondary["attributedDescription"] as? [String: Any])?["content"]
                             as? String
                         result.shortDescription = [desc, attributed].compactMap { $0 }.first { !$0.isEmpty }
                     }
@@ -555,7 +572,9 @@ extension InnerTubeAPI {
                     }
                 }
                 if result.likeCountText == nil, let segmented = dict["segmentedLikeDislikeButtonViewModel"] {
-                    result.likeCountText = extractLikeButtonTitle(from: ["segmentedLikeDislikeButtonViewModel": segmented])
+                    result.likeCountText = extractLikeButtonTitle(from: [
+                        "segmentedLikeDislikeButtonViewModel": segmented
+                    ])
                 }
                 for child in dict.values { walk(child, depth: depth + 1) }
             } else if let array = obj as? [Any] {
@@ -1050,12 +1069,14 @@ extension InnerTubeAPI {
                 let text = (properties?["content"] as? [String: Any])?["content"] as? String ?? ""
                 let publishedTime = properties?["publishedTime"] as? String ?? ""
                 let legacyToolbarState = properties?["toolbarState"] as? [String: Any]
-                let toolbarState = (properties?["toolbarStateKey"] as? String).flatMap { toolbarStates[$0] }
+                let toolbarState =
+                    (properties?["toolbarStateKey"] as? String).flatMap { toolbarStates[$0] }
                     ?? legacyToolbarState
                 let likeState = toolbarState?["likeState"] as? String
                 let isLiked = likeState == "TOOLBAR_LIKE_STATE_LIKED" || likeState == "LIKE_STATE_LIKED"
                 let isDisliked = likeState == "TOOLBAR_LIKE_STATE_DISLIKED" || likeState == "LIKE_STATE_DISLIKED"
-                let toolbarLikeCount: String? = isLiked
+                let toolbarLikeCount: String? =
+                    isLiked
                     ? ((toolbar?["likeCountLiked"] as? String) ?? (toolbar?["likeCountNotliked"] as? String))
                     : ((toolbar?["likeCountNotliked"] as? String) ?? (toolbar?["likeCountLiked"] as? String))
                 let likeCount = toolbarLikeCount ?? (legacyToolbarState?["likeCountNotliked"] as? String) ?? ""

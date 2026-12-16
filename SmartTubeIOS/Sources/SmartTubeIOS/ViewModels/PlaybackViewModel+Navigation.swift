@@ -60,16 +60,36 @@ extension PlaybackViewModel {
             currentVideo?.playlistId == CurrentQueueStore.playlistID
         {
             let queue = queueStore
-            Task {
-                if let next = await queue.videoAt(index: idx + 1) {
-                    playerLog.notice("playNext (queue): index=\(idx + 1) id=\(next.id)")
-                    prefetchQueueVideo(at: idx + 2)
-                    CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
-                    load(video: next)
-                } else {
+            let repeatMode = settings.queueRepeatMode
+            let shuffleEnabled = settings.queueShuffleEnabled
+            Task { [weak self] in
+                guard let self else { return }
+                let queueCount = await queue.videos.count
+                let policy = QueuePlaybackPolicy()
+                let decision = policy.nextQueueDecision(
+                    currentIndex: idx,
+                    itemCount: queueCount,
+                    repeatMode: repeatMode,
+                    shuffleEnabled: shuffleEnabled,
+                    includeRepeatOne: false)
+                switch decision {
+                case .replayCurrent:
+                    if let next = await queue.videoAt(index: idx) {
+                        playerLog.notice("playNext (queue): replaying index=\(idx) id=\(next.id)")
+                        CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
+                        self.load(video: next)
+                    }
+                case .playQueueItem(let nextIndex):
+                    if let next = await queue.videoAt(index: nextIndex) {
+                        playerLog.notice("playNext (queue): index=\(nextIndex) id=\(next.id)")
+                        self.prefetchQueueVideo(at: nextIndex + 1)
+                        CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
+                        self.load(video: next)
+                    }
+                case .queueExhausted:
                     playerLog.notice("playNext (queue): exhausted at index=\(idx), clearing")
                     await queue.clear()
-                    playNextFromSuggestions()
+                    self.playNextFromSuggestions()
                 }
             }
             return
@@ -128,63 +148,104 @@ extension PlaybackViewModel {
             #endif
             return
         }
-        if settings.loopEnabled {
-            player.seek(to: .zero)
-            player.rate = Float(settings.playbackSpeed)
-            return
-        }
+        let policy = QueuePlaybackPolicy()
+        let decisionSettings = settings
+        let queue = queueStore
         if let idx = currentVideo?.playlistIndex,
             currentVideo?.playlistId == CurrentQueueStore.playlistID
         {
-            let queue = queueStore
-            Task {
-                if settings.queueShuffleEnabled {
-                    let remaining = await queue.remainingVideos(after: idx)
-                    if let pick = remaining.randomElement() {
-                        playerLog.notice("Autoplay (queue, shuffle): random id=\(pick.id)")
-                        CrashlyticsLogger.setIntendedVideo(id: pick.id, title: pick.title)
-                        load(video: pick)
-                    } else {
-                        playerLog.notice("Autoplay (queue, shuffle): exhausted, falling back to recommendations")
-                        await queue.clear()
-                        autoplayFromRecommendations()
-                    }
-                } else {
-                    if let next = await queue.videoAt(index: idx + 1) {
-                        playerLog.notice("Autoplay (queue): index=\(idx + 1) id=\(next.id)")
-                        prefetchQueueVideo(at: idx + 2)
-                        CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
-                        load(video: next)
-                    } else {
-                        playerLog.notice("Autoplay (queue): exhausted, falling back to recommendations")
-                        await queue.clear()
-                        autoplayFromRecommendations()
-                    }
-                }
+            Task { [weak self] in
+                guard let self else { return }
+                let queueCount = await queue.videos.count
+                let related = self.relatedVideos
+                let decision = policy.playbackEndDecision(
+                    context: PlaybackEndContext(
+                        isQueueContext: true,
+                        currentQueueIndex: idx,
+                        queueCount: queueCount,
+                        loopEnabled: decisionSettings.loopEnabled,
+                        queueRepeatMode: decisionSettings.queueRepeatMode,
+                        queueShuffleEnabled: decisionSettings.queueShuffleEnabled,
+                        autoplayEnabled: decisionSettings.autoplayEnabled,
+                        shuffleEnabled: decisionSettings.shuffleEnabled,
+                        relatedCount: related.count))
+                await self.applyQueuePlaybackEnd(decision, relatedVideos: related, queue: queue)
             }
             return
         }
-        autoplayFromRecommendations()
+        let related = relatedVideos
+        let decision = policy.playbackEndDecision(
+            context: PlaybackEndContext(
+                isQueueContext: false,
+                currentQueueIndex: nil,
+                queueCount: 0,
+                loopEnabled: decisionSettings.loopEnabled,
+                queueRepeatMode: decisionSettings.queueRepeatMode,
+                queueShuffleEnabled: decisionSettings.queueShuffleEnabled,
+                autoplayEnabled: decisionSettings.autoplayEnabled,
+                shuffleEnabled: decisionSettings.shuffleEnabled,
+                relatedCount: related.count))
+        applySuggestionPlaybackEnd(decision, relatedVideos: related)
     }
 
-    /// Falls back to a recommended video when there's no active queue (or the
-    /// queue has just been exhausted): shuffles from `relatedVideos` if shuffle
-    /// is enabled, otherwise autoplays the first related video if autoplay is
-    /// enabled, otherwise marks the video as ended.
-    private func autoplayFromRecommendations() {
-        if settings.shuffleEnabled, !relatedVideos.isEmpty {
-            let pick = relatedVideos[Int.random(in: 0..<relatedVideos.count)]
-            playerLog.notice("Shuffle: loading id=\(pick.id)")
+    private func applyQueuePlaybackEnd(
+        _ decision: PlaybackEndDecision,
+        relatedVideos: [Video],
+        queue: CurrentQueueStore
+    ) async {
+        switch decision {
+        case .replayCurrent:
+            playerLog.notice("Autoplay (queue): loop/repeat current video")
+            player.seek(to: .zero)
+            player.rate = Float(settings.playbackSpeed)
+        case .playQueueItem(let nextIndex):
+            guard let next = await queue.videoAt(index: nextIndex) else {
+                videoEnded = true
+                return
+            }
+            playerLog.notice("Autoplay (queue): index=\(nextIndex) id=\(next.id)")
+            prefetchQueueVideo(at: nextIndex + 1)
+            CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
+            load(video: next)
+        case .clearQueueAndAutoplay(let suggestionIndex):
+            playerLog.notice("Autoplay (queue): exhausted, clearing queue and falling back to recommendations")
+            await queue.clear()
+            guard relatedVideos.indices.contains(suggestionIndex) else {
+                videoEnded = true
+                return
+            }
+            let pick = relatedVideos[suggestionIndex]
+            playerLog.notice("Autoplay (queue): fallback id=\(pick.id)")
             CrashlyticsLogger.setIntendedVideo(id: pick.id, title: pick.title)
             load(video: pick)
-            return
-        }
-        guard settings.autoplayEnabled, let next = relatedVideos.first else {
+        case .clearQueueAndEnd:
+            playerLog.notice("Autoplay (queue): exhausted, clearing queue and ending")
+            await queue.clear()
             videoEnded = true
-            return
+        case .autoplaySuggestion, .end:
+            await queue.clear()
+            applySuggestionPlaybackEnd(decision, relatedVideos: relatedVideos)
         }
-        playerLog.notice("Autoplay: loading next video id=\(next.id)")
-        CrashlyticsLogger.setIntendedVideo(id: next.id, title: next.title)
-        load(video: next)
+    }
+
+    private func applySuggestionPlaybackEnd(_ decision: PlaybackEndDecision, relatedVideos: [Video]) {
+        switch decision {
+        case .replayCurrent:
+            playerLog.notice("Autoplay: loop enabled, replaying current video")
+            player.seek(to: .zero)
+            player.rate = Float(settings.playbackSpeed)
+        case .autoplaySuggestion(let index):
+            guard relatedVideos.indices.contains(index) else {
+                videoEnded = true
+                return
+            }
+            let pick = relatedVideos[index]
+            let source = settings.shuffleEnabled ? "Shuffle" : "Autoplay"
+            playerLog.notice("\(source): loading id=\(pick.id)")
+            CrashlyticsLogger.setIntendedVideo(id: pick.id, title: pick.title)
+            load(video: pick)
+        case .end, .clearQueueAndEnd, .clearQueueAndAutoplay, .playQueueItem:
+            videoEnded = true
+        }
     }
 }
