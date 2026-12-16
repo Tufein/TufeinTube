@@ -313,8 +313,9 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private func moveWebViewIntoPiPView() {
         guard let webView, let pipVC = pipViewController else { return }
         // Read `.view` once to ensure the PiP view controller's view is loaded before
-        // sizing the web view to it.
-        let pipView = pipVC.view
+        // sizing the web view to it. (`AVPictureInPictureVideoCallViewController.view`
+        // is optional in the SDK, so it must be unwrapped before use.)
+        guard let pipView = pipVC.view else { return }
         guard webView.superview !== pipView else { return }
         // Remember where the web view came from (full-screen container or in-app
         // mini-player container) so it can be put back inline after PiP.
