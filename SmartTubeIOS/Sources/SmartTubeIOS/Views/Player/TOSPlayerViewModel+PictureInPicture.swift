@@ -81,6 +81,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// on audio interruptions so the next real start re-activates exactly once.
     private var didActivateAudioSession = false
     private var audioInterruptionObserver: NSObjectProtocol?
+    private var mediaServicesResetObserver: NSObjectProtocol?
     /// Set when the PiP view controller's view has no window yet at willStart, so
     /// the WKWebView transplant is deferred until didStart (when the PiP window exists).
     private var pendingTransplant = false
@@ -154,11 +155,25 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
                 self.didActivateAudioSession = false
             }
         }
+        // Media daemon reset recreates the session with defaults; clear the guard
+        // so the next PiP start re-configures and re-activates (Unwatched pattern).
+        mediaServicesResetObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.didActivateAudioSession = false
+            }
+        }
     }
 
     deinit {
         if let audioInterruptionObserver {
             NotificationCenter.default.removeObserver(audioInterruptionObserver)
+        }
+        if let mediaServicesResetObserver {
+            NotificationCenter.default.removeObserver(mediaServicesResetObserver)
         }
     }
 
