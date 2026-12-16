@@ -171,37 +171,36 @@ extension InnerTubeAPI {
             URLQueryItem(name: "callback", value: ""),
         ]
         guard let url = components.url else { return [] }
-        print("[Suggestions] Fetching URL: \(url)")
+        tubeLog.debug("Suggestions fetching URL: \(url, privacy: .public)")
         let (data, response) = try await session.data(from: url)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
-        print("[Suggestions] HTTP status: \(statusCode), bytes: \(data.count)")
+        tubeLog.debug(
+            "Suggestions HTTP status: \(statusCode, privacy: .public), bytes: \(data.count, privacy: .public)")
         // Response format: [query, [[suggestion, 0, []], ...], ...]
         guard let raw = String(data: data, encoding: .utf8) else {
-            print("[Suggestions] Failed to decode response as UTF-8")
+            tubeLog.debug("Suggestions failed to decode response as UTF-8")
             return []
         }
-        print("[Suggestions] Raw prefix: \(raw.prefix(120))")
         // Extract the outermost JSON array — works regardless of callback wrapper name
         guard let arrayStart = raw.firstIndex(of: "["),
             let arrayEnd = raw.lastIndex(of: "]")
         else {
-            print("[Suggestions] Could not find JSON array bounds")
+            tubeLog.debug("Suggestions could not find JSON array bounds")
             return []
         }
         let jsonString = String(raw[arrayStart...arrayEnd])
-        print("[Suggestions] JSON prefix after strip: \(jsonString.prefix(120))")
         guard let jsonData = jsonString.data(using: .utf8),
             let json = try? JSONSerialization.jsonObject(with: jsonData) as? [Any]
         else {
-            print("[Suggestions] JSON parse failed")
+            tubeLog.debug("Suggestions JSON parse failed")
             return []
         }
         guard let suggestions = json[safe: 1] as? [[Any]] else {
-            print("[Suggestions] Unexpected JSON shape: \(json.prefix(2))")
+            tubeLog.debug("Suggestions unexpected JSON shape")
             return []
         }
         let results = suggestions.compactMap { $0[safe: 0] as? String }
-        print("[Suggestions] Parsed \(results.count) suggestions: \(results.prefix(5))")
+        tubeLog.debug("Suggestions parsed \(results.count, privacy: .public) suggestions")
         return results
     }
 

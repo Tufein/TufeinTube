@@ -120,34 +120,46 @@ extension InnerTubeAPI {
 
     // MARK: - Private playlist parser
 
+    /// Parses a WEB/TV playlist renderer (`playlistRenderer`, `gridPlaylistRenderer`,
+    /// `compactPlaylistRenderer`) into a `PlaylistInfo`.
+    /// Shared by the library playlist parser, channel Playlists tab and Search 2.0.
+    func parsePlaylistRenderer(_ renderer: [String: Any]) -> PlaylistInfo? {
+        var rawId = renderer["playlistId"] as? String
+        if rawId == nil {
+            if let navigationEndpoint = renderer["navigationEndpoint"] as? [String: Any],
+                let browseEndpoint = navigationEndpoint["browseEndpoint"] as? [String: Any],
+                let browseId = browseEndpoint["browseId"] as? String
+            {
+                rawId = browseId
+            }
+        }
+        guard var id = rawId, !id.isEmpty else { return nil }
+        if id.hasPrefix("VL"), id.count > 2 { id.removeFirst(2) }
+        let title =
+            (renderer["title"] as? [String: Any]).flatMap { extractText($0) }
+            ?? renderer["title"] as? String
+            ?? ""
+        // Thumbnails may be at renderer["thumbnails"][0]["thumbnails"] (WEB)
+        // or renderer["thumbnail"]["thumbnails"] (TV grid).
+        let thumbSources: [[String: Any]]? =
+            ((renderer["thumbnails"] as? [[String: Any]])?.first?["thumbnails"] as? [[String: Any]])
+            ?? (renderer["thumbnail"] as? [String: Any]).flatMap { $0["thumbnails"] as? [[String: Any]] }
+        let thumbURL = thumbSources?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
+        // Video count may be a plain string/int or in a text object.
+        let count: Int? =
+            (renderer["videoCount"] as? String).flatMap { Int($0) }
+            ?? (renderer["videoCount"] as? Int)
+            ?? (renderer["videoCountText"] as? [String: Any]).flatMap { extractText($0) }.flatMap {
+                extractNumber($0)
+            }
+            ?? (renderer["videoCountShortText"] as? [String: Any]).flatMap { extractText($0) }.flatMap {
+                extractNumber($0)
+            }
+        return PlaylistInfo(id: id, title: title, videoCount: count, thumbnailURL: thumbURL)
+    }
+
     private func parsePlaylists(from json: [String: Any]) throws -> [PlaylistInfo] {
         var playlists: [PlaylistInfo] = []
-
-        // Extracts a PlaylistInfo from a renderer dict, handling both
-        // `playlistRenderer` (WEB search results) and
-        // `gridPlaylistRenderer` / `compactPlaylistRenderer` (TVHTML5 library).
-        func extractPlaylist(from renderer: [String: Any]) -> PlaylistInfo? {
-            guard let id = renderer["playlistId"] as? String,
-                let title = (renderer["title"] as? [String: Any]).flatMap({ extractText($0) })
-                    ?? (renderer["title"] as? String)
-            else { return nil }
-            // Thumbnails may be at renderer["thumbnails"][0]["thumbnails"] (WEB)
-            // or renderer["thumbnail"]["thumbnails"] (TV grid).
-            let thumbSources: [[String: Any]]? =
-                ((renderer["thumbnails"] as? [[String: Any]])?.first?["thumbnails"] as? [[String: Any]])
-                ?? (renderer["thumbnail"] as? [String: Any]).flatMap { $0["thumbnails"] as? [[String: Any]] }
-            let thumbURL = thumbSources?.last.flatMap { $0["url"] as? String }.flatMap { URL(string: $0) }
-            // Video count may be a plain string or in a text object.
-            let count: Int? =
-                (renderer["videoCount"] as? String).flatMap { Int($0) }
-                ?? (renderer["videoCountText"] as? [String: Any]).flatMap { extractText($0) }.flatMap {
-                    extractNumber($0)
-                }
-                ?? (renderer["videoCountShortText"] as? [String: Any]).flatMap { extractText($0) }.flatMap {
-                    extractNumber($0)
-                }
-            return PlaylistInfo(id: id, title: title, videoCount: count, thumbnailURL: thumbURL)
-        }
 
         // Extracts a PlaylistInfo from a TVHTML5 tileRenderer.
         // Playlist tiles carry a browseId prefixed with "VL" in onSelectCommand;
@@ -227,7 +239,7 @@ extension InnerTubeAPI {
                 let rendererKeys = ["playlistRenderer", "gridPlaylistRenderer", "compactPlaylistRenderer"]
                 if let key = rendererKeys.first(where: { dict[$0] is [String: Any] }),
                     let renderer = dict[key] as? [String: Any],
-                    let info = extractPlaylist(from: renderer)
+                    let info = parsePlaylistRenderer(renderer)
                 {
                     playlists.append(info)
                 } else if let tile = dict["tileRenderer"] as? [String: Any],

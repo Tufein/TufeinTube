@@ -11,6 +11,7 @@ public struct SearchView: View {
     @Environment(\.innerTubeAPI) private var api
     @Environment(SettingsStore.self) private var store
     @State private var selectedVideo: Video?
+    @State private var selectedPlaylist: PlaylistInfo?
     @State private var channelDestination: ChannelDestination?
     @State private var showFilterSheet = false
     @FocusState private var isSearchFocused: Bool
@@ -29,7 +30,7 @@ public struct SearchView: View {
             }
             Group {
                 #if os(tvOS)
-                if vm.isLoading || !vm.results.isEmpty {
+                if vm.isLoading || hasResultsContent {
                     resultsView
                 } else if vm.query.isEmpty {
                     suggestionsListView
@@ -39,7 +40,7 @@ public struct SearchView: View {
                 #else
                 if isSearchFocused {
                     suggestionsListView
-                } else if vm.isLoading || !vm.results.isEmpty {
+                } else if vm.isLoading || hasResultsContent {
                     resultsView
                 } else if !vm.query.isEmpty {
                     noResultsView
@@ -57,6 +58,9 @@ public struct SearchView: View {
         #elseif os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        .navigationDestination(item: $selectedPlaylist) { playlist in
+            PlaylistView(playlistId: playlist.id, playlistTitle: playlist.title, api: api)
+        }
         .navigationDestination(item: $channelDestination) { dest in
             ChannelView(channelId: dest.channelId)
         }
@@ -86,7 +90,7 @@ public struct SearchView: View {
                 .focused($isSearchFocused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
-                .accessibilityIdentifier("search.bar")
+                .searchAccessibilityID("search.bar")
                 #if os(iOS)
             .textInputAutocapitalization(.never)
                 #endif
@@ -102,7 +106,7 @@ public struct SearchView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("search.clearButton")
+                .searchAccessibilityID("search.clearButton")
             }
             Button {
                 showFilterSheet = true
@@ -114,7 +118,7 @@ public struct SearchView: View {
                 .foregroundStyle(vm.filter.isDefault ? .secondary : Color.accentColor)
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("search.filterButton")
+            .searchAccessibilityID("search.filterButton")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -138,30 +142,30 @@ public struct SearchView: View {
                 HStack(spacing: 8) {
                     if vm.filter.sortOrder != .relevance {
                         FilterChip(label: LocalizedStringKey(vm.filter.sortOrder.label)) {
-                            var f = vm.filter
-                            f.sortOrder = .relevance
-                            vm.applyFilter(f)
+                            var updatedFilter = vm.filter
+                            updatedFilter.sortOrder = .relevance
+                            vm.applyFilter(updatedFilter)
                         }
                     }
                     if vm.filter.uploadDate != .anytime {
                         FilterChip(label: LocalizedStringKey(vm.filter.uploadDate.label)) {
-                            var f = vm.filter
-                            f.uploadDate = .anytime
-                            vm.applyFilter(f)
+                            var updatedFilter = vm.filter
+                            updatedFilter.uploadDate = .anytime
+                            vm.applyFilter(updatedFilter)
                         }
                     }
                     if vm.filter.type != .any {
                         FilterChip(label: LocalizedStringKey(vm.filter.type.label)) {
-                            var f = vm.filter
-                            f.type = .any
-                            vm.applyFilter(f)
+                            var updatedFilter = vm.filter
+                            updatedFilter.type = .any
+                            vm.applyFilter(updatedFilter)
                         }
                     }
                     if vm.filter.duration != .any {
                         FilterChip(label: LocalizedStringKey(vm.filter.duration.label)) {
-                            var f = vm.filter
-                            f.duration = .any
-                            vm.applyFilter(f)
+                            var updatedFilter = vm.filter
+                            updatedFilter.duration = .any
+                            vm.applyFilter(updatedFilter)
                         }
                     }
                 }
@@ -174,6 +178,10 @@ public struct SearchView: View {
 
     // MARK: - Results
 
+    private var hasResultsContent: Bool {
+        !vm.results.isEmpty || !vm.channels.isEmpty || !vm.playlists.isEmpty
+    }
+
     private var resultsView: some View {
         let hideShorts = store.settings.hideShorts
         let hideLiveShorts = store.settings.hideLiveShorts
@@ -182,37 +190,117 @@ public struct SearchView: View {
             .filter { !hideShorts || !$0.isShort }
             .filter { !hideLiveShorts || !($0.isLive && $0.isShort) }
             .filter { !hideVideoPremieres || !$0.isUpcoming }
+        let displayChannels = vm.channels
+        let displayPlaylists = vm.playlists
+        let hasLoadedContent = !displayResults.isEmpty || !displayChannels.isEmpty || !displayPlaylists.isEmpty
         return ScrollView {
-            if vm.isLoading && vm.results.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).padding()
-            }
-            VideoGridSection(
-                videos: displayResults,
-                onSelect: { video in
-                    let captured = displayResults
-                    Task { @MainActor in
-                        await CurrentQueueStore.shared.replaceAll(with: captured)
-                        let startIdx = captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                        let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                        #if os(iOS)
-                        playerRouter.open(video: toPlay, api: api)
-                        #else
-                        selectedVideo = toPlay
-                        #endif
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let suggestion = vm.didYouMean, !suggestion.isEmpty {
+                    didYouMeanBanner(suggestion)
+                }
+                if vm.isLoading && !hasLoadedContent {
+                    ProgressView().frame(maxWidth: .infinity).padding()
+                }
+                if !displayResults.isEmpty {
+                    VideoGridSection(
+                        videos: displayResults,
+                        onSelect: { video in
+                            let captured = displayResults
+                            Task { @MainActor in
+                                await CurrentQueueStore.shared.replaceAll(with: captured)
+                                let startIdx = captured.firstIndex(where: { $0.id == video.id }) ?? 0
+                                let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                                #if os(iOS)
+                                playerRouter.open(video: toPlay, api: api)
+                                #else
+                                selectedVideo = toPlay
+                                #endif
+                            }
+                        },
+                        loadMore: vm.loadMore
+                    )
+                }
+                if !displayChannels.isEmpty {
+                    sectionHeader("Channels", accessibilityID: "search.channelsSection")
+                    ForEach(displayChannels) { channel in
+                        Button {
+                            channelDestination = ChannelDestination(channelId: channel.id)
+                        } label: {
+                            SearchChannelRow(channel: channel)
+                        }
+                        .buttonStyle(.plain)
+                        .searchAccessibilityID("search.channel.\(channel.id)")
+                        Divider().padding(.leading, 76)
                     }
-                },
-                loadMore: vm.loadMore
-            )
-            if vm.isLoading && !vm.results.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).padding()
+                    if !displayResults.isEmpty {
+                        Divider().padding(.top, 6)
+                    }
+                }
+                if !displayPlaylists.isEmpty {
+                    sectionHeader("Playlists", accessibilityID: "search.playlistsSection")
+                    ForEach(displayPlaylists) { playlist in
+                        Button {
+                            selectedPlaylist = playlist
+                        } label: {
+                            SearchPlaylistRow(playlist: playlist)
+                        }
+                        .buttonStyle(.plain)
+                        .searchAccessibilityID("search.playlist.\(playlist.id)")
+                        Divider().padding(.leading, 108)
+                    }
+                    if !displayResults.isEmpty {
+                        Divider().padding(.top, 6)
+                    }
+                }
+                if vm.isLoading && hasLoadedContent {
+                    ProgressView().frame(maxWidth: .infinity).padding()
+                } else if !vm.isLoading && vm.hasMore && displayResults.isEmpty {
+                    Color.clear
+                        .frame(height: 1)
+                        .onAppear { vm.loadMore() }
+                }
             }
         }
-        .accessibilityIdentifier("search.results")
+        .searchAccessibilityID("search.results")
         #if os(iOS)
         .scrollDismissesKeyboard(.immediately)
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
         #endif
+    }
+
+    private func sectionHeader(_ title: LocalizedStringKey, accessibilityID: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+            .accessibilityIdentifier(accessibilityID)
+    }
+
+    private func didYouMeanBanner(_ suggestion: String) -> some View {
+        Button {
+            vm.applyDidYouMean()
+            isSearchFocused = false
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: AppSymbol.search)
+                    .foregroundStyle(.tint)
+                (Text("Did you mean: ") + Text(suggestion).bold())
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .searchAccessibilityID("search.didYouMean")
     }
 
     // MARK: - Suggestions list (history + recommended/live)
@@ -252,7 +340,7 @@ public struct SearchView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("search.history.\(entry.query)")
+                        .searchAccessibilityID("search.history.\(entry.query)")
                     }
                     Button(role: .destructive) {
                         vm.clearHistory()
@@ -261,7 +349,7 @@ public struct SearchView: View {
                             .font(.subheadline)
                             .frame(maxWidth: .infinity)
                     }
-                    .accessibilityIdentifier("search.history.clearAll")
+                    .searchAccessibilityID("search.history.clearAll")
                 }
             }
 
@@ -297,7 +385,7 @@ public struct SearchView: View {
             }
         }
         .listStyle(.plain)
-        .accessibilityIdentifier("search.suggestionsContainer")
+        .searchAccessibilityID("search.suggestionsContainer")
         // Tapping empty list space (outside a row) must dismiss the keyboard.
         // Task #202: the resultsView and noResultsView already had this gesture
         // but suggestionsListView (shown while keyboard is open) was missing it.
@@ -308,6 +396,9 @@ public struct SearchView: View {
 
     private var noResultsView: some View {
         VStack(spacing: 16) {
+            if let suggestion = vm.didYouMean, !suggestion.isEmpty {
+                didYouMeanBanner(suggestion)
+            }
             Image(systemName: AppSymbol.questionCircle)
                 .font(.system(size: 60))
                 .foregroundStyle(.secondary)
@@ -316,11 +407,141 @@ public struct SearchView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
+        .padding(.vertical)
+        .searchAccessibilityID("search.noResults")
         #if os(iOS)
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
         #endif
+    }
+}
+
+// MARK: - Search result rows (channels + playlists)
+
+private struct SearchChannelRow: View {
+    let channel: Channel
+
+    private var subtitle: String {
+        [channel.handle, channel.statsLine, channel.description]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            avatar
+            VStack(alignment: .leading, spacing: 2) {
+                Text(channel.title.isEmpty ? "Unknown channel" : channel.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var avatar: some View {
+        if let url = channel.thumbnailURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable()
+                        .scaledToFill()
+                        .frame(width: 48, height: 48)
+                        .clipShape(Circle())
+                default:
+                    avatarPlaceholder
+                }
+            }
+            .frame(width: 48, height: 48)
+        } else {
+            avatarPlaceholder
+        }
+    }
+
+    private var avatarPlaceholder: some View {
+        Circle()
+            .fill(Color.secondary.opacity(0.2))
+            .frame(width: 48, height: 48)
+            .overlay(
+                Image(systemName: AppSymbol.personCircle)
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            )
+    }
+}
+
+private struct SearchPlaylistRow: View {
+    let playlist: PlaylistInfo
+
+    var body: some View {
+        HStack(spacing: 12) {
+            thumbnail
+            VStack(alignment: .leading, spacing: 2) {
+                Text(playlist.title.isEmpty ? "Untitled playlist" : playlist.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                if let count = playlist.videoCount {
+                    Text("\(count) videos")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if let url = playlist.thumbnailURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable()
+                        .scaledToFill()
+                        .frame(width: 80, height: 45)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                default:
+                    thumbnailPlaceholder
+                }
+            }
+            .frame(width: 80, height: 45)
+        } else {
+            thumbnailPlaceholder
+        }
+    }
+
+    private var thumbnailPlaceholder: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(Color.secondary.opacity(0.2))
+            .frame(width: 80, height: 45)
+            .overlay(
+                Image(systemName: AppSymbol.stackLayers)
+                    .foregroundStyle(.secondary)
+            )
+    }
+}
+
+// MARK: - SearchView accessibility helper
+
+private extension View {
+    func searchAccessibilityID(_ identifier: String) -> some View {
+        accessibilityIdentifier(identifier)
     }
 }
 
@@ -427,6 +648,6 @@ struct SearchFilterSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .accessibilityIdentifier("search.filterSheet")
+        .searchAccessibilityID("search.filterSheet")
     }
 }

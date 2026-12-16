@@ -9,18 +9,107 @@ import UserNotifications
 private let notificationLog = Logger(subsystem: "com.void.smarttube.app", category: "ChannelNotifications")
 
 public extension Notification.Name {
-    /// Posted when the user taps a channel-upload notification. userInfo: ["videoId"].
+    /// Posted when the user taps a channel-upload notification. userInfo: ["videoId", "channelId"].
     static let tufeinOpenVideoFromNotification = Notification.Name("com.tufein.openVideoFromNotification")
 }
 
+// MARK: - Permission status
+
+/// Cross-platform mirror of `UNAuthorizationStatus` so permission checks can be
+/// unit-tested through the service's injected center seam.
+public enum ChannelNotificationPermissionStatus: Sendable, Equatable {
+    case notDetermined
+    case denied
+    case authorized
+    case provisional
+    case ephemeral
+    case unknown
+
+    public var isAuthorized: Bool {
+        self == .authorized || self == .provisional || self == .ephemeral
+    }
+}
+
+// MARK: - Notification payload + tap
+
+struct ChannelNotificationPayload: Sendable, Equatable {
+    let identifier: String
+    let title: String
+    let body: String
+    let videoID: String
+    let channelID: String
+    let index: Int
+}
+
+struct ChannelNotificationTap: Sendable, Equatable {
+    let videoID: String?
+    let channelID: String?
+    let requestIdentifier: String?
+
+    init?(
+        userInfo: [AnyHashable: Any],
+        threadIdentifier: String? = nil,
+        requestIdentifier: String? = nil
+    ) {
+        func clean(_ value: Any?) -> String? {
+            guard let string = value as? String else { return nil }
+            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        let videoID = clean(userInfo["videoId"])
+        let channelFromInfo = clean(userInfo["channelId"])
+        let channelFromThread = clean(threadIdentifier)
+        guard videoID != nil || channelFromInfo != nil || channelFromThread != nil else { return nil }
+        self.videoID = videoID
+        self.channelID = channelFromInfo ?? channelFromThread
+        self.requestIdentifier = clean(requestIdentifier)
+    }
+}
+
+// MARK: - Injectable dependencies
+
+struct ChannelNotificationDependencies {
+    var defaults: UserDefaults
+    var session: URLSession
+    var now: () -> Date
+    var postNotification: (ChannelNotificationPayload) -> Void
+    var applyBadge: (Int) -> Void
+    var clearDelivered: (_ channelID: String?, _ requestIdentifier: String?) async -> Void
+    var permissionStatus: () async -> ChannelNotificationPermissionStatus
+    var requestAuthorization: () async -> Bool
+}
+
+extension ChannelNotificationDependencies {
+    static var live: ChannelNotificationDependencies {
+        ChannelNotificationDependencies(
+            defaults: .standard,
+            session: .shared,
+            now: { Date() },
+            postNotification: { payload in ChannelNotificationService.scheduleNotification(payload) },
+            applyBadge: { count in ChannelNotificationService.applyBadgeCount(count) },
+            clearDelivered: { channelID, requestIdentifier in
+                await ChannelNotificationService.clearDeliveredNotifications(
+                    channelID: channelID, requestIdentifier: requestIdentifier)
+            },
+            permissionStatus: {
+                await ChannelNotificationService.currentPermissionStatus()
+            },
+            requestAuthorization: {
+                await ChannelNotificationService.requestSystemAuthorization()
+            }
+        )
+    }
+}
+
 #if canImport(UserNotifications)
-/// Notification center delegate: shows banners in the foreground and forwards taps
-/// on upload notifications to the app's deep-link handling (AppEntry).
+/// Notification center delegate: shows banners in the foreground, routes taps to the
+/// app's deep-link handling, stores the pending video ID for cold-start delivery and
+/// clears the notification thread/badge when a notification is tapped.
 public final class ChannelNotificationCenterDelegate: NSObject, UNUserNotificationCenterDelegate {
-    // Stateless delegate (only reads userInfo and posts a NotificationCenter
-    // notification), so sharing one instance across threads is safe; Swift 6
-    // requires the opt-out for a non-Sendable NSObject singleton.
-    public nonisolated(unsafe) static let shared = ChannelNotificationCenterDelegate()
+    // Stateless delegate apart from the service's persisted pending key, so sharing one
+    // instance across threads is safe; Swift 6 requires the opt-out for a non-Sendable
+    // NSObject singleton.
+    nonisolated(unsafe) public static let shared = ChannelNotificationCenterDelegate()
 
     public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -35,9 +124,21 @@ public final class ChannelNotificationCenterDelegate: NSObject, UNUserNotificati
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        if let videoId = response.notification.request.content.userInfo["videoId"] as? String, !videoId.isEmpty {
-            NotificationCenter.default.post(
-                name: .tufeinOpenVideoFromNotification, object: nil, userInfo: ["videoId": videoId])
+        let request = response.notification.request
+        let content = request.content
+        if let tap = ChannelNotificationTap(
+            userInfo: content.userInfo,
+            threadIdentifier: content.threadIdentifier,
+            requestIdentifier: request.identifier
+        ) {
+            // Persist first so a cold-start tap whose NotificationCenter event arrives
+            // before SwiftUI subscribes is still consumed by AppEntry's pending-video path.
+            ChannelNotificationService.recordPendingTap(
+                tap, appGroupDefaults: UserDefaults(suiteName: ChannelNotificationService.appGroupID))
+            ChannelNotificationService.postOpenVideoNotification(for: tap)
+            Task {
+                await ChannelNotificationService.completeNotificationTap(tap, dependencies: .live)
+            }
         }
         completionHandler()
     }
@@ -46,49 +147,237 @@ public final class ChannelNotificationCenterDelegate: NSObject, UNUserNotificati
 
 // MARK: - ChannelNotificationService
 
-/// Foreground-only upload notifications: while the app is active, polls the public
-/// RSS feeds of subscribed/followed channels and posts a local notification for
-/// videos that were not seen in a previous poll. No background fetch/push involved.
+/// Foreground upload notifications: polls the public RSS feeds of subscribed/followed
+/// channels and posts a local notification for videos that were not seen in a previous
+/// poll. No background fetch/push involved in this service (BGTask is a follow-up).
 public enum ChannelNotificationService {
 
-    private static let lastPollKey = "tufein.channelNotifications.lastPollAt"
-    private static let throttleInterval: TimeInterval = 15 * 60
-    private static let maxChannelsPerPoll = 25
-    private static let maxNotificationsPerChannel = 3
+    static let lastPollKey = "tufein.channelNotifications.lastPollAt"
+    static let roundRobinCursorKey = "tufein.channelNotifications.roundRobinCursor"
+    static let throttleInterval: TimeInterval = 15 * 60
+    static let maxNotificationsPerChannel = 3
+    static let appGroupID = "group.com.void.smarttube"
+    static let pendingVideoIDKey = "pendingVideoID"
 
     /// Asks for notification permission when the user enables the feature.
     public static func requestAuthorizationIfNeeded() async {
-        #if canImport(UserNotifications)
-        let center = UNUserNotificationCenter.current()
-        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        notificationLog.notice("notification authorization granted=\(granted, privacy: .public)")
-        #endif
+        await requestAuthorizationIfNeeded(dependencies: .live)
     }
 
-    /// Polls `channels` (id + title) once, throttled to `throttleInterval`.
+    static func requestAuthorizationIfNeeded(dependencies: ChannelNotificationDependencies) async {
+        let granted = await dependencies.requestAuthorization()
+        notificationLog.notice("notification authorization granted=\(granted, privacy: .public)")
+    }
+
+    /// Current notification permission status. Useful for Settings/onboarding flows
+    /// that need to check before re-requesting authorization.
+    public static func authorizationStatus() async -> ChannelNotificationPermissionStatus {
+        await authorizationStatus(dependencies: .live)
+    }
+
+    static func authorizationStatus(
+        dependencies: ChannelNotificationDependencies
+    ) async -> ChannelNotificationPermissionStatus {
+        await dependencies.permissionStatus()
+    }
+
+    /// Convenience check used by permission-flow helpers.
+    public static func isAuthorized() async -> Bool {
+        await authorizationStatus().isAuthorized
+    }
+
+    static func isAuthorized(dependencies: ChannelNotificationDependencies) async -> Bool {
+        await authorizationStatus(dependencies: dependencies).isAuthorized
+    }
+
+    /// Polls `channels` (id + title), throttled to `throttleInterval`.
     /// The first poll per channel only establishes the seen-baseline (no notifications).
     public static func pollIfNeeded(channels: [(id: String, title: String)], enabled: Bool) async {
+        await pollIfNeeded(channels: channels, enabled: enabled, dependencies: .live)
+    }
+
+    static func pollIfNeeded(
+        channels: [(id: String, title: String)],
+        enabled: Bool,
+        dependencies: ChannelNotificationDependencies
+    ) async {
         guard enabled, !channels.isEmpty else { return }
         // Opening the app counts as seeing the badge.
-        ChannelNotificationSeenStore.resetUnread()
-        applyBadgeCount(0)
+        ChannelNotificationSeenStore.resetUnread(defaults: dependencies.defaults)
+        dependencies.applyBadge(0)
 
-        let defaults = UserDefaults.standard
-        if let last = defaults.object(forKey: lastPollKey) as? Date,
-            Date().timeIntervalSince(last) < throttleInterval
+        let startedAt = dependencies.now()
+        if let last = dependencies.defaults.object(forKey: lastPollKey) as? Date,
+            startedAt.timeIntervalSince(last) < throttleInterval
         {
             return
         }
-        defaults.set(Date(), forKey: lastPollKey)
 
-        let muted = ChannelNotificationSeenStore.mutedChannelIDs()
-        for channel in channels.prefix(maxChannelsPerPoll) {
-            guard channel.id.hasPrefix("UC"), !muted.contains(channel.id) else { continue }
-            await pollChannel(id: channel.id, title: channel.title)
+        let muted = ChannelNotificationSeenStore.mutedChannelIDs(defaults: dependencies.defaults)
+        var seenIDs = Set<String>()
+        var eligible: [(id: String, title: String)] = []
+        for channel in channels {
+            guard channel.id.hasPrefix("UC"), !muted.contains(channel.id),
+                seenIDs.insert(channel.id).inserted
+            else { continue }
+            eligible.append(channel)
+        }
+        guard !eligible.isEmpty else { return }
+
+        // Round-robin: start at the persisted cursor so every channel gets polled even
+        // when the input list order changes between polls, then process all eligible
+        // channels (no prefix(25) truncation).
+        let cursor = dependencies.defaults.integer(forKey: roundRobinCursorKey)
+        let start = ((cursor % eligible.count) + eligible.count) % eligible.count
+        let ordered = (0..<eligible.count).map { eligible[(start + $0) % eligible.count] }
+
+        var attempted = false
+        for channel in ordered {
+            let didAttempt = await pollChannel(id: channel.id, title: channel.title, dependencies: dependencies)
+            attempted = attempted || didAttempt
+        }
+
+        // Only advance the throttle timestamp after a poll attempt; a throttled or
+        // skipped poll (disabled, empty, all muted) must not block the next attempt.
+        if attempted {
+            dependencies.defaults.set(dependencies.now(), forKey: lastPollKey)
+            dependencies.defaults.set((start + 1) % eligible.count, forKey: roundRobinCursorKey)
         }
     }
 
-    private static func applyBadgeCount(_ count: Int) {
+    private static func pollChannel(
+        id: String,
+        title: String,
+        dependencies: ChannelNotificationDependencies
+    ) async -> Bool {
+        guard let url = URL(string: "https://www.youtube.com/feeds/videos.xml?channel_id=\(id)") else {
+            return false
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let data: Data
+        do {
+            (data, _) = try await dependencies.session.data(for: request)
+        } catch {
+            notificationLog.notice(
+                "channel \(id, privacy: .public) poll failed: \(error.localizedDescription, privacy: .public)")
+            return true
+        }
+
+        let result = parseYouTubeRSS(data, channelId: id)
+        let feedIDs = result.videos.map(\.id)
+        guard !feedIDs.isEmpty else { return true }
+
+        let channelTitle = result.channelName ?? title
+        if !ChannelNotificationSeenStore.hasBaseline(for: id, defaults: dependencies.defaults) {
+            ChannelNotificationSeenStore.markSeen(ids: feedIDs, for: id, defaults: dependencies.defaults)
+            return true
+        }
+        let seen = ChannelNotificationSeenStore.seenIDs(for: id, defaults: dependencies.defaults)
+        let newIDs = ChannelNotificationSeenStore.newVideoIDs(feedIDs: feedIDs, seen: seen)
+        if !newIDs.isEmpty {
+            let byID = Dictionary(
+                result.videos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let capped = Array(newIDs.prefix(maxNotificationsPerChannel))
+            for (index, videoID) in capped.enumerated() {
+                let video = byID[videoID]
+                dependencies.postNotification(
+                    ChannelNotificationPayload(
+                        identifier: "channel-upload-\(videoID)",
+                        title: channelTitle,
+                        body: video?.title ?? String(localized: "New video", bundle: .module),
+                        videoID: videoID,
+                        channelID: id,
+                        index: index
+                    )
+                )
+            }
+            ChannelNotificationSeenStore.addUnread(capped.count, defaults: dependencies.defaults)
+            dependencies.applyBadge(ChannelNotificationSeenStore.unreadCount(defaults: dependencies.defaults))
+            notificationLog.notice(
+                "channel \(id, privacy: .public) → \(newIDs.count, privacy: .public) new upload(s)"
+            )
+        }
+        ChannelNotificationSeenStore.markSeen(ids: feedIDs, for: id, defaults: dependencies.defaults)
+        return true
+    }
+
+    // MARK: - Tap handling
+
+    static func recordPendingTap(_ tap: ChannelNotificationTap, appGroupDefaults: UserDefaults?) {
+        guard let videoID = tap.videoID, let appGroupDefaults else { return }
+        appGroupDefaults.set(videoID, forKey: pendingVideoIDKey)
+        appGroupDefaults.synchronize()
+    }
+
+    static func postOpenVideoNotification(
+        for tap: ChannelNotificationTap,
+        center: NotificationCenter = .default
+    ) {
+        guard let videoID = tap.videoID, !videoID.isEmpty else { return }
+        var userInfo: [AnyHashable: Any] = ["videoId": videoID]
+        if let channelID = tap.channelID, !channelID.isEmpty {
+            userInfo["channelId"] = channelID
+        }
+        center.post(name: .tufeinOpenVideoFromNotification, object: nil, userInfo: userInfo)
+    }
+
+    static func completeNotificationTap(
+        _ tap: ChannelNotificationTap,
+        dependencies: ChannelNotificationDependencies
+    ) async {
+        ChannelNotificationSeenStore.resetUnread(defaults: dependencies.defaults)
+        dependencies.applyBadge(0)
+        await dependencies.clearDelivered(tap.channelID, tap.requestIdentifier)
+    }
+
+    /// Handles a notification tap's userInfo end-to-end. Kept internal + injectable so
+    /// unit tests can verify unread/badge/delivered cleanup without UserNotifications.
+    static func handleTap(
+        userInfo: [AnyHashable: Any],
+        threadIdentifier: String? = nil,
+        requestIdentifier: String? = nil,
+        dependencies: ChannelNotificationDependencies,
+        appGroupDefaults: UserDefaults? = nil,
+        notificationCenter: NotificationCenter = .default
+    ) async -> ChannelNotificationTap? {
+        guard
+            let tap = ChannelNotificationTap(
+                userInfo: userInfo, threadIdentifier: threadIdentifier, requestIdentifier: requestIdentifier)
+        else { return nil }
+        recordPendingTap(tap, appGroupDefaults: appGroupDefaults)
+        postOpenVideoNotification(for: tap, center: notificationCenter)
+        await completeNotificationTap(tap, dependencies: dependencies)
+        return tap
+    }
+
+    // MARK: - System center helpers
+
+    static func scheduleNotification(_ payload: ChannelNotificationPayload) {
+        #if canImport(UserNotifications)
+        let request = UNNotificationRequest(
+            identifier: payload.identifier,
+            content: notificationContent(for: payload),
+            trigger: UNTimeIntervalNotificationTrigger(
+                timeInterval: TimeInterval(1 + payload.index), repeats: false)
+        )
+        UNUserNotificationCenter.current().add(request)
+        #endif
+    }
+
+    #if canImport(UserNotifications)
+    static func notificationContent(for payload: ChannelNotificationPayload) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = payload.title
+        content.body = payload.body
+        content.sound = .default
+        content.threadIdentifier = payload.channelID
+        content.userInfo = ["videoId": payload.videoID, "channelId": payload.channelID]
+        return content
+    }
+    #endif
+
+    static func applyBadgeCount(_ count: Int) {
         #if canImport(UserNotifications)
         Task {
             try? await UNUserNotificationCenter.current().setBadgeCount(count)
@@ -96,56 +385,52 @@ public enum ChannelNotificationService {
         #endif
     }
 
-    private static func pollChannel(id: String, title: String) async {
-        guard let url = URL(string: "https://www.youtube.com/feeds/videos.xml?channel_id=\(id)") else { return }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return }
-        let result = parseYouTubeRSS(data, channelId: id)
-        let feedIDs = result.videos.map(\.id)
-        guard !feedIDs.isEmpty else { return }
-
-        let channelTitle = result.channelName ?? title
-        if !ChannelNotificationSeenStore.hasBaseline(for: id) {
-            ChannelNotificationSeenStore.markSeen(ids: feedIDs, for: id)
-            return
+    static func clearDeliveredNotifications(channelID: String?, requestIdentifier: String?) async {
+        #if canImport(UserNotifications)
+        let center = UNUserNotificationCenter.current()
+        var identifiers = Set<String>()
+        if let requestIdentifier, !requestIdentifier.isEmpty {
+            identifiers.insert(requestIdentifier)
         }
-        let seen = ChannelNotificationSeenStore.seenIDs(for: id)
-        let newIDs = ChannelNotificationSeenStore.newVideoIDs(feedIDs: feedIDs, seen: seen)
-        if !newIDs.isEmpty {
-            let byID = Dictionary(uniqueKeysWithValues: result.videos.map { ($0.id, $0) })
-            for (index, videoID) in newIDs.prefix(maxNotificationsPerChannel).enumerated() {
-                let video = byID[videoID]
-                postNotification(
-                    identifier: "channel-upload-\(videoID)",
-                    title: channelTitle,
-                    body: video?.title ?? String(localized: "New video", bundle: .module),
-                    videoID: videoID,
-                    index: index
-                )
+        if let channelID, !channelID.isEmpty {
+            let delivered = await center.deliveredNotifications()
+            for notification in delivered {
+                let content = notification.request.content
+                if content.threadIdentifier == channelID
+                    || (content.userInfo["channelId"] as? String) == channelID
+                {
+                    identifiers.insert(notification.request.identifier)
+                }
             }
-            ChannelNotificationSeenStore.addUnread(min(newIDs.count, maxNotificationsPerChannel))
-            applyBadgeCount(ChannelNotificationSeenStore.unreadCount())
-            notificationLog.notice(
-                "channel \(id, privacy: .public) → \(newIDs.count, privacy: .public) new upload(s)"
-            )
         }
-        ChannelNotificationSeenStore.markSeen(ids: feedIDs, for: id)
+        if !identifiers.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: Array(identifiers))
+        }
+        #endif
     }
 
-    private static func postNotification(
-        identifier: String, title: String, body: String, videoID: String, index: Int
-    ) {
+    static func currentPermissionStatus() async -> ChannelNotificationPermissionStatus {
         #if canImport(UserNotifications)
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        content.userInfo = ["videoId": videoID]
-        // Short stagger so multiple new uploads from one poll don't collide.
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(1 + index), repeats: false)
-        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(request)
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined: return .notDetermined
+        case .denied: return .denied
+        case .authorized: return .authorized
+        case .provisional: return .provisional
+        case .ephemeral: return .ephemeral
+        @unknown default: return .unknown
+        }
+        #else
+        return .notDetermined
+        #endif
+    }
+
+    static func requestSystemAuthorization() async -> Bool {
+        #if canImport(UserNotifications)
+        let center = UNUserNotificationCenter.current()
+        return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        #else
+        return false
         #endif
     }
 }

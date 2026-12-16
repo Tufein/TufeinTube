@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+import os
+
+private let searchLog = Logger(subsystem: appSubsystem, category: "SearchViewModel")
 
 // MARK: - SearchViewModel
 //
@@ -10,8 +13,16 @@ import Observation
 public final class SearchViewModel {
 
     public var query: String = ""
-    public var filter: SearchFilter = .default
+    public var filter: SearchFilter {
+        didSet {
+            guard filter != oldValue else { return }
+            filterStore.save(filter)
+        }
+    }
     public private(set) var results: [Video] = []
+    public private(set) var channels: [Channel] = []
+    public private(set) var playlists: [PlaylistInfo] = []
+    public private(set) var didYouMean: String?
     public private(set) var suggestions: [String] = []
     public private(set) var history: [SearchHistoryEntry] = []
     public private(set) var isLoading: Bool = false
@@ -19,8 +30,9 @@ public final class SearchViewModel {
 
     private let api: any InnerTubeAPIProtocol
     private let historyStore: SearchHistoryStore
+    private let filterStore: SearchFilterStore
     private var nextPageToken: String?
-    private var searchTask: Task<Void, Never>?
+    var searchTask: Task<Void, Never>?
     private var suggestTask: Task<Void, Never>?
     private var hideObserverTasks: [Task<Void, Never>] = []
 
@@ -37,39 +49,62 @@ public final class SearchViewModel {
         return history.filter { $0.query.localizedCaseInsensitiveContains(query) }
     }
 
-    public init(api: any InnerTubeAPIProtocol = InnerTubeAPI(), historyStore: SearchHistoryStore = .shared) {
+    public init(
+        api: any InnerTubeAPIProtocol = InnerTubeAPI(),
+        historyStore: SearchHistoryStore = .shared,
+        filterStore: SearchFilterStore = .shared
+    ) {
         self.api = api
         self.historyStore = historyStore
+        self.filterStore = filterStore
+        self.filter = filterStore.load()
         suggestions = Self.recommendedTerms
         Task { await loadHistory() }
         observeFeedHideNotifications()
     }
 
+    /// Whether another page is available for the current search.
+    public var hasMore: Bool { nextPageToken != nil }
+
+    /// Awaits the currently scheduled search task. Intended for tests so they can
+    /// avoid timing sleeps while the Task-based public API stays unchanged.
+    func waitForSearch() async {
+        await searchTask?.value
+    }
+
     /// Call from `.task(id: query)` in the view to debounce live suggestions.
     /// When `q` is empty, restores the recommended terms immediately.
-    public func updateSuggestions(for q: String) async {
-        print("[Suggestions] updateSuggestions called, q='\(q)'")
-        if q.isEmpty {
-            print("[Suggestions] Empty query — restoring recommendedTerms")
+    public func updateSuggestions(for queryText: String) async {
+        searchLog.debug("updateSuggestions q='\(queryText, privacy: .public)'")
+        if queryText.isEmpty {
+            searchLog.debug("Empty query — restoring recommended terms")
             suggestions = Self.recommendedTerms
             return
         }
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else {
-            print("[Suggestions] Task cancelled before fetch")
+            searchLog.debug("Suggestions task cancelled before fetch")
             return
         }
-        fetchSuggestions(for: q)
+        fetchSuggestions(for: queryText)
     }
 
     public func search() {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        startSearch(query: trimmed)
+        Task { await recordSearch(trimmed) }
+    }
+
+    /// Runs a fresh search for `trimmed`, clearing the previous page synchronously.
+    private func startSearch(query trimmed: String) {
         results = []
+        channels = []
+        playlists = []
+        didYouMean = nil
         nextPageToken = nil
         searchTask?.cancel()
         searchTask = Task { await performSearch(query: trimmed, filter: filter) }
-        Task { await recordSearch(trimmed) }
     }
 
     // MARK: - History management
@@ -104,51 +139,74 @@ public final class SearchViewModel {
     /// Apply a new filter and re-run the current search immediately.
     public func applyFilter(_ newFilter: SearchFilter) {
         filter = newFilter
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        results = []
-        nextPageToken = nil
-        searchTask?.cancel()
-        searchTask = Task { await performSearch(query: query, filter: filter) }
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        startSearch(query: trimmed)
+    }
+
+    /// Applies the did-you-mean correction: replaces the query, runs the
+    /// suggested search and records it in history.
+    public func applyDidYouMean() {
+        guard let suggestion = didYouMean?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !suggestion.isEmpty
+        else { return }
+        query = suggestion
+        startSearch(query: suggestion)
+        Task { await recordSearch(suggestion) }
     }
 
     public func loadMore() {
         guard let token = nextPageToken, !isLoading else { return }
-        searchTask = Task { await performSearch(query: query, continuationToken: token, filter: filter) }
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        searchTask = Task {
+            await performSearch(query: trimmed, continuationToken: token, filter: filter)
+        }
     }
 
-    private func performSearch(query: String, continuationToken: String? = nil, filter: SearchFilter = .default) async {
+    private func performSearch(
+        query: String, continuationToken: String? = nil, filter: SearchFilter = .default
+    ) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            let group = try await retryWithBackoff(label: "SearchVM") {
-                try await api.search(query: query, continuationToken: continuationToken, filter: filter)
+            let page = try await retryWithBackoff(label: "SearchVM") {
+                try await api.searchAll(query: query, continuationToken: continuationToken, filter: filter)
             }
+            guard !Task.isCancelled else { return }
             if continuationToken == nil {
-                results = group.videos
+                results = page.videos
+                channels = page.channels
+                playlists = page.playlists
+                didYouMean = page.didYouMean
             } else {
-                results.append(contentsOf: group.videos)
+                results.append(contentsOf: page.videos)
+                channels.append(contentsOf: page.channels)
+                playlists.append(contentsOf: page.playlists)
+                if let correction = page.didYouMean, !correction.isEmpty {
+                    didYouMean = correction
+                }
             }
-            nextPageToken = group.nextPageToken
+            nextPageToken = page.nextPageToken
         } catch {
             if !Task.isCancelled { self.error = error }
         }
     }
 
     private func fetchSuggestions(for query: String) {
-        print("[Suggestions] fetchSuggestions spawning task for q='\(query)'")
+        searchLog.debug("fetchSuggestions spawning task for q='\(query, privacy: .public)'")
         suggestTask?.cancel()
         suggestTask = Task {
             do {
-                let s = try await api.fetchSearchSuggestions(query: query)
+                let fetched = try await api.fetchSearchSuggestions(query: query)
                 guard !Task.isCancelled else {
-                    print("[Suggestions] Task cancelled after fetch")
+                    searchLog.debug("Suggestions task cancelled after fetch")
                     return
                 }
-                let result = s.isEmpty ? Self.recommendedTerms : s
-                print("[Suggestions] Setting \(result.count) suggestions")
+                let result = fetched.isEmpty ? Self.recommendedTerms : fetched
+                searchLog.debug("Setting \(result.count, privacy: .public) suggestions")
                 suggestions = result
             } catch {
-                print("[Suggestions] fetchSearchSuggestions threw: \(error)")
+                searchLog.error("fetchSearchSuggestions threw: \(error.localizedDescription, privacy: .public)")
                 if !Task.isCancelled { suggestions = Self.recommendedTerms }
             }
         }
@@ -169,6 +227,7 @@ public final class SearchViewModel {
                 for await note in NotificationCenter.default.notifications(named: .hideChannelFromFeed) {
                     guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
                     self.results.removeAll { $0.channelId == channelId }
+                    self.channels.removeAll { $0.id == channelId }
                 }
             })
     }

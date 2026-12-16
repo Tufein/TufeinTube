@@ -17,11 +17,11 @@ import Foundation
 //   field 2 (type):       varint — VideoType raw value  (0 = omit)
 //   field 3 (duration):   varint — Duration raw value   (0 = omit)
 
-public struct SearchFilter: Sendable, Equatable {
+public struct SearchFilter: Sendable, Equatable, Codable {
 
     // MARK: - Nested enums (mirror Android Constants)
 
-    public enum SortOrder: Int, CaseIterable, Sendable {
+    public enum SortOrder: Int, CaseIterable, Codable, Sendable {
         case relevance = 0  // default — no param emitted
         case rating = 1
         case uploadDate = 2
@@ -37,7 +37,7 @@ public struct SearchFilter: Sendable, Equatable {
         }
     }
 
-    public enum UploadDate: Int, CaseIterable, Sendable {
+    public enum UploadDate: Int, CaseIterable, Codable, Sendable {
         case anytime = 0  // default — no param emitted
         case lastHour = 1
         case today = 2
@@ -57,7 +57,7 @@ public struct SearchFilter: Sendable, Equatable {
         }
     }
 
-    public enum VideoType: Int, CaseIterable, Sendable {
+    public enum VideoType: Int, CaseIterable, Codable, Sendable {
         case any = 0  // default — no param emitted
         case video = 1
         case channel = 2
@@ -75,7 +75,7 @@ public struct SearchFilter: Sendable, Equatable {
         }
     }
 
-    public enum Duration: Int, CaseIterable, Sendable {
+    public enum Duration: Int, CaseIterable, Codable, Sendable {
         case any = 0  // default — no param emitted
         case short = 1  // < 4 min
         case medium = 2  // 4 – 20 min

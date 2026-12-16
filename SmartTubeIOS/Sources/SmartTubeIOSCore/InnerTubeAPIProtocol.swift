@@ -45,6 +45,8 @@ public protocol InnerTubeAPIProtocol: AnyObject, Sendable {
 
     // MARK: Search
     func search(query: String, continuationToken: String?, filter: SearchFilter) async throws -> VideoGroup
+    /// Search 2.0: returns videos, channels, playlists, continuation and did-you-mean together.
+    func searchAll(query: String, continuationToken: String?, filter: SearchFilter) async throws -> SearchResultsPage
     func fetchSearchSuggestions(query: String) async throws -> [String]
 
     // MARK: Playlist
@@ -93,6 +95,22 @@ public extension InnerTubeAPIProtocol {
     /// Searches using default filter and no continuation.
     func search(query: String) async throws -> VideoGroup {
         try await search(query: query, continuationToken: nil, filter: .default)
+    }
+
+    /// Searches using default filter and no continuation (Search 2.0).
+    func searchAll(query: String) async throws -> SearchResultsPage {
+        try await searchAll(query: query, continuationToken: nil, filter: .default)
+    }
+
+    /// Default adapter for existing test doubles and third-party conformers that only
+    /// implement the legacy `search(query:continuationToken:filter:)` method.
+    func searchAll(
+        query: String,
+        continuationToken: String?,
+        filter: SearchFilter
+    ) async throws -> SearchResultsPage {
+        let group = try await search(query: query, continuationToken: continuationToken, filter: filter)
+        return SearchResultsPage(videos: group.videos, nextPageToken: group.nextPageToken)
     }
 
     // Default channel-tab implementations keep lightweight test doubles compiling;

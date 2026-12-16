@@ -47,6 +47,9 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     /// Thrown only by `fetchChannelVideos`, so a test can fail the Videos tab while Home succeeds.
     var channelVideosError: Error?
     var searchResult: VideoGroup = VideoGroup(title: "Search", videos: [])
+    var searchAllResult: SearchResultsPage?
+    var searchAllHandler: ((String, String?, SearchFilter) -> SearchResultsPage)?
+    var searchAllCallCount = 0
     var suggestionsResult: [String] = []
     var playlistVideosResult: VideoGroup = VideoGroup(title: "Playlist", videos: [])
     var errorToThrow: Error? = nil
@@ -163,6 +166,19 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
         return searchResult
     }
 
+    func searchAll(
+        query: String, continuationToken: String?, filter: SearchFilter
+    ) async throws -> SearchResultsPage {
+        // Record alongside the legacy call name so existing SearchViewModel tests that
+        // count `search` calls keep passing while Search 2.0 assertions use the counter.
+        calls.append(Call(method: "search", args: [query, continuationToken ?? "nil"]))
+        searchAllCallCount += 1
+        if let e = errorToThrow { throw e }
+        if let handler = searchAllHandler { return handler(query, continuationToken, filter) }
+        if let page = searchAllResult { return page }
+        return SearchResultsPage(videos: searchResult.videos, nextPageToken: searchResult.nextPageToken)
+    }
+
     func fetchSearchSuggestions(query: String) async throws -> [String] {
         calls.append(Call(method: "fetchSearchSuggestions", args: [query]))
         if let e = errorToThrow { throw e }
@@ -264,7 +280,11 @@ private func makeVideo(_ id: String) -> Video {
 /// search-history entries across the suite.
 @MainActor
 private func makeSearchViewModel(api: any InnerTubeAPIProtocol) -> SearchViewModel {
-    SearchViewModel(api: api, historyStore: SearchHistoryStore(suiteName: "test-\(UUID().uuidString)"))
+    SearchViewModel(
+        api: api,
+        historyStore: SearchHistoryStore(suiteName: "test-\(UUID().uuidString)"),
+        filterStore: SearchFilterStore(suiteName: "test-filter-\(UUID().uuidString)")
+    )
 }
 
 // MARK: - HomeViewModelTests
