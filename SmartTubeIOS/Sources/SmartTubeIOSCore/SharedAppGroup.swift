@@ -4,8 +4,11 @@ import Foundation
 //
 // Single source of truth for the App Group identifier and the UserDefaults keys
 // shared by the app, the Share Extension, the Safari Extension and the widget.
-// Keep this value in sync with the `com.apple.security.application-groups`
-// entitlements of every target that touches the shared container.
+// Note: the `com.apple.security.application-groups` entitlement is intentionally
+// NOT enabled in this fork's Personal Team configuration (those provisioning
+// profiles lack the App Groups capability and device builds must stay green).
+// Callers therefore treat the shared container as optional and fall back to
+// URL schemes / in-app state when `defaults` is nil.
 
 public enum SharedAppGroup {
     public static let identifier = "group.com.void.smarttube"
