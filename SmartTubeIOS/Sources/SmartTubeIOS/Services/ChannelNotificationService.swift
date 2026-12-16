@@ -101,7 +101,7 @@ extension ChannelNotificationDependencies {
     }
 }
 
-#if canImport(UserNotifications)
+#if canImport(UserNotifications) && !os(tvOS)
 /// Notification center delegate: shows banners in the foreground, routes taps to the
 /// app's deep-link handling, stores the pending video ID for cold-start delivery and
 /// clears the notification thread/badge when a notification is tapped.
@@ -354,7 +354,7 @@ public enum ChannelNotificationService {
     // MARK: - System center helpers
 
     static func scheduleNotification(_ payload: ChannelNotificationPayload) {
-        #if canImport(UserNotifications)
+        #if canImport(UserNotifications) && !os(tvOS)
         let request = UNNotificationRequest(
             identifier: payload.identifier,
             content: notificationContent(for: payload),
@@ -365,7 +365,7 @@ public enum ChannelNotificationService {
         #endif
     }
 
-    #if canImport(UserNotifications)
+    #if canImport(UserNotifications) && !os(tvOS)
     static func notificationContent(for payload: ChannelNotificationPayload) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = payload.title
@@ -378,7 +378,7 @@ public enum ChannelNotificationService {
     #endif
 
     static func applyBadgeCount(_ count: Int) {
-        #if canImport(UserNotifications)
+        #if canImport(UserNotifications) && !os(tvOS)
         Task {
             try? await UNUserNotificationCenter.current().setBadgeCount(count)
         }
@@ -386,7 +386,7 @@ public enum ChannelNotificationService {
     }
 
     static func clearDeliveredNotifications(channelID: String?, requestIdentifier: String?) async {
-        #if canImport(UserNotifications)
+        #if canImport(UserNotifications) && !os(tvOS)
         let center = UNUserNotificationCenter.current()
         var identifiers = Set<String>()
         if let requestIdentifier, !requestIdentifier.isEmpty {
@@ -410,7 +410,7 @@ public enum ChannelNotificationService {
     }
 
     static func currentPermissionStatus() async -> ChannelNotificationPermissionStatus {
-        #if canImport(UserNotifications)
+        #if canImport(UserNotifications) && !os(tvOS)
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         switch settings.authorizationStatus {
         case .notDetermined: return .notDetermined
@@ -426,7 +426,7 @@ public enum ChannelNotificationService {
     }
 
     static func requestSystemAuthorization() async -> Bool {
-        #if canImport(UserNotifications)
+        #if canImport(UserNotifications) && !os(tvOS)
         let center = UNUserNotificationCenter.current()
         return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         #else

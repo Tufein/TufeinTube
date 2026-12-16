@@ -679,7 +679,8 @@ public actor VideoPreloadCache {
         // Lightweight TOS warm-up: only the data types the watch page actually
         // consumes up front (related videos/chapters + sponsor skips), plus
         // DeArrow branding when the user enabled it and the network allows it.
-        let allowedBase = includePlayerInfo
+        let allowedBase =
+            includePlayerInfo
             ? allowedPrefetchDataTypes
             : allowedPrefetchDataTypes.intersection(["nextInfo", "sponsorSegments"])
         let allowed: Set<String> =

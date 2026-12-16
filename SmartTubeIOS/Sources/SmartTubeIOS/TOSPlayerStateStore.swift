@@ -203,6 +203,9 @@ public final class TOSPlayerStateStore {
             startTime: 0, isIncognito: incognito, viewCount: video.viewCount,
             publishedTimeText: video.publishedTimeText, publishedAt: video.publishedAt,
             videoDescription: video.description, api: api)
+        #if os(iOS)
+        newVM.isLive = video.isLive
+        #endif
         newVM.seenVideoIds = seenVideoIds
         newVM.setNavigationContext(hasPrevious: !history.isEmpty)
         // Wire swipe-navigation callbacks here (not in TOSPlayerView.onAppear) so

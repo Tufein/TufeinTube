@@ -163,7 +163,8 @@ final class VideoDiskCache: @unchecked Sendable {
     func stats() -> VideoDiskCacheStats {
         queue.sync {
             let fm = FileManager.default
-            guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey]) else {
+            guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey])
+            else {
                 return VideoDiskCacheStats(
                     byType: [:], totalFiles: 0, totalBytes: 0, maxBytes: Self.maxBytes)
             }

@@ -33,6 +33,14 @@ struct ReturnYouTubeDislikeSettingsSection: View {
                 }
                 .accessibilityIdentifier(AccessibilityID.Settings.rydRatioStylePicker)
             }
+            if filter.includes(section, row: "Service Health") {
+                NavigationLink {
+                    ServiceHealthView()
+                } label: {
+                    Label("Service Health", systemImage: "heart.text.square")
+                }
+                .accessibilityIdentifier("settings.serviceHealthLink")
+            }
             SettingsResetButton(section: .returnYouTubeDislike, action: onReset)
         } header: {
             Text(section.title)

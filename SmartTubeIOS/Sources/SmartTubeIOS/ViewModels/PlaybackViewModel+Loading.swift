@@ -331,17 +331,10 @@ extension PlaybackViewModel {
         #if canImport(UIKit)
         UIApplication.shared.isIdleTimerDisabled = false
         updateNowPlayingPlayback()
-        // Deregister from the global command center so a suspended VM never
-        // handles lock screen Play while another VM is the active player.
-        let center = MPRemoteCommandCenter.shared()
-        center.playCommand.removeTarget(nil)
-        center.pauseCommand.removeTarget(nil)
-        center.togglePlayPauseCommand.removeTarget(nil)
-        center.skipForwardCommand.removeTarget(nil)
-        center.skipBackwardCommand.removeTarget(nil)
-        center.changePlaybackPositionCommand.removeTarget(nil)
-        center.nextTrackCommand.removeTarget(nil)
-        center.previousTrackCommand.removeTarget(nil)
+        // Deregister from the shared command coordinator so a suspended VM never
+        // handles lock screen Play while another VM is the active player, without
+        // wiping another player's handlers.
+        NowPlayingCommandCenter.unregister(owner: .standard)
         #endif
     }
 
@@ -1276,15 +1269,7 @@ extension PlaybackViewModel {
         #if canImport(UIKit)
         UIApplication.shared.isIdleTimerDisabled = false
         clearNowPlayingInfo()
-        let center = MPRemoteCommandCenter.shared()
-        center.playCommand.removeTarget(nil)
-        center.pauseCommand.removeTarget(nil)
-        center.togglePlayPauseCommand.removeTarget(nil)
-        center.skipForwardCommand.removeTarget(nil)
-        center.skipBackwardCommand.removeTarget(nil)
-        center.changePlaybackPositionCommand.removeTarget(nil)
-        center.nextTrackCommand.removeTarget(nil)
-        center.previousTrackCommand.removeTarget(nil)
+        NowPlayingCommandCenter.unregister(owner: .standard)
         #endif
         if let obs = audioSessionObserver {
             NotificationCenter.default.removeObserver(obs)

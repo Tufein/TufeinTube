@@ -173,7 +173,6 @@ public struct PlaylistView: View {
                         #if os(tvOS)
                         VideoCardView(
                             video: video, compact: true, currentPlaylistId: playlistId,
-                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video),
                             onSelect: {
                                 Task { @MainActor in
                                     let captured = displayVideos
@@ -182,7 +181,8 @@ public struct PlaylistView: View {
                                         video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
                                     selectedVideo = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
                                 }
-                            }
+                            },
+                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
                         )
                         .padding(.horizontal)
                         .padding(.vertical, 6)
@@ -229,7 +229,6 @@ public struct PlaylistView: View {
                             ForEach(rowVideos) { video in
                                 VideoCardView(
                                     video: video, compact: false, currentPlaylistId: playlistId,
-                                    onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video),
                                     onSelect: {
                                         Task { @MainActor in
                                             let captured = displayVideos
@@ -240,7 +239,8 @@ public struct PlaylistView: View {
                                             selectedVideo =
                                                 await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
                                         }
-                                    }
+                                    },
+                                    onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
                                 )
                                 .frame(maxWidth: .infinity)
                                 .accessibilityIdentifier("video.card.\(video.id)")

@@ -256,6 +256,9 @@ public struct TOSPlayerView: View {
                 thumbnailURL: video.thumbnailURL, startTime: 0,
                 viewCount: video.viewCount, publishedTimeText: video.publishedTimeText,
                 publishedAt: video.publishedAt, videoDescription: video.description, api: api))
+        #if os(iOS)
+        vm.isLive = video.isLive
+        #endif
         #endif
         // On iOS, TOSPlayerStateStore.play(video:api:) already created the vm
         // before presenting this view. Nothing to do here.

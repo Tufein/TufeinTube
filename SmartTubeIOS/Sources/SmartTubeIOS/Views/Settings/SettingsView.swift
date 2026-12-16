@@ -121,7 +121,9 @@ public struct SettingsView: View {
             }
         }
         .accessibilityIdentifier(AccessibilityID.Settings.form)
+        #if !os(tvOS)
         .scrollContentBackground(.hidden)
+        #endif
         .background(theme.background.ignoresSafeArea())
         #if os(macOS)
         .formStyle(.grouped)

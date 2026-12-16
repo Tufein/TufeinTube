@@ -105,7 +105,8 @@ public struct ContentFilterPolicy: Sendable, Equatable {
         let folded = text.folding(
             options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
             locale: Locale(identifier: "en_US_POSIX"))
-        return folded
+        return
+            folded
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)

@@ -134,6 +134,15 @@ struct CaptionsSettingsSection: View {
                     Text("Caption Background Opacity")
                         .font(.subheadline)
                     HStack(spacing: DesignTokens.Spacing.sm) {
+                        #if os(tvOS)
+                        Picker("Caption Background Opacity", selection: $store.settings.captionStyle.backgroundOpacity)
+                        {
+                            ForEach([0.2, 0.4, 0.6, 0.8, 1.0], id: \.self) { value in
+                                Text("\(Int((value * 100).rounded()))%").tag(value)
+                            }
+                        }
+                        .accessibilityIdentifier(AccessibilityID.Settings.captionOpacitySlider)
+                        #else
                         Slider(
                             value: $store.settings.captionStyle.backgroundOpacity,
                             in: 0.2...1.0,
@@ -148,6 +157,7 @@ struct CaptionsSettingsSection: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(minWidth: 40, alignment: .trailing)
+                        #endif
                     }
                 }
             }

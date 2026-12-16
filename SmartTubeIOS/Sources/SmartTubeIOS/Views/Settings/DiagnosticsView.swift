@@ -20,7 +20,9 @@ struct DiagnosticsView: View {
             Section {
                 Text(service.logText)
                     .font(.caption.monospaced())
-                    .textSelection(.enabled)
+                    #if !os(tvOS)
+                .textSelection(.enabled)
+                    #endif
                     .accessibilityIdentifier(AccessibilityID.Diagnostics.logsText)
                 Button("Refresh Logs") {
                     service.refresh()
@@ -37,6 +39,7 @@ struct DiagnosticsView: View {
                 Text("Tokens, passwords and PINs are redacted before logs are shown or shared.")
             }
 
+            #if !os(tvOS)
             Section {
                 ShareLink(item: service.buildReport(settings: store.settings)) {
                     Label("Share Diagnostics", systemImage: AppSymbol.share)
@@ -45,6 +48,7 @@ struct DiagnosticsView: View {
             } footer: {
                 Text("The report includes app/OS version, analytics state and the redacted log excerpt.")
             }
+            #endif
 
             Section {
                 Button("Clear Caches", role: .destructive) {

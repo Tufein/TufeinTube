@@ -37,7 +37,7 @@ build:
     xcodebuild build -workspace {{workspace}} -scheme SmartTube -destination "platform=iOS Simulator,name={{sim}}" -derivedDataPath {{derived}} CODE_SIGNING_ALLOWED=NO -quiet
 
 build-tvos:
-    xcodebuild build -workspace {{workspace}} -scheme "Smart Tube" -destination "platform=tvOS Simulator,name={{tv_sim}}" -derivedDataPath {{derived}} CODE_SIGNING_ALLOWED=NO -quiet
+    xcodebuild build -workspace {{workspace}} -scheme "Smart Tube" -destination "generic/platform=tvOS Simulator" -derivedDataPath {{derived}} CODE_SIGNING_ALLOWED=NO -quiet
 
 build-macos:
     xcodebuild build -workspace {{workspace}} -scheme SmartTube -destination "platform=macOS" -derivedDataPath {{derived}} CODE_SIGNING_ALLOWED=NO -quiet
