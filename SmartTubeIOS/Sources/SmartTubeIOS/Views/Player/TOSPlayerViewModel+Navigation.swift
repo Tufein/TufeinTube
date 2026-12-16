@@ -66,6 +66,14 @@ extension TOSPlayerViewModel {
     /// `playNext()` already contains the queue-vs-suggestions logic, so this only
     /// needs to add the gating `handlePlaybackEnd()` itself doesn't have.
     func handlePlaybackEnd() {
+        // PL-10: sleep timer armed for "End of Video" stops here instead of
+        // looping, advancing the queue, or autoplaying a suggestion.
+        if sleepTimer.consumeEndOfVideoMode() {
+            setVideoVolume(1.0)
+            pause()
+            tosLog.notice("[sleepTimer] end-of-video stop — suppressing loop/queue/autoplay")
+            return
+        }
         if settings.loopEnabled {
             tosLog.notice("[navigation] handlePlaybackEnd — loop enabled, replaying")
             seekTo(0)

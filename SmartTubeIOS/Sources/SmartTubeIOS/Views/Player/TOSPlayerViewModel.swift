@@ -113,11 +113,46 @@ final class TOSPlayerViewModel: NSObject {
     /// and the checkmark in its picker submenu. Mirrors `PlaybackViewModel.sleepTimerMinutes`.
     let sleepTimer = SleepTimerController()
     var sleepTimerMinutes: Int? { sleepTimer.sleepTimerMinutes }
-    func setSleepTimer(minutes: Int?) {
-        sleepTimer.setSleepTimer(minutes: minutes) { [weak self] in
-            self?.pause()
-            tosLog.notice("[sleepTimer] fired — pausing playback")
+    var sleepTimerMode: SleepTimerMode? { sleepTimer.mode }
+    var sleepTimerRemainingSeconds: Int? { sleepTimer.remainingSeconds }
+    var sleepTimerCountdownLabel: String? { sleepTimer.countdownLabel }
+
+    func setSleepTimer(mode: SleepTimerMode?) {
+        if mode == nil {
+            setVideoVolume(1.0)
+        } else if sleepTimer.mode?.minutes != nil {
+            setVideoVolume(1.0)
         }
+        guard let mode else {
+            sleepTimer.setTimer(mode: nil)
+            return
+        }
+        sleepTimer.setTimer(
+            mode: mode,
+            fadeOutEnabled: settings.sleepTimerFadeOutEnabled,
+            onFade: { [weak self] volume in
+                self?.setVideoVolume(volume)
+            },
+            onFire: { [weak self] in
+                self?.setVideoVolume(1.0)
+                self?.pause()
+                tosLog.notice("[sleepTimer] fired — pausing playback")
+            }
+        )
+    }
+
+    func setSleepTimer(minutes: Int?) {
+        setSleepTimer(mode: minutes.map { .minutes($0) })
+    }
+
+    /// Sets the embedded <video> element's volume (0...1) via the frame-targeted
+    /// JS bridge. Used by the PL-10 sleep-timer fade-out.
+    func setVideoVolume(_ volume: Double) {
+        let clamped = min(1.0, max(0.0, volume))
+        eval(
+            "setVideoVolume(\(String(format: "%.3f", clamped)))",
+            "(function(){var v=document.querySelector('video');if(v){v.volume=\(String(format: "%.3f", clamped));}return {found: !!v, volume: v ? v.volume : null};})();"
+        )
     }
 
     // MARK: - Comments
@@ -559,9 +594,15 @@ final class TOSPlayerViewModel: NSObject {
 
     /// Called from `TOSPlayerView.onAppear`. Mirrors `PlaybackViewModel.updateSettings(_:)`.
     func updateSettings(_ newSettings: AppSettings) {
+        let previousEffectiveSpeed = settings.playbackSpeed
         var effective = newSettings
         effective.playbackSpeed = newSettings.playbackSpeed(forChannelId: channelId)
         settings = effective
+        if abs(previousEffectiveSpeed - effective.playbackSpeed) > 0.001,
+            playerState == .playing || playerState == .buffering
+        {
+            setPlaybackRate(effective.playbackSpeed)
+        }
         refreshIdleTimerForPlayback()
     }
 
@@ -607,6 +648,7 @@ final class TOSPlayerViewModel: NSObject {
     /// paused states are left alone.
     #if os(iOS)
     func handleForeground() {
+        sleepTimer.refresh()
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.webView.setAllMediaPlaybackSuspended(false)

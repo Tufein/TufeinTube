@@ -35,6 +35,8 @@ public struct PlayerView: View {
     @State var showAudioTrackPicker = false
     @State var showSleepTimerPicker = false
     @State var showMoreMenu = false
+    /// VX-06: text field for adding a custom playback speed in the speed picker.
+    @State var customSpeedInput: String = ""
     @State var moreMenuContentHeight: CGFloat = 0
     @State var showDescriptionSheet = false
     @State var showCommentsSheet = false
@@ -69,6 +71,9 @@ public struct PlayerView: View {
     @State var scaleToast: String?
     /// Drives the brief seek-direction toast shown after a double-tap in the left/right zone.
     @State var seekToastMessage: String?
+    /// VX-05: gesture feedback HUD (style-aware) and its auto-dismiss task.
+    @State var gestureHUD: GestureAdjustmentInfo?
+    @State var gestureHUDDismissTask: Task<Void, Never>?
     #endif
     /// Drives the quality-change toast shown after the user picks a resolution.
     @State var qualityToastMessage: String?

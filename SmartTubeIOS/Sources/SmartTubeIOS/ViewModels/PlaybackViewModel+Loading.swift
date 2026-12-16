@@ -164,6 +164,7 @@ extension PlaybackViewModel {
             history.append(prev)
         }
         currentVideo = video
+        syncEffectiveSettings()
         // fix236: Record the intended video at load() time so checkWrongVideoOnFirstPlay()
         // can detect if a stale task swaps currentVideo before readyToPlay fires.
         intendedVideoId = video.id
@@ -252,6 +253,7 @@ extension PlaybackViewModel {
     /// Reactivates the AVAudioSession and resumes the player if it was playing
     /// before the interruption/background transition.
     public func handleForeground() {
+        sleepTimer.refresh()
         guard player.currentItem != nil else { return }
         #if canImport(UIKit)
         do {
@@ -364,6 +366,7 @@ extension PlaybackViewModel {
     }
 
     func loadAsync(video: Video) async {
+        syncEffectiveSettings()
         // Defensive re-establish: guarantees rateObserver is live for every load,
         // even if this view model instance went through suspend() (which
         // invalidates it) and is now loading a different video directly via

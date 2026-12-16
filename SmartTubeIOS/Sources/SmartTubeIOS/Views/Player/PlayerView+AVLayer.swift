@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import SmartTubeIOSCore
 import SwiftUI
 
 #if canImport(UIKit)
@@ -137,11 +138,13 @@ final class PiPDelegate: NSObject, AVPictureInPictureControllerDelegate {
 // MARK: - HoldSpeedBadge
 
 struct HoldSpeedBadge: View {
+    var rate: Double = 2.0
+
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: "forward.fill")
                 .font(.system(size: 20, weight: .semibold))
-            Text("2×")
+            Text(PlaybackSpeedFormatter.shortLabel(for: rate))
                 .font(.system(size: 14, weight: .bold, design: .rounded))
         }
         .foregroundStyle(.white)
@@ -172,6 +175,10 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
     var onLongPressEnd: (() -> Void)?
     var onSwipeDown: (() -> Void)? = nil
     var isEnabled: Bool = true
+    /// Configurable gesture tuning (VX-05).
+    var doubleTapEnabled: Bool = true
+    var longPressEnabled: Bool = true
+    var swipeThreshold: CGFloat = 40
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -226,8 +233,8 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.pan?.isEnabled = isEnabled
         context.coordinator.tap?.isEnabled = isEnabled
-        context.coordinator.doubleTap?.isEnabled = isEnabled
-        context.coordinator.longPress?.isEnabled = isEnabled
+        context.coordinator.doubleTap?.isEnabled = isEnabled && doubleTapEnabled
+        context.coordinator.longPress?.isEnabled = isEnabled && longPressEnabled
     }
 
     final class Coordinator: NSObject {
@@ -236,7 +243,7 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
         weak var tap: UITapGestureRecognizer?
         weak var doubleTap: UITapGestureRecognizer?
         weak var longPress: UILongPressGestureRecognizer?
-        private let minDistance: CGFloat = 40
+        private var minDistance: CGFloat { max(8, parent.swipeThreshold) }
 
         init(_ parent: PlayerSwipeGestureOverlay) { self.parent = parent }
 

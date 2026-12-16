@@ -866,9 +866,7 @@ extension PlayerControlsOverlay {
     // MARK: - Quick-access label helpers
 
     private var speedLabel: String {
-        store.settings.playbackSpeed == 1.0
-            ? "Normal"
-            : String(format: "%.2g", store.settings.playbackSpeed) + "×"
+        PlaybackSpeedFormatter.shortLabel(for: vm.settings.playbackSpeed)
     }
 
     private var qualityLabel: String {
@@ -881,7 +879,7 @@ extension PlayerControlsOverlay {
     }
 
     private var sleepTimerLabel: String {
-        vm.sleepTimerMinutes.map { "\($0) min" } ?? "Off"
+        vm.sleepTimerCountdownLabel ?? "Off"
     }
 
     // MARK: - Single pill button

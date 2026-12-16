@@ -109,16 +109,19 @@ extension PlaybackViewModel {
     }
 
     /// Called when the user begins a long-press on the video surface (controls hidden).
-    /// Temporarily boosts playback to 2× until `endHoldSpeed()` is called.
-    public func beginHoldSpeed() {
-        guard isPlaying, !isHoldingToSpeed else { return }
+    /// Temporarily boosts playback to the configured hold rate (clamped 1×...3×)
+    /// until `endHoldSpeed()` is called. Respects `holdForSpeedEnabled`.
+    public func beginHoldSpeed(rate: Double? = nil) {
+        let policy = GesturePolicy(settings: settings)
+        guard policy.holdForSpeedEnabled, isPlaying, !isHoldingToSpeed else { return }
+        let holdRate = min(3.0, max(1.0, rate ?? policy.clampedHoldRate))
         isHoldingToSpeed = true
-        player.rate = 2.0
-        playerLog.notice("[hold-speed] began — boosting to 2×")
+        player.rate = Float(holdRate)
+        playerLog.notice("[hold-speed] began — boosting to \(holdRate)×")
     }
 
     /// Called when the user lifts their finger after a long-press speed boost.
-    /// Restores playback to the configured speed.
+    /// Restores playback to the effective (per-channel) configured speed.
     public func endHoldSpeed() {
         guard isHoldingToSpeed else { return }
         isHoldingToSpeed = false

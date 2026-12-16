@@ -19,6 +19,10 @@ private let swipeLog = Logger(subsystem: "com.void.smarttube.app", category: "TO
 // scrubber/control-bar drag (which also uses horizontal pans for seeking),
 // `gestureRecognizer(_:shouldReceive:)` only accepts touches starting in the
 // top `verticalActivationFraction` of the screen.
+//
+// VX-05 extends this overlay with window-level double-tap seek and
+// hold-for-speed recognizers. All recognizers have `cancelsTouchesInView=false`
+// and recognize simultaneously so YouTube's embedded controls keep working.
 
 #if os(iOS)
 struct TOSSwipeNavigationOverlay: UIViewRepresentable {
@@ -41,7 +45,18 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
     /// direction) is what lets this coexist with the existing swipe-right = playPrevious
     /// gesture instead of replacing it everywhere.
     var onEdgeSwipeExit: (() -> Void)? = nil
+    /// VX-05: normalized (0...1) horizontal double-tap location.
+    var onDoubleTap: ((CGFloat) -> Void)?
+    /// VX-05: hold-for-speed begin/end callbacks.
+    var onLongPressStart: (() -> Void)?
+    var onLongPressEnd: (() -> Void)?
     var isEnabled: Bool = true
+    var doubleTapEnabled: Bool = true
+    var longPressEnabled: Bool = true
+    /// Outer fraction of the width used for brightness/volume drags.
+    var edgeZoneFraction: CGFloat = 0.2
+    /// Horizontal/vertical swipe distance threshold in points.
+    var swipeThreshold: CGFloat = 40
     /// Touches below this fraction of the screen height are ignored, leaving
     /// YouTube's bottom scrubber/control-bar free to handle horizontal drags.
     var verticalActivationFraction: CGFloat = 0.75
@@ -65,19 +80,36 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
         pan.delegate = context.coordinator
         context.coordinator.pan = pan
 
-        view.managedGestureRecognizers = [pan]
+        let doubleTap = UITapGestureRecognizer(
+            target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.cancelsTouchesInView = false
+        doubleTap.delegate = context.coordinator
+        context.coordinator.doubleTap = doubleTap
+
+        let longPress = UILongPressGestureRecognizer(
+            target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
+        longPress.minimumPressDuration = 0.4
+        longPress.cancelsTouchesInView = false
+        longPress.delegate = context.coordinator
+        context.coordinator.longPress = longPress
+
+        view.managedGestureRecognizers = [pan, doubleTap, longPress]
         return view
     }
 
     func updateUIView(_ uiView: PassthroughGestureView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.pan?.isEnabled = isEnabled
+        context.coordinator.doubleTap?.isEnabled = isEnabled && doubleTapEnabled
+        context.coordinator.longPress?.isEnabled = isEnabled && longPressEnabled
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: TOSSwipeNavigationOverlay
         weak var pan: UIPanGestureRecognizer?
-        private let minDistance: CGFloat = 40
+        weak var doubleTap: UITapGestureRecognizer?
+        weak var longPress: UILongPressGestureRecognizer?
         /// Fixed at gesture `.began` from the touch's initial x — which half of the
         /// screen a vertical drag started in doesn't change mid-gesture even if the
         /// finger crosses the midline.
@@ -102,17 +134,22 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            // Pan only fires in the top verticalActivationFraction of the screen.
-            guard gestureRecognizer === pan else { return true }
+            // Gestures only fire in the active player region (top verticalActivationFraction
+            // of the screen, or the explicit player frame on the watch page) so scrolling
+            // in comments / YouTube's bottom scrubber remain untouched.
+            guard gestureRecognizer === pan || gestureRecognizer === doubleTap || gestureRecognizer === longPress
+            else { return true }
             let window = (gestureRecognizer.view as? UIWindow) ?? gestureRecognizer.view?.window
             guard let window else { return true }
             let y = touch.location(in: window).y
             let fraction = parent.verticalActivationFraction
             let limit = parent.verticalActivationHeight ?? window.bounds.height * fraction
             let accept = y <= limit
-            swipeLog.debug(
-                "[shouldReceive] y=\(Int(y)) height=\(Int(window.bounds.height)) fraction=\(fraction, format: .fixed(precision: 2)) → \(accept ? "accept" : "reject")"
-            )
+            if gestureRecognizer === pan {
+                swipeLog.debug(
+                    "[shouldReceive] y=\(Int(y)) height=\(Int(window.bounds.height)) fraction=\(fraction, format: .fixed(precision: 2)) → \(accept ? "accept" : "reject")"
+                )
+            }
             return accept
         }
 
@@ -138,7 +175,10 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
                         // #148: only the outer edge strips adjust brightness/volume; a
                         // vertical drag starting mid-screen commits to "vertical" (so it can't
                         // become a swipe-nav) but leaves verticalDragIsLeftHalf nil → no-op.
-                        switch GestureEdgeZone.zone(forStartX: startX, viewWidth: view.bounds.width) {
+                        switch GestureEdgeZone.zone(
+                            forStartX: startX, viewWidth: view.bounds.width,
+                            edgeFraction: parent.edgeZoneFraction)
+                        {
                         case .left: verticalDragIsLeftHalf = true
                         case .right: verticalDragIsLeftHalf = false
                         case nil: verticalDragIsLeftHalf = nil
@@ -162,9 +202,10 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
                 return
             }
             guard gr.state == .ended else { return }
+            let minDistance = max(8, parent.swipeThreshold)
             guard abs(t.x) > minDistance, abs(t.x) > abs(t.y) else {
                 swipeLog.notice(
-                    "[handlePan] ended — ignored (tx=\(Int(t.x)) ty=\(Int(t.y)) minDist=\(Int(self.minDistance)))")
+                    "[handlePan] ended — ignored (tx=\(Int(t.x)) ty=\(Int(t.y)) minDist=\(Int(minDistance)))")
                 return
             }
             let dir = t.x < 0 ? "LEFT" : "RIGHT"
@@ -178,6 +219,25 @@ struct TOSSwipeNavigationOverlay: UIViewRepresentable {
                 onEdgeSwipeExit()
             } else {
                 parent.onSwipeRight()
+            }
+        }
+
+        @MainActor @objc func handleDoubleTap(_ gr: UITapGestureRecognizer) {
+            guard gr.state == .ended else { return }
+            let view = gr.view
+            let width = view?.bounds.width ?? 1
+            let normalizedX = width > 0 ? gr.location(in: view).x / width : 0.5
+            parent.onDoubleTap?(normalizedX)
+        }
+
+        @MainActor @objc func handleLongPress(_ gr: UILongPressGestureRecognizer) {
+            switch gr.state {
+            case .began:
+                parent.onLongPressStart?()
+            case .ended, .cancelled, .failed:
+                parent.onLongPressEnd?()
+            default:
+                break
             }
         }
     }

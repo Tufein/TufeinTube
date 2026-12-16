@@ -24,6 +24,21 @@ private let pickerLog = CrashlyticsLogger(category: "PlayerMenu")
 
 extension PlayerView {
 
+    /// VX-06: persists the picked quality per channel when the user enabled
+    /// `rememberQualityPerChannel`, and refreshes the view model's effective settings.
+    private func rememberQualityIfNeeded(_ quality: AppSettings.VideoQuality) {
+        guard store.settings.rememberQualityPerChannel else { return }
+        let channelId = vm.currentVideo?.channelId ?? video.channelId
+        guard let channelId, !channelId.isEmpty else { return }
+        var updated = store.settings
+        updated.rememberQuality(quality, forChannelId: channelId)
+        guard updated.channelPreferredQualities[channelId] != store.settings.channelPreferredQualities[channelId] else {
+            return
+        }
+        store.settings = updated
+        vm.updateSettings(updated)
+    }
+
     // MARK: - Quality picker overlay
 
     var qualityPickerOverlay: some View {
@@ -51,6 +66,7 @@ extension PlayerView {
                             pickerLog.notice(
                                 "[qualityPicker] selected Auto (was: \(vm.selectedFormat?.qualityLabel ?? "Auto"))")
                             vm.selectFormat(nil)
+                            rememberQualityIfNeeded(.auto)
                             showQualityPicker = false
                             qualityToastMessage = "Auto quality"
                         } label: {
@@ -78,6 +94,7 @@ extension PlayerView {
                                     "[qualityPicker] selected \(fmt.qualityLabel) (was: \(vm.selectedFormat?.qualityLabel ?? "Auto"))"
                                 )
                                 vm.selectFormat(fmt)
+                                rememberQualityIfNeeded(AppSettings.VideoQuality.from(height: fmt.height) ?? .auto)
                                 showQualityPicker = false
                                 qualityToastMessage = "\(fmt.qualityLabel) · may take up to 30s"
                             } label: {
@@ -159,31 +176,72 @@ extension PlayerView {
                 Divider()
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(AppSettings.availableSpeeds, id: \.self) { (speed: Double) in
-                            Button {
-                                store.settings.playbackSpeed = speed
-                                vm.setPlaybackSpeed(speed)
-                                showSpeedPicker = false
-                            } label: {
-                                HStack {
-                                    Text(speed == 1.0 ? "Normal (1\u{d7})" : "\(speed, specifier: "%.2g")\u{d7}")
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    if abs(store.settings.playbackSpeed - speed) < 0.01 {
-                                        Image(systemName: AppSymbol.checkmark)
-                                            .foregroundStyle(Color.accentColor)
+                        ForEach(store.settings.allAvailableSpeeds, id: \.self) { (speed: Double) in
+                            HStack(spacing: 0) {
+                                Button {
+                                    let channelId = vm.currentVideo?.channelId ?? video.channelId
+                                    store.settings.setPlaybackSpeed(speed, forChannelId: channelId)
+                                    vm.updateSettings(store.settings)
+                                    vm.setPlaybackSpeed(speed)
+                                    showSpeedPicker = false
+                                } label: {
+                                    HStack {
+                                        Text(PlaybackSpeedFormatter.label(for: speed))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        if abs(vm.settings.playbackSpeed - speed) < 0.01 {
+                                            Image(systemName: AppSymbol.checkmark)
+                                                .foregroundStyle(Color.accentColor)
+                                        }
                                     }
+                                    .contentShape(Rectangle())
+                                    .padding(.horizontal)
+                                    .padding(.vertical, 12)
                                 }
-                                .contentShape(Rectangle())
-                                .padding(.horizontal)
-                                .padding(.vertical, 12)
+                                .buttonStyle(.plain)
+                                if !store.settings.isBuiltInPlaybackSpeed(speed) {
+                                    Button {
+                                        var updated = store.settings
+                                        if updated.removeCustomPlaybackSpeed(speed) {
+                                            store.settings = updated
+                                            vm.updateSettings(store.settings)
+                                        }
+                                    } label: {
+                                        Image(systemName: "minus.circle")
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 12)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                            .buttonStyle(.plain)
                             Divider()
                         }
+                        #if !os(tvOS)
+                        HStack(spacing: 8) {
+                            TextField("Custom speed (0.25–3.0)", text: $customSpeedInput)
+                                .textFieldStyle(.roundedBorder)
+                                #if os(iOS)
+                            .keyboardType(.decimalPad)
+                                #endif
+                            Button("Add") {
+                                let normalized = customSpeedInput.replacingOccurrences(of: ",", with: ".")
+                                guard let value = Double(normalized) else { return }
+                                var updated = store.settings
+                                if updated.addCustomPlaybackSpeed(value) {
+                                    store.settings = updated
+                                    vm.updateSettings(store.settings)
+                                    customSpeedInput = ""
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        .padding(.horizontal)
+                        .padding(.vertical, 10)
+                        #endif
                     }
                 }
-                .frame(maxHeight: 320)
+                .frame(maxHeight: 360)
                 #if os(tvOS)
                 .prefersDefaultFocus(in: speedPickerNamespace)
                 .focused($speedPickerFocused)
@@ -228,15 +286,22 @@ extension PlayerView {
                 }
                 Divider()
                 VStack(spacing: 0) {
+                    if let countdown = vm.sleepTimerCountdownLabel {
+                        Text(vm.sleepTimerMode == .endOfVideo ? "End of Video" : "Remaining \(countdown)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
+                        Divider()
+                    }
                     Button {
-                        vm.setSleepTimer(minutes: nil)
+                        vm.setSleepTimer(mode: nil)
                         showSleepTimerPicker = false
                     } label: {
                         HStack {
                             Text("Off")
                                 .foregroundStyle(.primary)
                             Spacer()
-                            if vm.sleepTimerMinutes == nil {
+                            if vm.sleepTimerMode == nil {
                                 Image(systemName: AppSymbol.checkmark)
                                     .foregroundStyle(Color.accentColor)
                             }
@@ -251,16 +316,35 @@ extension PlayerView {
                     .focused($sleepTimerPickerFocused)
                     #endif
                     Divider()
+                    Button {
+                        vm.setSleepTimer(mode: .endOfVideo)
+                        showSleepTimerPicker = false
+                    } label: {
+                        HStack {
+                            Text("End of Video")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if vm.sleepTimerMode == .endOfVideo {
+                                Image(systemName: AppSymbol.checkmark)
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .padding(.horizontal)
+                        .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain)
+                    Divider()
                     ForEach(PlaybackViewModel.sleepTimerOptions, id: \.self) { mins in
                         Button {
-                            vm.setSleepTimer(minutes: mins)
+                            vm.setSleepTimer(mode: .minutes(mins))
                             showSleepTimerPicker = false
                         } label: {
                             HStack {
                                 Text("\(mins) min")
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                if vm.sleepTimerMinutes == mins {
+                                if vm.sleepTimerMode == .minutes(mins) {
                                     Image(systemName: AppSymbol.checkmark)
                                         .foregroundStyle(Color.accentColor)
                                 }
@@ -273,7 +357,7 @@ extension PlayerView {
                         Divider()
                     }
                 }
-                .frame(maxHeight: 320)
+                .frame(maxHeight: 360)
             }
             .frame(maxWidth: moreMenuPortraitWidth)
             .background(.regularMaterial)

@@ -78,7 +78,8 @@ extension PlayerView {
     // property in a separate inference scope (compiler error: "unable to type-check
     // this expression in reasonable time").
     private var playerContentView: some View {
-        GeometryReader { geo in
+        let policy = GesturePolicy(settings: store.settings)
+        return GeometryReader { geo in
             ZStack {
                 Color.black.ignoresSafeArea()
 
@@ -148,18 +149,28 @@ extension PlayerView {
                         if !vm.hasVisibleEndCards { vm.toggleControls() }
                     },
                     onDoubleTap: { normalizedX in
-                        if normalizedX < 1.0 / 3.0 {
-                            vm.seekRelative(seconds: -Double(store.settings.seekBackSeconds))
-                            seekToastMessage = "← \(store.settings.seekBackSeconds)s"
-                        } else if normalizedX > 2.0 / 3.0 {
-                            vm.seekRelative(seconds: Double(store.settings.seekForwardSeconds))
-                            seekToastMessage = "\(store.settings.seekForwardSeconds)s →"
-                        } else {
+                        let action = policy.doubleTapAction(normalizedX: Double(normalizedX))
+                        switch action {
+                        case .seekBack:
+                            let seconds = store.settings.seekBackSeconds
+                            vm.seekRelative(seconds: -Double(seconds))
+                            seekToastMessage = "← \(seconds)s"
+                            showGestureHUD(.seek(label: "← \(seconds)s", forward: false))
+                            GestureHaptics.impact(for: policy)
+                        case .seekForward:
+                            let seconds = store.settings.seekForwardSeconds
+                            vm.seekRelative(seconds: Double(seconds))
+                            seekToastMessage = "\(seconds)s →"
+                            showGestureHUD(.seek(label: "\(seconds)s →", forward: true))
+                            GestureHaptics.impact(for: policy)
+                        case .toggleAspect:
                             let newMode: AppSettings.VideoGravityMode =
                                 store.settings.videoGravityMode == .fit ? .fill : .fit
                             store.settings.videoGravityMode = newMode
                             scaleToast = newMode == .fill ? "Fill" : "Fit"
                             seekToastMessage = newMode == .fill ? "Fill" : "Fit"  // diagnostic: also set seekToast
+                        case .none:
+                            break
                         }
                     },
                     onTwoFingerTap: { vm.toggleStatsForNerds() },
@@ -174,13 +185,19 @@ extension PlayerView {
                     onSwipeCancelled: {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
                     },
-                    onLongPressStart: { vm.beginHoldSpeed() },
+                    onLongPressStart: {
+                        vm.beginHoldSpeed(rate: policy.clampedHoldRate)
+                        if vm.isHoldingToSpeed { GestureHaptics.impact(for: policy) }
+                    },
                     onLongPressEnd: { vm.endHoldSpeed() },
                     onSwipeDown: { store.settings.miniPlayerEnabled ? playerState.minimize() : playerState.stop() },
                     // Disabled during scrubbing so the Slider can claim touches uncontested.
                     // Also disabled when controls are visible so SwiftUI buttons (Menu, etc.)
                     // receive touches directly without UIKit gesture interference.
-                    isEnabled: !vm.isScrubbing && !vm.controlsVisible
+                    isEnabled: !vm.isScrubbing && !vm.controlsVisible,
+                    doubleTapEnabled: policy.doubleTapSeekEnabled,
+                    longPressEnabled: policy.holdForSpeedEnabled,
+                    swipeThreshold: CGFloat(policy.swipeThreshold)
                 )
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
@@ -214,12 +231,19 @@ extension PlayerView {
                     .allowsHitTesting(false)
                 }
 
-                // Hold-to-speed badge — shown while user long-presses to boost to 2×
+                // Hold-to-speed badge — shown while user long-presses to boost speed
                 #if os(iOS) || os(tvOS)
                 if vm.isHoldingToSpeed {
-                    HoldSpeedBadge()
+                    HoldSpeedBadge(rate: policy.clampedHoldRate)
                         .transition(.opacity.combined(with: .scale(scale: 0.85)))
                         .animation(.easeOut(duration: 0.15), value: vm.isHoldingToSpeed)
+                }
+                #endif
+
+                #if os(iOS)
+                if let gestureHUD {
+                    GestureAdjustmentHUD(info: gestureHUD, style: policy.hudStyle)
+                        .transition(.opacity)
                 }
                 #endif
 
@@ -272,7 +296,7 @@ extension PlayerView {
                 if let cue = vm.currentCaptionCue {
                     VStack(spacing: 0) {
                         Spacer()
-                        CaptionCueView(text: cue.text)
+                        CaptionCueView(text: cue.text, style: store.settings.captionStyle)
                             // When controls are visible the scrub bar + bottom controls
                             // occupy ~130pt. Push captions above that area. When controls
                             // are hidden, a small margin from the safe-area bottom is enough.
@@ -653,8 +677,8 @@ extension PlayerView {
             #if os(iOS)
             // On iOS, PlayerStateStore.play(video:) already called vm.load() before
             // presenting. Only sync current user preferences; the video is already loading.
-            vm.setPlaybackSpeed(store.settings.playbackSpeed)
             vm.updateSettings(store.settings)
+            vm.setPlaybackSpeed(vm.settings.playbackSpeed)
             vm.updateAuthToken(authService.accessToken)
             vm.updateSAPISID(authService.sapisid)
             if ProcessInfo.processInfo.arguments.contains("--uitesting-open-more-menu") {
@@ -687,8 +711,8 @@ extension PlayerView {
             } else {
                 vm.load(video: video)
             }
-            vm.setPlaybackSpeed(store.settings.playbackSpeed)
             vm.updateSettings(store.settings)
+            vm.setPlaybackSpeed(vm.settings.playbackSpeed)
             vm.updateAuthToken(authService.accessToken)
             // UI testing only: force-show controls so the test can find player.nextBtn.
             if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
@@ -769,6 +793,18 @@ extension PlayerView {
                 break
             }
         }
+        // VX-06 / PL-04: propagate live settings changes into the view model.
+        .onChange(of: store.settings.audioOnlyMode) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.preferredAudioLanguage) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.preferredCaptionLanguage) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.captionStyle) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.playbackSpeed) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.channelPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.customPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.rememberQualityPerChannel) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.channelPreferredQualities) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.sleepTimerFadeOutEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.holdForSpeedRate) { _, _ in vm.updateSettings(store.settings) }
         #if os(iOS)
         // Create the PiP controller the first time the player actually starts
         // playing — AVPlayer must have a ready item for isPictureInPicturePossible
@@ -940,6 +976,19 @@ extension PlayerView {
         )
         #endif
     }
+
+    #if os(iOS)
+    /// Shows the style-aware gesture HUD briefly (seek feedback on double-tap).
+    func showGestureHUD(_ info: GestureAdjustmentInfo) {
+        gestureHUD = info
+        gestureHUDDismissTask?.cancel()
+        gestureHUDDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.8))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { gestureHUD = nil }
+        }
+    }
+    #endif
 
     // MARK: - Audio-only thumbnail overlay
 

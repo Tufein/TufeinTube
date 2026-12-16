@@ -353,12 +353,8 @@ extension PlayerView {
             HStack {
                 Label("Playback Speed", systemImage: "speedometer")
                 Spacer()
-                Text(
-                    store.settings.playbackSpeed == 1.0
-                        ? "Normal"
-                        : "\(store.settings.playbackSpeed, specifier: "%.2g")×"
-                )
-                .foregroundStyle(.secondary)
+                Text(PlaybackSpeedFormatter.shortLabel(for: vm.settings.playbackSpeed))
+                    .foregroundStyle(.secondary)
             }
             .padding()
             .contentShape(Rectangle())
@@ -493,8 +489,8 @@ extension PlayerView {
             HStack {
                 Label("Sleep Timer", systemImage: "moon.zzz")
                 Spacer()
-                if let mins = vm.sleepTimerMinutes {
-                    Text("\(mins) min")
+                if let countdown = vm.sleepTimerCountdownLabel {
+                    Text(countdown)
                         .foregroundStyle(.secondary)
                 } else {
                     Text("Off")

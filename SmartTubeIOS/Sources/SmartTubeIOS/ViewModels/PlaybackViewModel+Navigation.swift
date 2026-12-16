@@ -115,6 +115,19 @@ extension PlaybackViewModel {
     }
 
     public func handlePlaybackEnd() {
+        // PL-10: sleep timer armed for "End of Video" stops here instead of
+        // looping, advancing the queue, or autoplaying a recommendation.
+        if sleepTimer.consumeEndOfVideoMode() {
+            restoreSleepFadeVolumeIfNeeded()
+            player.pause()
+            isPlaying = false
+            videoEnded = true
+            playerLog.notice("[sleepTimer] end-of-video stop — suppressing loop/queue/autoplay")
+            #if canImport(UIKit)
+            updateNowPlayingPlayback()
+            #endif
+            return
+        }
         if settings.loopEnabled {
             player.seek(to: .zero)
             player.rate = Float(settings.playbackSpeed)

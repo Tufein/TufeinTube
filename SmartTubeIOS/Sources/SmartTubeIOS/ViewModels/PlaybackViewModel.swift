@@ -331,14 +331,59 @@ public final class PlaybackViewModel {
     }
     var controlsTimer: Task<Void, Never>?
     let sleepTimer = SleepTimerController()
-    /// Remaining minutes on the sleep timer (nil = off). Observable so PlayerView can show it.
+    /// Original AVPlayer volume captured before a sleep-timer fade-out, restored
+    /// when the timer fires or is cancelled.
+    @ObservationIgnored var volumeBeforeSleepFade: Float?
+    /// Remaining minutes on the sleep timer (nil = off or end-of-video mode).
+    /// Observable so PlayerView can show it. Compatibility wrapper for
+    /// `sleepTimer.mode`.
     public var sleepTimerMinutes: Int? { sleepTimer.sleepTimerMinutes }
-    public func setSleepTimer(minutes: Int?) {
-        sleepTimer.setSleepTimer(minutes: minutes) { [weak self] in
-            self?.player.pause()
-            self?.isPlaying = false
+    /// Active sleep timer mode (minutes or end-of-video).
+    public var sleepTimerMode: SleepTimerMode? { sleepTimer.mode }
+    /// Remaining seconds for the countdown label (nil when off / end-of-video).
+    public var sleepTimerRemainingSeconds: Int? { sleepTimer.remainingSeconds }
+    public var sleepTimerCountdownLabel: String? { sleepTimer.countdownLabel }
+
+    public func setSleepTimer(mode: SleepTimerMode?) {
+        restoreSleepFadeVolumeIfNeeded()
+        guard let mode else {
+            sleepTimer.setTimer(mode: nil)
+            return
         }
+        sleepTimer.setTimer(
+            mode: mode,
+            fadeOutEnabled: settings.sleepTimerFadeOutEnabled,
+            onFade: { [weak self] volume in
+                guard let self else { return }
+                if self.volumeBeforeSleepFade == nil {
+                    self.volumeBeforeSleepFade = self.player.volume
+                }
+                self.player.volume = (self.volumeBeforeSleepFade ?? 1.0) * Float(volume)
+            },
+            onFire: { [weak self] in
+                guard let self else { return }
+                self.restoreSleepFadeVolumeIfNeeded()
+                self.player.pause()
+                self.isPlaying = false
+                #if canImport(UIKit)
+                self.updateNowPlayingPlayback()
+                #endif
+                playerLog.notice("[sleepTimer] fired — paused playback")
+            }
+        )
     }
+
+    public func setSleepTimer(minutes: Int?) {
+        setSleepTimer(mode: minutes.map { .minutes($0) })
+    }
+
+    /// Restores the AVPlayer volume after a sleep-timer fade.
+    func restoreSleepFadeVolumeIfNeeded() {
+        guard let original = volumeBeforeSleepFade else { return }
+        player.volume = original
+        volumeBeforeSleepFade = nil
+    }
+
     /// Available sleep timer durations in minutes.
     public static let sleepTimerOptions: [Int] = [15, 30, 45, 60]
     /// Position to seek to once the AVPlayerItem is ready.
@@ -435,7 +480,13 @@ public final class PlaybackViewModel {
     /// Injectable queue store; defaults to the app-wide `.shared` queue. Tests use an
     /// isolated `suiteName` instance so parallel suites cannot clear each other's queue.
     let queueStore: CurrentQueueStore
+    /// Effective settings for the current video/channel (per-channel speed and
+    /// quality overrides applied). Kept in sync from `baseSettings` whenever
+    /// settings change or a new video loads.
     public var settings: AppSettings
+    /// Raw persisted settings as supplied by SettingsStore, before per-channel
+    /// overrides are applied into `settings`.
+    var baseSettings: AppSettings
     var hasAuthToken: Bool = false
     var currentAuthToken: String? = nil
 
@@ -451,6 +502,7 @@ public final class PlaybackViewModel {
         self.sponsorBlock = sponsorBlock
         self.deArrow = deArrow
         self.queueStore = queueStore
+        self.baseSettings = settings
         self.settings = settings
 
         // Create managers before any other setup (they hold no back-references yet).
@@ -528,8 +580,27 @@ public final class PlaybackViewModel {
     public var currentVideoId: String? { currentVideo?.id }
 
     public func updateSettings(_ newSettings: AppSettings) {
-        settings = newSettings
-        isAudioOnlyMode = newSettings.audioOnlyMode
+        baseSettings = newSettings
+        syncEffectiveSettings()
+    }
+
+    /// Recomputes `settings` for the current video's channel from the raw
+    /// persisted `baseSettings`, applying per-channel playback speed and
+    /// remembered quality overrides (VX-06). Also live-applies playback speed
+    /// while playing and propagates audio-only mode.
+    func syncEffectiveSettings() {
+        var effective = baseSettings
+        let channelId = currentVideo?.channelId
+        effective.playbackSpeed = baseSettings.playbackSpeed(forChannelId: channelId)
+        effective.preferredQuality = baseSettings.preferredQuality(forChannelId: channelId)
+        settings = effective
+        isAudioOnlyMode = baseSettings.audioOnlyMode
+        if isPlaying && !isHoldingToSpeed {
+            let rate = Float(effective.playbackSpeed)
+            if player.rate != rate {
+                player.rate = rate
+            }
+        }
     }
 }
 
