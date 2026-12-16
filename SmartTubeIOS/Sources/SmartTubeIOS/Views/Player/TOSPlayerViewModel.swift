@@ -621,6 +621,10 @@ final class TOSPlayerViewModel: NSObject {
         // reintroducing the exact bug this method exists to fix.
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
+        // Disarm automatic PiP immediately: playerState is still .playing here
+        // (it updates on the next tick), so syncAutoStart() would keep auto-start
+        // armed. It re-arms on the next playing state change.
+        pictureInPictureController?.setAutoStart(false)
         #endif
         Task {
             await self.webView.pauseAllMediaPlayback()
@@ -937,11 +941,9 @@ final class TOSPlayerViewModel: NSObject {
 
             // Picture in Picture: AVKit PiP sets `window.__tufeinPiPHold` from Swift
             // for the duration of the PiP window (and webkitHiderJS patches the
-            // visibility getters from the same flag). `__tufeinPipEntering` is kept
-            // for compatibility with any in-flight mask window.
+            // visibility getters from the same flag).
             function _inPictureInPicture() {
                 if (window.__tufeinPiPHold === true) return true;
-                if (window.__tufeinPipEntering) return true;
                 var v = document.querySelector('video');
                 return !!(v && v.webkitPresentationMode === 'picture-in-picture');
             }

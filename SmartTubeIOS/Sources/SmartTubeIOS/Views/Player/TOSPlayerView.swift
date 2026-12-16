@@ -276,24 +276,32 @@ public struct TOSPlayerView: View {
                     Color.black.ignoresSafeArea()
 
                     // MARK: WKWebView layer
+                    // Defer the IFrame load until the WKWebView is actually in a visible
+                    // window. The cover-present animation that brings the TOS player onto
+                    // screen (triggered by the --uitesting-deeplink-video arg) sets the
+                    // WKWebView's document.hidden=true while it animates in. YouTube's
+                    // player-config check has a 5s server-side timeout; if the page is
+                    // still hidden when the check runs, it times out → error 153 every
+                    // time. Waiting for the window-ready callback ensures the IFrame loads
+                    // against a visible page.
+                    #if os(iOS)
                     YouTubeWebPlayerView(
                         webView: vm.webView,
                         isPictureInPictureActive: { vm.isPictureInPictureActive },
                         onWindowReady: { [weak vm] in
-                            // Defer the IFrame load until the WKWebView is actually
-                            // in a visible window. The cover-present animation that
-                            // brings the TOS player onto screen (triggered by the
-                            // --uitesting-deeplink-video arg) sets the WKWebView's
-                            // document.hidden=true while it animates in. YouTube's
-                            // player-config check has a 5s server-side timeout; if
-                            // the page is still hidden when the check runs, it
-                            // times out → error 153 every time. Waiting for the
-                            // window-ready callback ensures the IFrame loads
-                            // against a visible page.
                             vm?.startIfNeededWhenWindowReady()
                         }
                     )
                     .ignoresSafeArea()
+                    #else
+                    YouTubeWebPlayerView(
+                        webView: vm.webView,
+                        onWindowReady: { [weak vm] in
+                            vm?.startIfNeededWhenWindowReady()
+                        }
+                    )
+                    .ignoresSafeArea()
+                    #endif
 
                     #if os(iOS)
                     // Keep WebKit visible for YouTube's player checks, but cover its
@@ -1003,9 +1011,18 @@ public struct TOSPlayerView: View {
 #if os(macOS)
 private struct YouTubeWebPlayerView: NSViewRepresentable {
     let webView: WKWebView
+    /// Fires once the view is being hosted so `TOSPlayerViewModel` can start
+    /// loading the embed. Mirrors the iOS representable's parameter; on macOS the
+    /// call is scheduled on the main queue after `makeNSView` returns.
+    let onWindowReady: (() -> Void)?
 
     func makeNSView(context: Context) -> WKWebView {
         webView.autoresizingMask = [.width, .height]
+        if let cb = onWindowReady {
+            DispatchQueue.main.async {
+                cb()
+            }
+        }
         return webView
     }
 
@@ -1087,7 +1104,11 @@ private struct YouTubeWebPlayerView: UIViewRepresentable {
         tosViewLog.notice("[TOSView] YouTubeWebPlayerView.makeUIView called")
         let container = UIView()
         container.backgroundColor = .black
-        attach(to: container)
+        // Do not steal the web view from AVKit's PiP window if a new host view is
+        // created while PiP is active; it re-attaches after PiP stops.
+        if !isPictureInPictureActive() {
+            attach(to: container)
+        }
         // No window-key notification observation here — the window is
         // already key when the WKWebView is added to it (the cover-present
         // animation runs in a key window, not a window that's about to

@@ -52,7 +52,7 @@ struct TOSMiniPlayerView: View {
                         ZStack {
                             TOSMiniPlayerLayerView(
                                 webView: webView,
-                                isPictureInPictureActive: tosState.vm?.isPictureInPictureActive == true)
+                                isPictureInPictureActive: { tosState.vm?.isPictureInPictureActive == true })
                             miniPlayerArtwork()
                         }
                         .frame(width: 88, height: 50)
@@ -157,15 +157,19 @@ struct TOSMiniPlayerView: View {
 /// while minimized. Mirrors MiniPlayerLayerView's transplant pattern for AVPlayer.
 private struct TOSMiniPlayerLayerView: UIViewRepresentable {
     let webView: WKWebView
-    /// True while AVKit Picture-in-Picture owns the web view; `updateUIView` must
-    /// not transplant it back into this container and kill the PiP window.
-    let isPictureInPictureActive: Bool
+    /// Returns true while AVKit Picture-in-Picture owns the web view; neither
+    /// `makeUIView` nor `updateUIView` may transplant it back into this container
+    /// and kill the PiP window. Closure (not a Bool snapshot) so it always reads
+    /// the current state, mirroring the full-screen call site.
+    let isPictureInPictureActive: () -> Bool
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
         container.backgroundColor = .black
         container.clipsToBounds = true
-        attach(to: container)
+        if !isPictureInPictureActive() {
+            attach(to: container)
+        }
         return container
     }
 
@@ -181,7 +185,7 @@ private struct TOSMiniPlayerLayerView: UIViewRepresentable {
                 await stale.pauseAllMediaPlayback()
             }
         }
-        if isPictureInPictureActive { return }
+        if isPictureInPictureActive() { return }
         if webView.superview !== uiView {
             attach(to: uiView)
         }

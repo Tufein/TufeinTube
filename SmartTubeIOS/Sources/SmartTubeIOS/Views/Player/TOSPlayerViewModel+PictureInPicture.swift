@@ -52,8 +52,11 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// the full-screen player and the in-app mini-player.
     private weak var sourceView: UIView?
     /// The WKWebView's host container before it was moved into the PiP view
-    /// controller; used to put it back inline when PiP stops.
-    private weak var returnSuperview: UIView?
+    /// controller; used to put it back inline when PiP stops. Held strongly while
+    /// PiP is active so SwiftUI rebuilds/replacements cannot deallocate the host
+    /// view and leave the web view orphaned with no superview while backgrounded.
+    /// Cleared on stop/failure/teardown.
+    private var returnSuperview: UIView?
     /// KVO observation on `isPictureInPicturePossible` (drives deferred manual start).
     private var pipPossibleObservation: NSKeyValueObservation?
     /// Last requested `canStartPictureInPictureAutomaticallyFromInline` value, kept
@@ -64,6 +67,13 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private var pendingStart = false
     /// True between calling `startPictureInPicture()` and AVKit's first callback.
     private var isStarting = false
+
+    /// True while PiP is active or in the process of starting (including a manual
+    /// start deferred until `isPictureInPicturePossible` flips true). Lets the PiP
+    /// button stop a start that is still in flight instead of ignoring a second tap.
+    var isActiveOrStarting: Bool {
+        isActive || isStarting || pendingStart || (controller?.isPictureInPictureActive ?? false)
+    }
 
     /// Called on the main actor when `isActive` changes; the view model mirrors it
     /// into its observable `isPictureInPictureActive` property.
@@ -242,9 +252,11 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         _ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
-        // Restoring is handled by `pictureInPictureControllerDidStopPictureInPicture`'s
-        // webView transplant back into the host container; report success immediately.
+        // Restore the web view inline first (idempotent: didStop's call is then a
+        // no-op), then report success. RESTORE_USER_INTERFACE asks the app to bring
+        // the video's UI back before PiP finishes closing.
         MainActor.assumeIsolated {
+            self.restoreWebViewInline()
             completionHandler(true)
         }
     }
@@ -276,6 +288,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isStarting = false
         pendingStart = false
         restoreWebViewInline()
+        returnSuperview = nil
         isActive = false
         onActiveChange?(false)
         applyAutoStart()
@@ -288,6 +301,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isStarting = false
         pendingStart = false
         restoreWebViewInline()
+        returnSuperview = nil
         isActive = false
         onActiveChange?(false)
         applyAutoStart()
@@ -318,7 +332,10 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         // Clear the hold flag regardless of whether the web view moved into PiP, so
         // a failed start can never leave the page permanently masked.
         onHoldChange?(false)
-        guard let webView, let pipVC = pipViewController else { return }
+        guard let webView, let pipVC = pipViewController else {
+            returnSuperview = nil
+            return
+        }
         guard webView.superview === pipVC.view else {
             returnSuperview = nil
             return
@@ -370,6 +387,8 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     }
 
     private func teardownController() {
+        // Clear the page hold flag and remove the chrome-hiding style element.
+        onHoldChange?(false)
         pipPossibleObservation?.invalidate()
         pipPossibleObservation = nil
         controller?.delegate = nil
@@ -448,9 +467,16 @@ extension TOSPlayerViewModel {
 
     /// Manual toggle for the player's PiP button.
     func togglePictureInPicture() {
-        if isPictureInPictureActive {
+        if isPictureInPictureActive || (pictureInPictureController?.isActiveOrStarting ?? false) {
             didAutoEnterPictureInPicture = false
             pictureInPictureController?.stop()
+            return
+        }
+        // Gate on readiness: the hold-flag eval targets `embedFrameInfo` (the embed
+        // iframe). Starting before the iframe frame is captured would land the eval
+        // in the wrapper main frame and leave YouTube's page unmasked.
+        guard isReady, embedFrameInfo != nil else {
+            tosPiPLog.notice("[pip] PiP button ignored — player not ready yet")
             return
         }
         let controller = pictureInPictureControllerIfNeeded()
@@ -465,7 +491,7 @@ extension TOSPlayerViewModel {
     /// returns inline into the player when the app reopens. Clears both PiP flags.
     func handleAppBecameActiveFromBackground() {
         let wasAutoStarted = didAutoEnterPictureInPicture
-        let wasActive = isPictureInPictureActive || (pictureInPictureController?.isActive ?? false)
+        let wasActive = isPictureInPictureActive || (pictureInPictureController?.isActiveOrStarting ?? false)
         didAutoEnterPictureInPicture = false
         if wasActive {
             tosPiPLog.notice(
