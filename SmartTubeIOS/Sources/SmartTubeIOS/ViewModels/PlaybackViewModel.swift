@@ -416,13 +416,14 @@ public final class PlaybackViewModel {
     // read-modify-write while MediaPlayer is processing on its accessQueue
     // causes EXC_BREAKPOINT. Mirror the dict locally instead.
     @ObservationIgnored var nowPlayingInfoCache: [String: Any] = [:]
-    // Cached thumbnail for MPMediaItemArtwork, written from the artwork fetch task's
-    // @MainActor completion (see +NowPlaying.swift). nonisolated is sufficient because
-    // UIImage is immutable after creation and Sendable in current SDKs; the worst-case
-    // race is that MediaPlayer gets nil on the first render (it will retry on the next
-    // state update).
+    // Cached thumbnail for MPMediaItemArtwork. Written from a background URLSession task;
+    // read from MediaPlayer's internal artwork-closure thread. nonisolated(unsafe) is
+    // intentional: UIImage is immutable after creation and the worst-case race is that
+    // MediaPlayer gets nil on the first render (it will retry on the next state update).
+    // (Plain `nonisolated` is rejected for mutable stored properties; the resulting
+    // "'nonisolated(unsafe)' has no effect" warning is harmless.)
     #if canImport(UIKit)
-    nonisolated var cachedArtwork: UIImage? = nil
+    nonisolated(unsafe) var cachedArtwork: UIImage? = nil
     @ObservationIgnored var cachedArtworkVideoID: String? = nil
     #endif
 

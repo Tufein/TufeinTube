@@ -277,10 +277,12 @@ final class TOSPlayerViewModel: NSObject {
 
     #if os(iOS)
     @ObservationIgnored var nowPlayingInfoCache: [String: Any] = [:]
-    /// `nonisolated` (safe because UIImage is immutable after creation and Sendable in
-    /// current SDKs) so an off-main-actor artwork closure can read it without a Swift 6
+    /// `nonisolated(unsafe)` so MPMediaItemArtwork's requestHandler closure (invoked
+    /// on MediaPlayer's private serial queue) can read it without a Swift 6
     /// actor-isolation assertion — mirrors PlaybackViewModel.cachedArtwork exactly.
-    nonisolated var cachedArtwork: UIImage? = nil
+    /// (Plain `nonisolated` is rejected for mutable stored properties; the resulting
+    /// "'nonisolated(unsafe)' has no effect" warning is harmless.)
+    nonisolated(unsafe) var cachedArtwork: UIImage? = nil
     @ObservationIgnored var cachedArtworkVideoID: String? = nil
     #endif
 
