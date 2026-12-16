@@ -1,0 +1,60 @@
+name: Build (iOS compile check)
+
+# Compile-only verification on a real macOS/Xcode runner. This exists so code
+# changes can be compiler-checked (and their full logs read) without a local
+# Mac. It deliberately skips format/lint gates (those live in pr.yml) and any
+# signing (CODE_SIGNING_ALLOWED=NO, generic simulator destination).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: "build-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version (runner default)
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | head -20
+
+      - name: Placeholder secrets (fork-safe)
+        run: |
+          if [ -f SmartTubeApp/Config/Secrets.xcconfig.example ]; then
+            cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
+          fi
+
+      - name: Build iOS (generic simulator, no signing)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace SmartTube.xcworkspace \
+            -scheme SmartTube \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log
+
+      - name: Unit tests (informational)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cd SmartTubeIOS && swift test --parallel 2>&1 | tee ../tests.log | tail -40
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build.log
+            tests.log
+          if-no-files-found: ignore
