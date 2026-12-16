@@ -19,6 +19,12 @@ struct TOSMiniPlayerView: View {
     @Environment(TOSPlayerStateStore.self) private var tosState
 
     var body: some View {
+        // Read the PiP flag here in body so Observation tracks it and SwiftUI
+        // re-invokes TOSMiniPlayerLayerView.updateUIView when PiP ends (the closure
+        // parameter passed below is only evaluated later, during updateUIView, so it
+        // would not register a dependency; without this the webView could stay
+        // unattached after PiP restore).
+        let _ = tosState.vm?.isPictureInPictureActive
         HStack(spacing: 0) {
             // Play / pause
             Button {

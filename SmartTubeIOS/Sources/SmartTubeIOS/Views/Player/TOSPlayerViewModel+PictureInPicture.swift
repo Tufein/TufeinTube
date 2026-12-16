@@ -67,9 +67,13 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private var pendingStart = false
     /// True between calling `startPictureInPicture()` and AVKit's first callback.
     private var isStarting = false
-    /// Whether the embed was playing/buffering when PiP started, so stopping PiP
-    /// can auto-resume playback inline without a user tap.
+    /// Whether the embed was playing/buffering when PiP started, so PiP start and
+    /// stop/restore can auto-resume playback without a user tap. Captured once at
+    /// willStart; start-time resume reads it without consuming it, restore consumes it.
     private var wasPlayingWhenPiPStarted = false
+    /// Set when the PiP view controller's view has no window yet at willStart, so
+    /// the WKWebView transplant is deferred until didStart (when the PiP window exists).
+    private var pendingTransplant = false
 
     /// True while PiP is active or in the process of starting (including a manual
     /// start deferred until `isPictureInPicturePossible` flips true). Lets the PiP
@@ -95,6 +99,9 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// Asks the view model to unsuspend media and call play() when PiP stops while
     /// playback was active at willStart.
     var onResumeInlineAfterPiP: (@MainActor () -> Void)?
+    /// Asks the view model to resume playback while PiP is active (after the PiP
+    /// transplant suspended WebKit media at start). Does not consume the restore flag.
+    var onResumePlaybackRequested: (@MainActor () -> Void)?
 
     /// Applies the early page-visibility hold flag via `onVisibilityHoldChange`.
     /// Called by the view model whenever PiP is armed/disarmed (not only at willStart).
@@ -303,9 +310,13 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         // Hide YouTube's in-player chrome/overlays ONLY while PiP is active; the
         // page-visibility hold flag was already armed early by the view model.
         onChromeHiddenChange?(true)
-        moveWebViewIntoPiPView()
+        pendingTransplant = false
+        _ = moveWebViewIntoPiPView()
+        // Transplanting the web view (plus backgrounding) can suspend WebKit media;
+        // unsuspend and resume playback so the PiP window shows a playing video.
+        unsuspendAndResumePlaybackForPiP()
         tosPiPLog.notice(
-            "[pip] willStartPictureInPicture (wasPlaying=\(self.wasPlayingWhenPiPStarted, privacy: .public))"
+            "[pip] willStartPictureInPicture (wasPlaying=\(self.wasPlayingWhenPiPStarted, privacy: .public) deferredTransplant=\(self.pendingTransplant, privacy: .public))"
         )
     }
 
@@ -313,13 +324,35 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isStarting = false
         pendingStart = false
         isActive = true
+        if pendingTransplant {
+            // willStart ran before the PiP view had a window; move the web view now
+            // that the PiP window is on screen, then resume media after the move.
+            let moved = moveWebViewIntoPiPView()
+            tosPiPLog.notice(
+                "[pip] didStart deferred transplant moved=\(moved, privacy: .public)"
+            )
+        }
+        unsuspendAndResumePlaybackForPiP()
         onActiveChange?(true)
         tosPiPLog.notice("[pip] didStartPictureInPicture")
+    }
+
+    /// Schedules `webView.setAllMediaPlaybackSuspended(false)` and, if playback was
+    /// active when PiP started, asks the view model to call play(). Reads (does not
+    /// consume) `wasPlayingWhenPiPStarted` so the restore path still auto-resumes.
+    private func unsuspendAndResumePlaybackForPiP() {
+        Task { @MainActor [weak self] in
+            guard let self, let webView = self.webView else { return }
+            await webView.setAllMediaPlaybackSuspended(false)
+            guard self.isActive, self.wasPlayingWhenPiPStarted else { return }
+            self.onResumePlaybackRequested?()
+        }
     }
 
     private func handleFailedToStartPictureInPicture(_ error: Error) {
         isStarting = false
         pendingStart = false
+        pendingTransplant = false
         restoreWebViewInline()
         wasPlayingWhenPiPStarted = false
         onChromeHiddenChange?(false)
@@ -335,6 +368,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private func handleDidStopPictureInPicture() {
         isStarting = false
         pendingStart = false
+        pendingTransplant = false
         restoreWebViewInline()
         resumeInlinePlaybackIfNeeded()
         onChromeHiddenChange?(false)
@@ -356,13 +390,26 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
 
     // MARK: - Web view transplant
 
-    private func moveWebViewIntoPiPView() {
-        guard let webView, let pipVC = pipViewController else { return }
-        // Read `.view` once to ensure the PiP view controller's view is loaded before
-        // sizing the web view to it. (`AVPictureInPictureVideoCallViewController.view`
-        // is optional in the SDK, so it must be unwrapped before use.)
-        guard let pipView = pipVC.view else { return }
-        guard webView.superview !== pipView else { return }
+    /// Moves the WKWebView into the PiP view controller's view. Returns true when the
+    /// web view is in the PiP view, false when the PiP view has no window yet (sets
+    /// `pendingTransplant` so didStart retries) or the move was not possible.
+    private func moveWebViewIntoPiPView() -> Bool {
+        guard let webView, let pipVC = pipViewController else { return false }
+        // Ensure the PiP view controller's view is loaded before checking its window
+        // and sizing the web view to it.
+        pipVC.loadViewIfNeeded()
+        guard let pipView = pipVC.view else { return false }
+        guard webView.superview !== pipView else {
+            pendingTransplant = false
+            return true
+        }
+        // At willStart the PiP window may not exist yet; moving the web view into a
+        // detached view would make WebKit mark the page hidden. Defer to didStart.
+        guard pipView.window != nil else {
+            pendingTransplant = true
+            return false
+        }
+        pendingTransplant = false
         // Remember where the web view came from (full-screen container or in-app
         // mini-player container) so it can be put back inline after PiP.
         returnSuperview = webView.superview
@@ -373,6 +420,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.frame = pipView.bounds
         pipView.addSubview(webView)
+        return true
     }
 
     private func restoreWebViewInline() {
@@ -387,7 +435,10 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         let target = returnSuperview
         returnSuperview = nil
         webView.removeFromSuperview()
-        guard let target, target.window != nil else {
+        // Re-attach whenever the host container still exists, even if it is not in
+        // a window right now — otherwise the web view is left with no superview and
+        // can be dropped when the app is backgrounded/switching back.
+        guard let target else {
             tosPiPLog.notice("[pip] restoring webView — host container unavailable")
             return
         }
@@ -435,6 +486,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         // is owned by the view model's arming state and is not cleared here.
         onChromeHiddenChange?(false)
         wasPlayingWhenPiPStarted = false
+        pendingTransplant = false
         pipPossibleObservation?.invalidate()
         pipPossibleObservation = nil
         controller?.delegate = nil
@@ -476,7 +528,10 @@ extension TOSPlayerViewModel {
             return self.playerState == .playing || self.playerState == .buffering
         }
         newController.onResumeInlineAfterPiP = { [weak self] in
-            self?.resumePlaybackAfterPiPInline()
+            self?.resumePlaybackForPiP()
+        }
+        newController.onResumePlaybackRequested = { [weak self] in
+            self?.resumePlaybackForPiP()
         }
         pictureInPictureController = newController
         return newController
@@ -582,10 +637,11 @@ extension TOSPlayerViewModel {
         }
     }
 
-    /// Called by the PiP controller when PiP stops/restores inline while playback
-    /// was active at willStart: unsuspend media and call play() so the video
-    /// auto-resumes inline without a user tap.
-    func resumePlaybackAfterPiPInline() {
+    /// Called by the PiP controller during PiP start (after the web view transplant /
+    /// backgrounding may have suspended WebKit media) and on PiP stop/restore while
+    /// playback was active at willStart: unsuspend media and call play() so playback
+    /// resumes without a user tap.
+    func resumePlaybackForPiP() {
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.webView.setAllMediaPlaybackSuspended(false)

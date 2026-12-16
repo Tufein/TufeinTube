@@ -15,10 +15,14 @@
   stoppen terug naar de speler of mini-player. Het PiP-venster volgt de
   beeldverhouding van het beeld (portrait bij Shorts, landschap bij gewone
   video's, 16:9 als fallback) en YouTube's bedieningsbalk/overlays worden
-  tijdens PiP verborgen zodat je alleen de video ziet. Kom je terug in de app,
-  dan stopt PiP altijd — automatisch gestart of handmatig — en gaat de video
-  weer inline in de speler. De mini-player gebruikt een 88×50-bronvenster voor
-  de videocall-PiP. Daarnaast is er een PiP-knop in de spelerbalk en een
+  tijdens PiP verborgen zodat je alleen de video ziet. Playback wordt na het
+  verplaatsen naar het PiP-venster automatisch ge-unsuspend en hervat, en de
+  webview wordt bij herstel altijd netjes teruggezet in de speler of
+  mini-player. Een snelle pauze/play-wissel wordt afgevangen zodat een late
+  pauze de video niet opnieuw stopt. Het PiP-venster blijft boven de app
+  zweven als je terugkeert; tik op het PiP-venster om de video weer inline te
+  herstellen (zoals Element X). De mini-player gebruikt een 88×50-bronvenster
+  voor de videocall-PiP. Daarnaast is er een PiP-knop in de spelerbalk en een
   schakelaar in Instellingen > Player. (Moet nog op de Mac gebouwd en op een
   echt toestel gerookt worden; de simulator ondersteunt geen PiP.)
 - **Up-next-thumbnails gefixt:** de 2026 `/next`-lockups leveren thumbnails

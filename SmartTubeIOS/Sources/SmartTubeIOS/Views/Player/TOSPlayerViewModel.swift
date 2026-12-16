@@ -258,6 +258,18 @@ final class TOSPlayerViewModel: NSObject {
     var navigationTask: Task<Void, Never>?
     /// Stored handle for the in-flight Return YouTube Dislike fetch. Cancelled on dismiss.
     var rydTask: Task<Void, Never>?
+    /// Tracks `pause()`'s in-flight `webView.pauseAllMediaPlayback()` call, which can
+    /// take a noticeable amount of time to execute inside WebKit's WebContent
+    /// process. Without tracking it, a `play()` shortly after a `pause()` races the
+    /// delayed call — the video resumes, then the stale pauseAllMediaPlayback()
+    /// lands and pauses it again ~0.2-1s later ("press play, stops again").
+    /// `play()` awaits this before issuing its play eval so the two cannot reorder.
+    /// Mirrors ShortsEmbedPlayerViewModel.pauseAllMediaTask.
+    private var pauseAllMediaTask: Task<Void, Never>?
+    /// Incremented on every `play()`/`pause()` call. `play()`'s ~400ms verifyPlay
+    /// re-assertion checks this is unchanged, so it never overrides a newer
+    /// deliberate pause or another play. Mirrors ShortsEmbedPlayerViewModel.
+    private var playPauseEpoch: Int = 0
 
     // MARK: - Picture in Picture (iOS — see TOSPlayerViewModel+PictureInPicture.swift)
 
@@ -575,11 +587,44 @@ final class TOSPlayerViewModel: NSObject {
     // MARK: - JS Commands (operating on YouTube embed page's <video> element)
 
     func play() {
-        eval(
-            "play",
-            "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.play();}return {found: !!v, iframes: ifr, paused: v ? v.paused : null};})();"
-        )
+        playPauseEpoch &+= 1
+        lastPlaybackIntentWasPlay = true
+        let myEpoch = playPauseEpoch
+        // Wait for any in-flight pauseAllMediaPlayback() from a just-prior pause()
+        // to land before issuing play — otherwise it resolves after this eval and
+        // re-pauses the video out from under it. Call sites stay synchronous-looking;
+        // the awaited sequence runs inside this Task.
+        let priorPause = pauseAllMediaTask
+        Task { @MainActor [weak self] in
+            await priorPause?.value
+            guard let self, self.playPauseEpoch == myEpoch else { return }
+            self.eval(
+                "play",
+                "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.play();}return {found: !!v, iframes: ifr, paused: v ? v.paused : null};})();"
+            )
+            // Defense-in-depth: a late-landing pause (e.g. WebKit stall handling or a
+            // delayed pauseAllMediaPlayback) can still clobber the resume a few
+            // hundred ms later. Verify playback stuck and re-assert play only if this
+            // play is still the latest intent (epoch unchanged), playback has not
+            // ended, and the player should be playing.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, self.playPauseEpoch == myEpoch,
+                self.playerState != .ended,
+                self.shouldBePlaying
+            else { return }
+            self.eval(
+                "verifyPlay",
+                "(function(){var v=document.querySelector('video');if(v&&v.paused){v.play();}return {paused: v?v.paused:null};})();"
+            )
+        }
     }
+
+    /// Latest playback intent: true after `play()`, false after `pause()`. Used by
+    /// `play()`'s verifyPlay guard so a delayed re-assert never fights a pause.
+    private var shouldBePlaying: Bool {
+        playPauseEpoch != 0 && lastPlaybackIntentWasPlay
+    }
+    private var lastPlaybackIntentWasPlay = false
 
     /// Stops playback — including audio — regardless of which frame the `<video>`
     /// element actually lives in.
@@ -611,6 +656,8 @@ final class TOSPlayerViewModel: NSObject {
     /// also report `found: true` once `embedFrameInfo` is captured (frame-targeted
     /// like every other command), confirming the fix from a second angle.
     func pause() {
+        playPauseEpoch &+= 1
+        lastPlaybackIntentWasPlay = false
         let stateBefore = playerState
         let timeBefore = currentTime
         let durationBefore = duration
@@ -626,18 +673,24 @@ final class TOSPlayerViewModel: NSObject {
         // this fires from onDisappear, where SwiftUI may release `self` (and thus
         // `webView`) at any moment — [weak self] would race losing the webView
         // reference before pauseAllMediaPlayback() is even called, silently
-        // reintroducing the exact bug this method exists to fix.
+        // reintroducing the exact bug this method exists to fix. Capture the webView
+        // itself (not self) so storing the Task on self cannot retain-cycle self.
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
         // Disarm automatic PiP immediately: playerState is still .playing here
         // (it updates on the next tick), so syncAutoStart() would keep auto-start
-        // armed. It re-arms on the next playing state change. Also clear the early
-        // page-visibility hold flag.
+        // armed. It re-arms on the next playing state change. Clear the early
+        // page-visibility hold flag only when PiP is not active/starting.
         pictureInPictureController?.setAutoStart(false)
-        pictureInPictureController?.setVisibilityHold(false)
+        let isPiPActiveOrStarting =
+            isPictureInPictureActive || (pictureInPictureController?.isActiveOrStarting ?? false)
+        if !isPiPActiveOrStarting {
+            pictureInPictureController?.setVisibilityHold(false)
+        }
         #endif
-        Task {
-            await self.webView.pauseAllMediaPlayback()
+        let webView = self.webView
+        pauseAllMediaTask = Task { @MainActor in
+            await webView.pauseAllMediaPlayback()
             tosLog.notice(
                 "[pause] pauseAllMediaPlayback completed (was playerState=\(String(describing: stateBefore), privacy: .public) currentTime=\(timeBefore, format: .fixed(precision: 1))s)"
             )

@@ -266,6 +266,16 @@ public final class TOSPlayerStateStore {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard let self, self.presentation == .miniPlayer, self.vm === resumeVM else { return }
+            // Do not fight an active or starting PiP: the PiP controller owns
+            // playback/resume while the video is in the floating PiP window.
+            let pipActiveOrStarting =
+                (resumeVM?.isPictureInPictureActive ?? false)
+                || (resumeVM?.pictureInPictureController?.isActiveOrStarting ?? false)
+            if pipActiveOrStarting {
+                tosStoreLog.notice(
+                    "[TOSPlayerStateStore] minimize — PiP active/starting, skipping play() re-assert")
+                return
+            }
             let state = resumeVM?.playerState
             if state != .playing, state != .buffering {
                 tosStoreLog.notice(
