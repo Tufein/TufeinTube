@@ -1,5 +1,7 @@
 # TufeinTube — volledige roadmap
 
+> **Feature-roadmap:** zie [`TUFEIN-FEATURE-ROADMAP.md`](TUFEIN-FEATURE-ROADMAP.md) voor de ambitieuze featureplanning per release en pijler. Dit document blijft de bron voor status, fasen, kwaliteitslat en risico's.
+
 - **Laatst bijgewerkt:** 15 december 2026
 - **Huidige basis:** TufeinTube 1.2.x (fork van SmartTubeIOS, GPL-3.0)
 - **Doel:** een betrouwbare, native SwiftUI YouTube-client voor iPhone/iPad met

@@ -1,0 +1,258 @@
+# TufeinTube — Feature-roadmap 2026–2027
+
+- **Laatst bijgewerkt:** 16 december 2026
+- **Basis:** TufeinTube 1.2.x (fork van SmartTubeIOS, GPL-3.0)
+- **Doel:** van een goede persoonlijke YouTube-client naar de **beste native YouTube-ervaring op iPhone en iPad**: betrouwbaar, snel, mooi, privé en vol power-user-opties — zonder de TOS-spelerkeuze of persoonlijke distributie los te laten.
+- **Relatie tot de andere docs:** [`TUFEIN-ROADMAP.md`](TUFEIN-ROADMAP.md) blijft de bron voor status, fasen, kwaliteitslat en risico's. Dit document is de **featuregerichte planning**: welke ervaringen we per release bouwen en waarom.
+
+> **Stand van vandaag (16 dec 2026):** de simulator- én toestelbuild zijn groen (0 errors), de nieuwe app staat op Stefan's iPhone en de PiP-flow is op toestel geverifieerd: handmatige PiP via de JS-route (met AVKit-fallback), automatische PiP bij backgrounden via de AVKit-videocall-route, schone video zonder YouTube-chrome, en inline herstel na tikken op het PiP-venster. De `[pip]`/`[ytCallback]`-logs zijn gecontroleerd; de dubbele-PiP- en audio-interruptieproblemen die daarbij boven kwamen zijn gefixt.
+
+---
+
+## 1. De Noordster
+
+> **TufeinTube moet de app zijn die je pakt als je écht wilt kijken — niet omdat het moet, maar omdat alles sneller, rustiger en completer voelt dan de YouTube-webapp of de officiële app zonder de ruis.**
+
+### Wat "geweldige hoogtes" concreet betekent
+
+1. **Playback is onberispelijk.** Openen, afspelen, pauzeren, spoelen, rotaten, minimaliseren, achtergrond, PiP, lock screen en netwerkverlies werken op een echt toestel — elke keer, zonder audio-overlap of vastlopers.
+2. **De app voelt sneller dan de browser.** Snelle koude start, vloeiende 60 fps-feed, directe thumbnails, geen eeuwige spinners en duidelijke fout/offline-states.
+3. **YouTube-pariteit voelt compleet.** Home, abonnementen, zoeken, watch page, kanalen, playlists, comments, Shorts, live en meldingen voelen niet als "bijna" maar als af.
+4. **Vanced/ReVanced-kracht zonder rommel.** Alle power-user-opties zitten in Instellingen en het spelermenu, niet op feedkaarten. SponsorBlock, DeArrow en Return YouTube Dislike zijn merkbaar betrouwbaar en transparant.
+5. **Het ziet en voelt als een eigen product.** Eigen donkere identiteit, Liquid Glass waar het past, OLED-zwart, doordachte motion, thema's en iconen — geen verzameling losse schermen.
+6. **Iedereen kan het gebruiken.** Nederlands én Engels zijn native gereviewd; VoiceOver, Dynamic Type, contrast en reduce-motion zijn geen bijzaak; iPad en Stage Manager voelen eersteklas.
+7. **Vertrouwen en vakmanschap.** Geen advertentieclaim zonder meting, privacy-first (analytics standaard uit), GPL-naleving, reproduceerbare releases en groene CI.
+
+### Vastgehouden keuzes (niet opnieuw ter discussie in deze roadmap)
+
+- **Speler:** TOS-embed (WKWebView) blijft de standaard op iOS; AVPlayer blijft alleen fallback (ADR-0006/0007). Geen aparte native/ad-free spelerinvestering.
+- **Advertentievrij:** alleen claimen wat de embed aantoonbaar toelaat; na de advertentiemeting wordt de README-claim bijgesteld, niet de spelerkeuze.
+- **Distributie:** persoonlijke zip + Xcode-build (Personal Team); geen TestFlight/App Store-afhankelijkheid in deze roadmap.
+- **Talen:** Engels én Nederlands zijn beide volledig in scope; nieuwe UI-teksten komen meteen in beide talen.
+- **Scope:** YouTube-pariteit én Vanced/ReVanced-opties lopen parallel per release.
+- **Architectuur:** Swift 6 strict concurrency, `@MainActor @Observable`, Foundation-only `SmartTubeIOSCore`, geen handmatige `project.pbxproj`-wijzigingen, één definitie per constante/identifier.
+- **Parkeerstukken:** downloads (juridisch/opslag), live chat schrijven, watch party, CarPlay, Apple Watch-remote en Chromecast zijn geen doel voor v2.0.
+
+---
+
+## 2. Kwaliteitslat: Definition of Awesome
+
+Een release mag pas "klaar" heten als:
+
+- [ ] **Build:** simulator + toestel bouwen met 0 errors; geen nieuwe waarschuwingen in gewijzigde bestanden.
+- [ ] **Toestel:** de 20-punts rooktest uit `TUFEIN-ROADMAP.md` is op een echt toestel doorlopen en vastgelegd.
+- [ ] **Playback:** 1 uur afspelen, 10 minuten achtergrond, 20× minimaliseren/roteren en wifi↔5G-wissel zonder crash of audio-overlap.
+- [ ] **PiP:** handmatige knop, auto-PiP bij backgrounden, Shorts-portrait, mini-player, rotatie en inline herstel werken op toestel; logs tonen één PiP-pad (geen dubbele sessie).
+- [ ] **Kwaliteit:** `just format-check`, `just lint` en `just test-unit` slagen; Core/parser-tests en relevante UI-smoke-tests zijn groen.
+- [ ] **UX:** geen kale spinners/lege schermen zonder uitleg; foutmelding met retry; offline begrijpelijk.
+- [ ] **Toegankelijkheid:** VoiceOver-labels op alle icon-only knoppen, Dynamic Type tot grote maten zonder afgekapte UI, reduce-motion gerespecteerd.
+- [ ] **Localisatie:** nieuwe en gewijzigde strings in EN én NL; datum-/getalnotatie locale-bewust.
+- [ ] **Performance:** koude start en feed-scroll blijven binnen de afgesproken budgetten; geen geheugengroei over 15 minuten scrollen.
+- [ ] **Release:** versie gelijk in project, About, README en release notes; changelog bijgewerkt; zip reproduceerbaar; `secrets-check` schoon; tag gezet.
+
+### Performance- en betrouwbaarheidsbudgetten (streefwaarden)
+
+| Gebied | Budget |
+|---|---|
+| Koude start tot interactieve Home | ≤ 2,5 s op iPhone (warm netwerk) |
+| Eerste video-frame TOS-speler | ≤ 4 s (warm), ≤ 7 s (koud) |
+| Feed-scroll | 60 fps, geen hitch > 100 ms bij thumbnails |
+| Geheugen | Stabiel over 15 min scrollen; geen onbegrensde cachegroei |
+| Crashvrij | 0 crashes in soak en 20× mini-player/roteren |
+| Netwerk | Duidelijke fout + retry binnen 2 s bij verlies; herstel zonder audio-overlap |
+| Release | 0 build-errors; CI groen vóór tag |
+
+---
+
+## 3. Strategie: vier sporen, één release-trein
+
+We werken parallel aan vier sporen en bundelen ze per release tot een merkbaar betere app:
+
+1. **Speler & betrouwbaarheid** — eerst de basis: als playback of PiP hapert, doet geen enkele feature ertoe.
+2. **YouTube-pariteit** — de app moet compleet voelen voor dagelijks gebruik.
+3. **Power-user / Vanced-features** — de reden om TufeinTube boven de officiële app te kiezen.
+4. **Ontwerp, platform & ecosysteem** — de "geweldige hoogtes": iPad, toegankelijkheid, thema's, widgets, Siri en een releaseflow die blijft werken.
+
+### Release-trein
+
+| Release | Thema | Streefdatum | Kernresultaat |
+|---|---|---|---|
+| **v1.2.1 — Groene basis** | Betrouwbaar startpunt | 19 dec 2026 | Build/rooktest groen, tests/CI op orde, versie gelijk, tag + zip |
+| **v1.3 — Dagelijkse driver** | Snel, stabiel, compleet genoeg | begin jan 2027 | Playback-hardening, PiP-polish, library/search/notifications, fout-UX, performance |
+| **v1.4 — Pariteit compleet** | YouTube-gevoel | eind jan 2027 | Live, watch page-extra's, kanaal/playlists/comments, Shorts, meldingen |
+| **v1.5 — Power-user** | Vanced/ReVanced-kracht | eind feb 2027 | Incognito, filters, gebaren, RYD/SB/DeArrow-hub, thema's, parental controls |
+| **v2.0 — Signature** | Mooi, snel, overal | eind mrt 2027 | Design system, onboarding, iPad/Stage Manager, accessibility, widgets/Siri, EN/NL-review |
+| **Daarna** | Schaal & moonshots | Q2 2027+ | Multi-account, sync, macOS/tvOS-pariteit, goodies uit de parkeerplaats |
+
+> Datums zijn streefdata, geen harde beloftes: een YouTube-schemawijziging of Xcode-update kan altijd een hotfix voorrang geven. De volgorde en Definition of Awesome zijn leidend.
+
+---
+
+## 4. Feature-catalogus per pijler
+
+Prioriteit: **P0** = must-have voor de release, **P1** = belangrijke waarde, **P2** = nice-to-have/verfijning.
+Effort: **S** = dagen, **M** = 1 week, **L** = 2–3 weken, **XL** = 4+ weken (grof, inclusief testen).
+
+### 4.1 Speler & playback
+
+| ID | Feature | Prio | Release | Wat het oplevert | Gereed als | Effort |
+|---|---|---|---|---|---|---|
+| PL-01 | **Playback hardening & soak** | P0 | v1.3 | Audio-overlap, dubbele mini-player, WKWebView-lifecycle, netwerkverlies, lock screen/Now Playing en achtergrond worden betrouwbaar. | 1 uur soak + 10 min achtergrond + 20× minimaliseren/roteren + wifi↔5G zonder crash/audio-bug; bevindingen in docs. | L |
+| PL-02 | **PiP 2.0** | P0 | v1.3 | Handmatige PiP, auto-PiP, Shorts-portrait, mini-player-bron, rotatie, captions en chrome-loze weergave werken voorspelbaar op toestel; één PiP-sessie per keer. | Matrix op toestel groen: knop, background, Shorts, mini-player, landscape/portrait, herstel inline; `[pip]`-logs schoon; AVKit/JS-gedrag gedocumenteerd. | M |
+| PL-03 | **Continue watching & resume-continuïteit** | P1 | v1.3 | Watch-posities van TOS, AVPlayer-fallback en Shorts zijn consistent; een "Verder kijken"-shelf maakt hervatten één tik. | Positie overleeft app-herstart, minimaliseren, video wisselen en fallback; shelf toont maximaal 10 items; verwijderen kan. | M |
+| PL-04 | **Captions, audiotracks & audio-only** | P1 | v1.3 | Ondertitelstijl (grootte/achtergrond), preferred audiotaal en audio-only-modus werken betrouwbaar in de TOS-speler waar de embed het toelaat. | Taalkeuze overleeft video's/herstart; captions aan/uit en stijl werken; audio-only speelt door met scherm uit; beperkingen gedocumenteerd. | M |
+| PL-05 | **Queue & autoplay 2.0** | P1 | v1.3 | Wachtrij is echt bruikbaar: volgorde aanpassen, wissen, shuffle, repeat, "speel volgende", queue als playlist opslaan en betrouwbare autoplay. | Queue-acties werken en overleven video wisselen; autoplay-toggle heeft voorspelbaar effect; UI bereikbaar vanuit speler en watch page. | M |
+| PL-06 | **AVPlayer-fallback hardenen** | P2 | v1.3 | Als de embed écht faalt (embedding disabled/not found), is de fallback helder, zonder dubbele spelers of audio-overlap. | Fallback start alleen bij fatale embed-fout; één audio-stream; duidelijke fout + retry; TOS blijft default. | M |
+| PL-07 | **SponsorBlock 2.0** | P1 | v1.3 | Geen skip-lussen of gemiste segmenten; robuuste cache, undo, grenzen en kanaal-uitsluitingen. | SB-categories, undo, min-lengte en exclusions hebben tests; offline cache; log bij API-fout zonder playback te breken. | M |
+| PL-08 | **Shorts-speler 2.0** | P1 | v1.4 | Korte video's voelen native: preload volgende, betrouwbare verticale swipe, pauzeren/scrubben, mute onthouden, loop en portrait-PiP. | 10× swipen zonder hapering of verkeerde video; mute/loop gedrag consistent; Shorts-PiP op toestel gevalideerd. | L |
+| PL-09 | **Live playback & DVR** | P1 | v1.4 | Live streams openen stabiel met live-badge, live-rand en DVR/seek waar YouTube het toestaat. | Live video speelt ≥ 10 min stabiel; live-badge klopt; seek werkt of is gedocumenteerde embed-beperking. | M |
+| PL-10 | **Slaaptimer 2.0** | P2 | v1.5 | Slaaptimer met "einde video", vaste minuten, fade-out en duidelijke status in speler/lock screen. | Timer overleeft achtergrond; stopt precies; aftellen zichtbaar; annuleren werkt overal. | S |
+| PL-11 | **Advertentiemeting TOS-embed** | P0 | v1.3 | We weten aantoonbaar of/en hoeveel advertenties de embed toont; README-claim wordt eerlijk. | Meetprotocol + resultaten vastgelegd (start, mid-roll, banners); README/release notes afgestemd zonder spelerkeuze te heropenen. | S |
+
+### 4.2 YouTube-pariteit
+
+| ID | Feature | Prio | Release | Wat het oplevert | Gereed als | Effort |
+|---|---|---|---|---|---|---|
+| YT-01 | **Library 2.0** | P1 | v1.3 | "Liked videos" als eigen sectie, geschiedenis beheren (item verwijderen, wissen), Watch Later en continue-watching overzicht. | Eigen playlist/sectie werkt ingelogd; history-acties werken en zijn bevestigd; lege/error-states netjes. | M |
+| YT-02 | **Zoeken 2.0** | P1 | v1.3 | Kanalen en playlists als resultaattype, did-you-mean, voice search en beter beheer van zoekgeschiedenis/filters. | Kanaal/playlist-resultaten openen correct; did-you-mean werkt; filters blijven behouden; geschiedenis wissen kan. | M |
+| YT-03 | **Home & abonnementen 2.0** | P1 | v1.3 | Feed aanvoelt persoonlijk en rustig: secties verbergen/ordenen, "niet geïnteresseerd"/kanaal niet aanbevelen, betere lege/offline-states. | Feedback-acties verbergen item direct en persisteren; feed herstelt na netwerkfout; geen dubbele kaarten. | M |
+| YT-04 | **Watch page 2.0** | P1 | v1.4 | End screens, playlistpaneel, "Watch on YouTube" waar toegestaan, pinned/live-badges en een instelbare actiebalk. | Alle acties werken zonder dubbele knoppen; playlistpaneel springt naar juiste video; embed-beperkingen expliciet. | L |
+| YT-05 | **Kanaal 2.0** | P1 | v1.4 | Bel-instellingen naast subscribe, banner/links, zoeken binnen kanaal, kanaalplaylists en rijkere About-metadata. | Bell-menu overleeft herstart; kanaalplaylists openen; About toont beschrijving/stats; subscribe-status blijft kloppen. | M |
+| YT-06 | **Comments 2.0** | P2 | v1.4 | Eigen reacties bewerken/verwijderen, pinned/hearted-markering, mentions en robuustere retry/foutmeldingen. | Eigen comment-acties werken met optimistische UI + rollback; pinned/hearted zichtbaar; fout verbergt geen bestaande comments. | M |
+| YT-07 | **Live 2.0** | P1 | v1.4 | Live-badges in feeds, "live nu" in abonnementen, DVR/seek en een read-only livechat-paneel met auto-scroll. | Live streams openen met badge; chat laadt en scrollt; DVR of duidelijke beperking; live stream beëindigen valt netjes terug. | L |
+| YT-08 | **Playlists 2.0** | P1 | v1.4 | Drag-reorder, playlistcover/omschrijving, meerdere video's toevoegen, queue opslaan als playlist en betere playlistweergave. | Reorder is optimistisch met rollback; cover/omschrijving zichtbaar; queue opslaan werkt; systeem-playlists beschermd. | M |
+| YT-09 | **Meldingen 2.0** | P1 | v1.4 | Per-kanaal dempen/bell, achtergrond-refresh (BGTask), badge-teller, groepering en tikken opent direct de juiste video. | Permission-flow duidelijk; max 3 meldingen/kanaal/poll; geen duplicaten; deep link landt op video; badge wist bij openen. | M |
+| YT-10 | **Account & sessies** | P2 | v2.0 | Meerdere Google-accounts naast Brand Accounts, sessieherstel en duidelijke loginstatus; sneller wisselen tussen accounts. | Accountwissel werkt zonder app-herstart; token-refresh faalt niet stil; uitloggen wist juiste staat. | L |
+
+### 4.3 Vanced/ReVanced power-user
+
+| ID | Feature | Prio | Release | Wat het oplevert | Gereed als | Effort |
+|---|---|---|---|---|---|---|
+| VX-01 | **Globaal incognito / geschiedenis pauzeren** | P1 | v1.5 | Eén schakelaar in Instellingen stopt alle history-writes (lokaal + YouTube) met zichtbare indicator. | Zowel TOS als fallback schrijven niets; per-video incognito blijft werken; indicator zichtbaar in speler. | S |
+| VX-02 | **Contentfilters** | P1 | v1.5 | Trefwoord-/kanaal-/titelblokkering voor feed en zoeken, bovenop hide-shorts/watched/premieres en kanaalfilter. | Filters persisteren en syncen; geblokkeerde items verdwijnen direct; beheerbaar en uitschakelbaar. | M |
+| VX-03 | **Interface-clutter verbergen** | P2 | v1.5 | Per onderdeel verbergen van watch page-delen, shorts-rij, "More videos"/overlays waar de embed het toestaat. | Instellingen werken live; geen kapotte layout; embed-beperkingen gedocumenteerd. | S |
+| VX-04 | **RYD/SB/DeArrow-hub** | P1 | v1.5 | Gezondheidspaneel in Settings: API-status, laatste fetch, cachegrootte, wissen/retry; RYD met exacte aantallen/percentage/ratiostijl. | Status klopt bij storing; cache wissen werkt; RYD-fallback breekt watch page niet; instellingen overleven herstart. | M |
+| VX-05 | **Gebaren & seek 2.0** | P1 | v1.5 | Instelbare gevoeligheid, links/rechts zones, double-tap seek, hold-voor-2×, HUD-stijl en haptics-sterkte. | Geen conflict met scrollen/scrubben; instellingen werken live; geschikt voor links- en rechtshandig. | M |
+| VX-06 | **Kwaliteit, snelheid & audio-only 2.0** | P1 | v1.5 | Snelheid per kanaal (bestaat), custom speeds, standaardkwaliteit/remember quality binnen TOS-grenzen en duidelijke audio-only-toggle. | Keuze overleeft video's/herstart waar mogelijk; anders expliciet als embed-beperking; snelheid werkt direct in speler. | M |
+| VX-07 | **Thema's, OLED & personalisatie** | P1 | v1.5 | OLED-zwart, dynamische accenten, alternatieve app-iconen, thumbnailstijlen en compact/comfortabel-dichtheid. | Alle thema's halen contrastcheck; icoon wisselt zonder herstart; keuzes syncen en resetten netjes. | M |
+| VX-08 | **Parental controls 2.0** | P2 | v1.5 | Face ID/PIN app-lock, settings-lock, verbergen van gewelddadige/live/shorts-secties en veilige modus. | Lock werkt bij koude start en terugkeer; PIN niet resetbaar zonder auth; nood-ontgrendeling gedocumenteerd. | M |
+
+### 4.4 Ontwerp, iPad, toegankelijkheid & localisatie
+
+| ID | Feature | Prio | Release | Wat het oplevert | Gereed als | Effort |
+|---|---|---|---|---|---|---|
+| UX-01 | **Design system & motion** | P1 | v1.3→v2.0 | Consistente tokens voor kleur, typografie, radius, spacing en motion; herbruikbare kaarten/knoppen/sheets; Liquid Glass-consistentie. | Geen losse one-off stijlen in nieuwe UI; reduce-motion gerespecteerd; light/dark/OLED gecontroleerd. | L |
+| UX-02 | **Onboarding & privacy-uitleg** | P1 | v1.3 | Eerste start legt uit: Google TV-login, wat SponsorBlock/RYD/DeArrow doen, geen affiliatie met YouTube, analytics standaard uit. | Onboarding overslaanbaar; privacytekst bereikbaar; guest/demo zonder login werkt; keuze analytics expliciet. | S |
+| UX-03 | **Empty/error/loading/offline states** | P1 | v1.3 | Geen kale "0 videos" of eeuwige spinner: skeletons, duidelijke uitleg, retry en offline-banner. | Elke hoofdweergave heeft loading/empty/error/offline; retry werkt; API-fout != lege feed. | M |
+| UX-04 | **Instellingen 2.0** | P1 | v1.4 | Doorzoekbare instellingen, reset per sectie, export/import van instellingen en duidelijke diagnostiek-sectie. | Zoeken vindt elke toggle/keuze; reset raakt alleen sectie; import valideert en herstelt veilig. | M |
+| UX-05 | **Localisatie EN/NL afronden** | P0 | v1.3 | Alle strings native gereviewd (geen automatische ruwe vertalingen), pluralisatie, "Gepland:", datums, getallen en relatieve tijden. | Beide talen 100% gedekt; geen hardcoded strings in hoofdflows; taalwissel test; review vastgelegd. | M |
+| UX-06 | **Toegankelijkheidsaudit** | P1 | v2.0 | VoiceOver-labels/hints/volgorde, Dynamic Type XXXL, contrast, kleurenblindvriendelijke SB-kleuren, rotor-acties en tap-targets. | Audit op alle hoofdschermen; geen afgekapte tekst op grote maten; VoiceOver-rooktest geslaagd. | L |
+| UX-07 | **iPad & Stage Manager** | P1 | v2.0 | Eersteklas iPad: sidebar/split view, 2-koloms watch page, toetsenbord/muis, hover, multitasking en venstermaten. | Watch page + feed bruikbaar in portrait/landscape/split; shortcuts voor play/pause/seek/back; geen layoutbreuk. | L |
+| UX-08 | **Thema- en contrastpolish** | P2 | v2.0 | Licht/donker/OLED en accenten tot in lege staten, sheets, toetsenbord en widgets; consistente focusringen. | Contrastcheck (WCAG AA) op tekst/controls; alle surfaces volgen thema. | M |
+
+### 4.5 Ecosysteem & integraties
+
+| ID | Feature | Prio | Release | Wat het oplevert | Gereed als | Effort |
+|---|---|---|---|---|---|---|
+| ECO-01 | **Share- & Safari-extensie 2.0** | P1 | v1.4 | Delen vanuit YouTube/Safari/andere apps landt altijd op de juiste video; extensies hebben duidelijke foutfallback. | URL-parsing dekt shorts/youtu.be/live/embed; gedeelde link opent in app; UI-tests/unit-tests groen. | M |
+| ECO-02 | **Widgets & Live Activities** | P1 | v2.0 | Home/Lock Screen/StandBy-widgets voor "Verder kijken" en nieuwe uploads; Live Activity met afspelen/pauzeren/voortgang waar mogelijk. | Widgets tonen actuele data en deep-linken; refreshbudget netjes; lege staat netjes; geen geheugendrain. | M |
+| ECO-03 | **Siri, Shortcuts & Spotlight** | P1 | v2.0 | App Intents voor "speel video/kanaal", "zoek", "verder kijken" en queue-acties; Spotlight indexeert recente/opgeslagen video's. | Intents werken vanuit Shortcuts/Siri; resultaten openen juiste scherm; geen dubbele deep-link-paden. | M |
+| ECO-04 | **Now Playing, AirPlay & lock screen** | P1 | v1.4 | Betrouwbare lock screen/Control Center-controls, AirPlay-routekiezer en nette onderbreking/hervatting. | Metadata/hoofdstuk/tijdlijn kloppen; AirPlay schakelt zonder audio-overlap; onderbreking hervat volgens keuze. | M |
+| ECO-05 | **macOS/tvOS-pariteit (optioneel)** | P2 | na v2.0 | Houd de upstream-targets bouwbaar en breng kernfeatures (PiP/instellingen) waar relevant in lijn. | `build-tvos` groen; macOS TOS compile-break gefixt; geen regressies in iOS. | L |
+
+### 4.6 Kwaliteit, engineering & release
+
+| ID | Feature | Prio | Release | Wat het oplevert | Gereed als | Effort |
+|---|---|---|---|---|---|---|
+| ENG-01 | **CI & gates** | P0 | v1.2.1 | GitHub Actions op macOS: secrets-check, format, lint, Core-tests en simulator-build bij elke PR. | Workflow groen op main/PR; falen is luid en logt artefacts; branch-bescherming beschreven. | S |
+| ENG-02 | **Testsuite & API-fixtures** | P0 | v1.2.1 | `just test-unit` weer groen (macOS/TOS compile-break fix); fixtures voor tile/lockup/next/player/channel/comments/Shorts/RYD. | Core/parser-tests groen; nieuwe rendererwijziging faalt in test; UI-smoke stabiel zonder sleeps. | L |
+| ENG-03 | **Diagnostiek & health** | P1 | v1.4 | In-app log-export/deelbare diagnostics, API-health (SB/RYD/DeArrow/InnerTube/BotGuard), cachebeheer en debug/feature flags. | Export bevat relevante logs zonder secrets; statuspaneel toont storing; cache wissen werkt per soort. | M |
+| ENG-04 | **Performance & batterij** | P1 | v1.3 | Meet en bewaakt launch, feed-scroll, thumbnailcache, geheugen, batterij/thermiek met Instruments-opnames. | Budgetten uit §2 gehaald op toestel; meting vastgelegd; geen regressie in CI/smoke. | M |
+| ENG-05 | **Releaseflow & versie** | P0 | v1.2.1 | Eén semver-bron: project/About/README/notes gelijk (1.2.x), changelog via conventies, reproduceerbare zip, tag + checklist. | v1.2.1 tag + zip; About toont juiste versie; zip `testzip` OK en zonder `.git`/secrets. | M |
+| ENG-06 | **Architectuur-opruiming** | P2 | v1.3→v2.0 | WS4 `StreamSource`-decompositie, gedeelde `PlaybackSession` voor TOS/AVPlayer/Shorts en `AppRouter` voor navigatie. | Fallback-branches verdwijnen naar sources; drie players delen sessie/Now Playing/SB-hooks; ADRs bijgewerkt. | XL |
+| ENG-07 | **Juridisch & vertrouwen** | P1 | v1.2.1 | GPL-bron openbaar, notices, privacyverklaring, duidelijke "geen affiliatie met YouTube/Google"-disclaimer. | LICENSE/notices/privacy in repo en About; README/disclaimer kloppen; geen niet-vrije assets. | S |
+
+---
+
+## 5. Wat er per release gebeurt (samengevat)
+
+### v1.2.1 — Groene basis (nu)
+**Doel:** een betrouwbaar releasepunt waarop alles voortbouwt.
+- Build simulator + toestel groen; PiP-rooktest op toestel afgerond (basis staat).
+- `ENG-01` CI, `ENG-02` testsuite/fixtures, `ENG-05` versie/tag/zip, `ENG-07` juridisch/notices.
+- `UX-05` localisatie-review starten, `PL-11` advertentiemeting uitvoeren.
+- Volledige 20-punts rooktest op toestel.
+
+### v1.3 — Dagelijkse driver
+**Doel:** je pakt TufeinTube zonder nadenken in plaats van de browser.
+- Speler: `PL-01` soak, `PL-02` PiP 2.0, `PL-03` continue watching, `PL-04` captions/audio, `PL-05` queue, `PL-07` SponsorBlock 2.0.
+- Pariteit: `YT-01` Library, `YT-02` Zoeken, `YT-03` Home/abonnementen.
+- Polish: `UX-01`, `UX-02`, `UX-03`, `UX-05`; performance `ENG-04`.
+- Transparantie: `PL-11` advertentiemeting + README-claim.
+
+### v1.4 — Pariteit compleet
+**Doel:** de app voelt als een volwaardige YouTube-client.
+- `YT-04` Watch page, `YT-05` Kanaal, `YT-06` Comments, `YT-07` Live, `YT-08` Playlists, `YT-09` Meldingen.
+- `PL-08` Shorts 2.0, `PL-09` Live playback, `ECO-01` extensies, `ECO-04` Now Playing/AirPlay.
+- `UX-04` Instellingen 2.0, `ENG-03` diagnostiek/health.
+
+### v1.5 — Power-user
+**Doel:** de Vanced/ReVanced-ervaring, netjes georganiseerd in Settings en spelermenu.
+- `VX-01` incognito, `VX-02` contentfilters, `VX-03` clutter verbergen, `VX-04` RYD/SB/DeArrow-hub.
+- `VX-05` gebaren/seek, `VX-06` kwaliteit/snelheid/audio-only, `VX-07` thema's/OLED/iconen, `VX-08` parental controls.
+- `PL-10` slaaptimer 2.0.
+
+### v2.0 — Signature
+**Doel:** de app voelt als een echt premium product en werkt overal soepel.
+- `UX-01` design system afronden, `UX-06` accessibility, `UX-07` iPad/Stage Manager, `UX-08` thema/contrast.
+- `ECO-02` widgets/Live Activities, `ECO-03` Siri/Shortcuts/Spotlight, `YT-10` accounts/sessies.
+- `ENG-06` architectuur-opruiming afronden waar nodig; releasekwaliteit borgen.
+
+---
+
+## 6. Eerstvolgende tien acties (praktisch)
+
+1. **v1.2.1 afronden:** `MARKETING_VERSION`/build gelijktrekken met 1.2.1, About/README/release notes bijwerken, changelog, tag en reproduceerbare zip.
+2. **Testblokkade oplossen:** `TOSPlayerView`/`TOSPlayerViewModel+WebBridge` native-macOS compile-break fixen zodat `just test-unit` groen wordt.
+3. **CI aanzetten:** macOS-workflow met secrets-check, format, lint, unit tests en simulator-build; groen op main.
+4. **Toestel-rooktest 20 punten** volledig doorlopen en bevindingen (ads, audio, rotate, background, RYD, PiP) vastleggen.
+5. **Advertentiemeting TOS-embed** doen en README-claim eerlijk bijstellen.
+6. **PiP-polish:** Shorts-portrait, mini-player, rotatie en captions op toestel testen; uitkomsten in `docs/how-to/device-logs.md`-stijl vastleggen.
+7. **Library 2.0:** Liked videos-sectie + geschiedenisbeheer als eerste zichtbare pariteitswinst.
+8. **Zoeken 2.0:** kanaal/playlist-resultaten en did-you-mean; direct daarna Home-feedback ("niet geïnteresseerd").
+9. **Notificaties 2.0:** per-kanaal dempen, badge en deep link; BGTask als volgende stap.
+10. **Design & localisatie:** design tokens + onboarding + native NL/EN-review plannen zodat v2.0 niet op het laatste moment hoeft.
+
+---
+
+## 7. Risico's, grenzen & parkeerplaats
+
+### Risico's en mitigaties
+
+| Risico | Kans | Impact | Mitigatie |
+|---|---|---|---|
+| YouTube wijzigt InnerTube-renderers | Hoog | Feed/zoek/watch breekt | Fixtures + contracttests (`ENG-02`), kleine parsers, snelle hotfix-flow, logs met rendererkeys. |
+| TOS-embed toont ads of blokkeert | Middel | Claim/playback | Meting (`PL-11`), eerlijke README, geen native ad-skip; AVPlayer alleen fallback. |
+| WebKit/TOS PiP-gedrag verandert per iOS | Middel | PiP/focus | PiP-matrix op toestel (`PL-02`), duidelijke keuze JS vs AVKit in code/docs, logs `[pip]`/`[ytCallback]`. |
+| Personal Team / signing-limieten | Laag | Geen TestFlight | Persoonlijke zip/Xcode-flow (`ENG-05`), extensies optioneel, Team-stappen in README. |
+| Te veel features tegelijk | Middel | Kwaliteit lijdt | Release-trein + Definition of Awesome; max één blokkerende P0 per release; taken kleiner dan 1 week knippen. |
+| Localisatie/accessibility blijft liggen | Middel | Minder bruikbaar | `UX-05`/`UX-06` als vaste release-checks, niet als "later". |
+| GPL/merk/ToS | Middel | Juridisch | `ENG-07`: bron openbaar, notices, disclaimer, persoonlijk gebruik. |
+
+### Parkeerplaats / later
+
+- **Downloads & offline video** — grote juridische/opslagimpact; bewust uitgecompileerd tot expliciet besluit.
+- **Live chat schrijven, watch party/sync, CarPlay, Apple Watch-remote, Chromecast** — tof, maar niet nodig voor de kernervaring.
+- **eigen aanbevelingsfilters / ML-feed** — eerst API- en filterbasis stabiel.
+- **macOS/tvOS volledige pariteit** — alleen na v2.0, tenzij een kleine fix nodig is om builds groen te houden.
+- **Native AVPlayer-default of hybride handoff** — blijft buiten scope (ADR-0006/0007); alleen fallback onderhouden.
+
+---
+
+## 8. Hoe we prioriteren en bijsturen
+
+- **Elke release heeft één thema en een meetbare exit.** Geen nieuwe feature zonder plek in de release-trein of parkeerplaats.
+- **Eerst vertrouwen, dan gemak, dan kracht, dan glans.** Een mooie feature op een haperende speler telt niet.
+- **Toestel is de waarheid.** "In code gereed" betekent pas "klaar" na een groene toestelcheck en logs.
+- **Documentatie loopt mee:** nieuwe feature → README/release notes/TUFEIN-ROADMAP-status bijwerken; afwijkingen vastleggen in ADR of `docs/explanation/`.
+- **Eén bron voor versie en kwaliteit:** `ENG-05` en `ENG-01` bewaken dat About, tag, zip, CI en tests niet uit elkaar lopen.
