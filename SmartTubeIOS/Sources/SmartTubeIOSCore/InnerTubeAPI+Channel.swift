@@ -226,18 +226,16 @@ extension InnerTubeAPI {
         let header =
             headerDict?["c4TabbedHeaderRenderer"] as? [String: Any]
             ?? headerDict?["pageHeaderRenderer"] as? [String: Any]
-        let title =
-            header.flatMap { $0["title"] as? String }
-            ?? (header?["pageTitle"] as? String)
-            ?? {
-                // pageHeaderRenderer uses content.pageHeaderViewModel.title.content
-                if let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any] {
-                    return (content["title"] as? [String: Any]).flatMap { extractText($0) }
-                        ?? content["title"] as? String
-                }
-                return nil
-            }()
-            ?? ""
+        let headerTitle = header.flatMap { $0["title"] as? String }
+        let pageTitle = header?["pageTitle"] as? String
+        var pageHeaderTitle: String?
+        if let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any] {
+            // pageHeaderRenderer uses content.pageHeaderViewModel.title.content
+            let pageHeaderText = (content["title"] as? [String: Any]).flatMap { extractText($0) }
+            let plainTitle = content["title"] as? String
+            pageHeaderTitle = pageHeaderText ?? plainTitle
+        }
+        let title = headerTitle ?? pageTitle ?? pageHeaderTitle ?? ""
         tubeLog.notice(
             "parseChannel header=\(header != nil ? "found" : "nil", privacy: .public) title='\(title, privacy: .public)'"
         )
@@ -322,7 +320,9 @@ extension InnerTubeAPI {
                 guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
                 for part in parts {
                     guard let text = part["text"] as? [String: Any] else { continue }
-                    let raw = (text["content"] as? String ?? extractText(text) ?? "")
+                    let contentString = text["content"] as? String
+                    let extractedString = extractText(text)
+                    let raw = (contentString ?? extractedString ?? "")
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !raw.isEmpty else { continue }
                     let lower = raw.lowercased()

@@ -49,17 +49,72 @@ jobs:
       - name: Surface compile errors (annotations)
         if: failure()
         run: |
-          if [ -f build.log ]; then
-            msg="$(
-              {
-                grep -n -A4 -B1 -E '(^|: )(error:|fatal error:|clang: error:)' build.log || true
-                echo "----- tail build.log -----"
-                tail -n 25 build.log || true
-              } | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN { ORS="%0A" } { print }'
-            )"
-            echo "::error title=Build failed::$msg"
-          fi
-          exit 0
+          python3 - <<'PY' || true
+          import os
+          import re
+
+          log_path = "build.log"
+          if os.path.isfile(log_path):
+              with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                  raw_lines = f.read().splitlines()
+
+              error_re = re.compile(r"(^|: )(error:|fatal error:|clang: error:)")
+              errors = []
+              for line in raw_lines:
+                  if error_re.search(line):
+                      errors.append(re.sub(r"^/Users/runner/work/[^/]+/[^/]+/", "", line))
+              if errors:
+                  errors = errors[:200]
+              else:
+                  errors = raw_lines[-60:]
+
+              summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary_path:
+                  try:
+                      with open(summary_path, "a", encoding="utf-8") as f:
+                          f.write("### Build errors\n\n```text\n")
+                          f.write("\n".join(errors))
+                          f.write("\n```\n")
+                  except OSError:
+                      pass
+
+              def escaped_payload(chunk):
+                  joined = "\n".join(chunk).replace("\r", "")
+                  return joined.replace("%", "%25").replace("\n", "%0A")
+
+              raw_limit = 2800
+              escaped_limit = 3800
+              chunks = []
+              current = []
+              for line in errors:
+                  line = line.replace("\r", "")
+                  candidate = current + [line]
+                  raw_len = sum(len(item) for item in candidate) + max(0, len(candidate) - 1)
+                  if current and (raw_len > raw_limit or len(escaped_payload(candidate)) > escaped_limit):
+                      chunks.append(current)
+                      current = [line]
+                  else:
+                      current = candidate
+              if current:
+                  chunks.append(current)
+
+              max_chunks = 8
+              total_chunks = len(chunks)
+              emitted = chunks[:max_chunks]
+              for index, chunk in enumerate(emitted, 1):
+                  payload = escaped_payload(chunk)
+                  if len(payload) > 3950:
+                      line = chunk[0]
+                      while len(line) > 1 and len(escaped_payload([line + "…"])) > 3950:
+                          line = line[: max(1, int(len(line) * 0.8))]
+                      payload = escaped_payload([line + "…"])
+                  print(f"::error title=Build errors ({index}/{total_chunks})::{payload}")
+              if total_chunks > max_chunks:
+                  print(
+                      f"::warning title=Build errors truncated::"
+                      f"{total_chunks - max_chunks} additional chunk(s) omitted; see the build-logs artifact or step summary."
+                  )
+          PY
 
       - name: Unit tests (informational)
         continue-on-error: true

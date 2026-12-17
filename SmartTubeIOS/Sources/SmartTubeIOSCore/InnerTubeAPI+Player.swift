@@ -639,11 +639,16 @@ extension InnerTubeAPI {
         let streamingData = json["streamingData"] as? [String: Any]
         let playabilityDict = json["playabilityStatus"] as? [String: Any]
         let playabilityStatus = playabilityDict?["status"] as? String ?? "unknown"
-        let playabilityReason =
-            playabilityDict?["reason"] as? String
-            ?? (playabilityDict?["errorScreen"] as? [String: Any])
-            .flatMap { ($0["playerErrorMessageRenderer"] as? [String: Any])?["subreason"] as? [String: Any] }
-            .flatMap { extractText($0) }
+        let playabilityReasonText = playabilityDict?["reason"] as? String
+        var playabilityFallbackReason: String?
+        if playabilityReasonText == nil,
+            let errorScreen = playabilityDict?["errorScreen"] as? [String: Any],
+            let subreason =
+                (errorScreen["playerErrorMessageRenderer"] as? [String: Any])?["subreason"] as? [String: Any]
+        {
+            playabilityFallbackReason = extractText(subreason)
+        }
+        let playabilityReason = playabilityReasonText ?? playabilityFallbackReason
         tubeLog.notice(
             "parsePlayerInfo id=\(videoId, privacy: .public) playability=\(playabilityStatus, privacy: .public) reason=\(playabilityReason ?? "nil", privacy: .public) hasStreamingData=\(streamingData != nil, privacy: .public)"
         )
@@ -761,10 +766,9 @@ extension InnerTubeAPI {
                 comps?.queryItems = items
                 guard let baseURL = comps?.url else { return nil }
                 let languageCode = track["languageCode"] as? String ?? ""
-                let name =
-                    (track["name"] as? [String: Any]).flatMap { extractText($0) }
-                    ?? (track["nameTranslated"] as? [String: Any]).flatMap { extractText($0) }
-                    ?? languageCode
+                let nameText = (track["name"] as? [String: Any]).flatMap { extractText($0) }
+                let translatedNameText = (track["nameTranslated"] as? [String: Any]).flatMap { extractText($0) }
+                let name = nameText ?? translatedNameText ?? languageCode
                 let vssId = track["vssId"] as? String ?? ""
                 let kind = track["kind"] as? String ?? ""
                 let isAuto = vssId.hasPrefix("a.") || kind == "asr"

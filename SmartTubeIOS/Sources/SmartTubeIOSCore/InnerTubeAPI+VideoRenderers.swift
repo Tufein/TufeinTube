@@ -1220,17 +1220,17 @@ extension InnerTubeAPI {
         }()
 
         // duration: lengthText (videoRenderer) or thumbnailOverlays[N].thumbnailOverlayTimeStatusRenderer.text (gridVideoRenderer)
-        let lengthText: String? =
-            (r["lengthText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["thumbnailOverlays"] as? [[String: Any]])?
+        let primaryLengthText = (r["lengthText"] as? [String: Any]).flatMap { extractText($0) }
+        let overlayLengthText = (r["thumbnailOverlays"] as? [[String: Any]])?
             .compactMap { ($0["thumbnailOverlayTimeStatusRenderer"] as? [String: Any])?["text"] as? [String: Any] }
             .first.flatMap { extractText($0) }
+        let lengthText: String? = primaryLengthText ?? overlayLengthText
         let duration = lengthText.flatMap { parseDuration($0) }
 
-        let viewCountText =
-            (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
-            // BUG-014 fix: fall back to shortViewCountText when viewCountText is absent (some locales/auth configs).
-            ?? (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let primaryViewCountText = (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        // BUG-014 fix: fall back to shortViewCountText when viewCountText is absent (some locales/auth configs).
+        let shortViewCountText = (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let viewCountText = primaryViewCountText ?? shortViewCountText
         let viewCount =
             viewCountText.flatMap { extractNumber($0) }
             // Further fallback: direct integer field (rare, but present in some compact API responses).
