@@ -244,136 +244,176 @@ struct AppEntry: App {
         }
         #else
         WindowGroup {
-            if isShortsUITesting {
-                ShortsPlayerView(videos: AppEntry.shortsForUITesting(), startIndex: 0, api: api)
-                    .environment(authService)
-                    .environment(settingsStore)
-                    .environment(\.innerTubeAPI, api)
-                    .environment(playerStateStore)
-                    #if ENABLE_DOWNLOADS
-                .environment(cardDownloadService)
-                    #endif
-            } else {
-                RootView()
-                    .environment(authService)
-                    .environment(browseViewModel)
-                    .environment(settingsStore)
-                    .environment(\.innerTubeAPI, api)
-                    .preferredColorScheme(settingsStore.settings.themeName.colorScheme)
-                    .tint(settingsStore.settings.accentColor.color)
-                    .background(settingsStore.settings.themeName.background(scheme: colorScheme).ignoresSafeArea())
-                    #if ENABLE_DOWNLOADS
-                .environment(cardDownloadService)
-                    #endif
-                    #if os(iOS)
-                .environment(playerStateStore)
-                .environment(tosPlayerStateStore)
-                .environment(playerRouter)
-                #endif
-                .onChange(of: authService.accessToken, initial: true) { _, newToken in
-                    #if os(iOS)
-                    playerStateStore.vm.updateAuthToken(newToken)
-                    #endif
-                    Task {
-                        await api.setAuthToken(newToken)
-                        await browseViewModel.updateAuthToken(newToken)
-                    }
-                }
-                .onChange(of: authService.sapisid, initial: true) { _, newSapisid in
-                    #if os(iOS)
-                    playerStateStore.vm.updateSAPISID(newSapisid)
-                    #endif
-                    Task { await api.setSAPISID(newSapisid) }
-                }
-                .onChange(of: settingsStore.settings.enabledSections) { _, newSections in
-                    browseViewModel.configureSections(newSections)
-                }
-                .onChange(of: settingsStore.settings.historyState, initial: true) { _, newState in
-                    browseViewModel.updateHistoryEnabled(newState == .enabled)
-                }
-                .onChange(of: settingsStore.settings.perDeviceRecommendationsEnabled) { _, enabled in
-                    Task {
-                        if !enabled { await api.resetVisitorData() }
-                        browseViewModel.loadContent(refresh: true, source: "perDeviceRecommendationsChanged")
-                    }
-                }
-                .onOpenURL { url in handleOpenURL(url) }
-                #if os(iOS)
-                // Spotlight: tapping a video or channel result opens it.
-                .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                    guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-                        let route = SpotlightIndexer.route(forIdentifier: id)
-                    else { return }
-                    handleOpenURL(route.url)
-                }
-                // Spotlight: recently watched videos (removed when history is off or cleared)
-                // and subscribed channels (removed on sign-out).
-                .onChange(of: LocalWatchHistoryStore.shared.entries.map(\.video.id), initial: true) { _, _ in
-                    syncSpotlightHistory()
-                }
-                .onChange(of: settingsStore.settings.historyState) { _, _ in syncSpotlightHistory() }
-                .onChange(of: browseViewModel.subscribedChannels) { _, channels in
-                    if !channels.isEmpty { SpotlightIndexer.shared.syncChannels(channels) }
-                }
-                .onChange(of: authService.isSignedIn) { _, signedIn in
-                    if !signedIn {
-                        SpotlightIndexer.shared.syncChannels([])
-                        SpotlightIndexer.shared.syncWatchLater([])
-                        SpotlightIndexer.shared.syncQueue([])
-                    }
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .watchLaterDidChange)) { _ in
-                    syncSpotlightWatchLaterAndQueue()
-                }
-                #endif
-                .onChange(of: scenePhase, initial: true) { _, phase in
-                    if phase == .active {
-                        consumePendingVideoID()
-                        consumePendingVideoFromLaunchArgs()
-                        consumeDeepLinkFromLaunchArgs()
-                        consumeChannelDeepLinkFromLaunchArgs()
-                        consumeQueueInjectFromLaunchArgs()
-                        consumeBotGuardProbeFromLaunchArgs()
-                        authService.handleForeground()
-                        browseViewModel.refreshIfStale()
-                        pollChannelNotifications()
-                        consumePendingRSSFeedURL()
-                        #if os(iOS)
-                        consumePendingWatchLaterID()
-                        consumePendingQueueVideoID()
-                        syncSpotlightWatchLaterAndQueue()
-                        if playerStateStore.presentation == .miniPlayer {
-                            playerStateStore.vm.handleForeground()
-                        }
-                        #endif
-                    } else if phase == .background {
-                        #if os(iOS)
-                        if playerStateStore.presentation == .miniPlayer {
-                            playerStateStore.vm.handleBackground()
-                        }
-                        #endif
-                    }
-                }
-                .onAppear {
-                    enableShortsIfNeeded()
-                    signOutIfNeeded()
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .tufeinOpenVideoFromNotification)) { note in
-                    guard let videoId = note.userInfo?["videoId"] as? String, !videoId.isEmpty else { return }
-                    openVideo(Video(id: videoId, title: "", channelTitle: ""))
-                }
-                #if os(iOS)
-                .alert(item: $watchLaterAlert) { item in
-                    Alert(
-                        title: Text(item.title),
-                        message: Text(item.message),
-                        dismissButton: .default(Text("OK"))
-                    )
-                }
-                #endif
-            }
+            mainWindowContent
         }
         #endif
+    }
+
+    // MARK: - Scene content helpers
+
+    #if os(iOS)
+    @ViewBuilder
+    private var mainWindowContent: some View {
+        if isShortsUITesting {
+            ShortsPlayerView(videos: AppEntry.shortsForUITesting(), startIndex: 0, api: api)
+                .environment(authService)
+                .environment(settingsStore)
+                .environment(\.innerTubeAPI, api)
+                .environment(playerStateStore)
+                #if ENABLE_DOWNLOADS
+                .environment(cardDownloadService)
+                #endif
+        } else {
+            applySceneAndAppearObservers(
+                to: applyURLOpenAndSpotlightObservers(
+                    to: applyAuthObservers(
+                        to: mainRootBaseView
+                    )
+                )
+            )
+        }
+    }
+    #endif
+
+    private var mainRootBaseView: some View {
+        RootView()
+            .environment(authService)
+            .environment(browseViewModel)
+            .environment(settingsStore)
+            .environment(\.innerTubeAPI, api)
+            .preferredColorScheme(settingsStore.settings.themeName.colorScheme)
+            .tint(settingsStore.settings.accentColor.color)
+            .background(settingsStore.settings.themeName.background(scheme: colorScheme).ignoresSafeArea())
+            #if ENABLE_DOWNLOADS
+            .environment(cardDownloadService)
+            #endif
+            #if os(iOS)
+            .environment(playerStateStore)
+            .environment(tosPlayerStateStore)
+            .environment(playerRouter)
+            #endif
+    }
+
+    private func applyAuthObservers<Content: View>(to view: Content) -> some View {
+        view
+            .onChange(of: authService.accessToken, initial: true) { _, newToken in
+                #if os(iOS)
+                playerStateStore.vm.updateAuthToken(newToken)
+                #endif
+                Task {
+                    await api.setAuthToken(newToken)
+                    await browseViewModel.updateAuthToken(newToken)
+                }
+            }
+            .onChange(of: authService.sapisid, initial: true) { _, newSapisid in
+                #if os(iOS)
+                playerStateStore.vm.updateSAPISID(newSapisid)
+                #endif
+                Task { await api.setSAPISID(newSapisid) }
+            }
+            .onChange(of: settingsStore.settings.enabledSections) { _, newSections in
+                browseViewModel.configureSections(newSections)
+            }
+            .onChange(of: settingsStore.settings.historyState, initial: true) { _, newState in
+                browseViewModel.updateHistoryEnabled(newState == .enabled)
+            }
+            .onChange(of: settingsStore.settings.perDeviceRecommendationsEnabled) { _, enabled in
+                Task {
+                    if !enabled { await api.resetVisitorData() }
+                    browseViewModel.loadContent(refresh: true, source: "perDeviceRecommendationsChanged")
+                }
+            }
+    }
+
+    private func applyURLOpenAndSpotlightObservers<Content: View>(to view: Content) -> some View {
+        let withOpenURL = view.onOpenURL { url in handleOpenURL(url) }
+        #if os(iOS)
+        return withOpenURL
+            // Spotlight: tapping a video or channel result opens it.
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                    let route = SpotlightIndexer.route(forIdentifier: id)
+                else { return }
+                handleOpenURL(route.url)
+            }
+            // Spotlight: recently watched videos (removed when history is off or cleared)
+            // and subscribed channels (removed on sign-out).
+            .onChange(of: LocalWatchHistoryStore.shared.entries.map(\.video.id), initial: true) { _, _ in
+                syncSpotlightHistory()
+            }
+            .onChange(of: settingsStore.settings.historyState) { _, _ in syncSpotlightHistory() }
+            .onChange(of: browseViewModel.subscribedChannels) { _, channels in
+                if !channels.isEmpty { SpotlightIndexer.shared.syncChannels(channels) }
+            }
+            .onChange(of: authService.isSignedIn) { _, signedIn in
+                if !signedIn {
+                    SpotlightIndexer.shared.syncChannels([])
+                    SpotlightIndexer.shared.syncWatchLater([])
+                    SpotlightIndexer.shared.syncQueue([])
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .watchLaterDidChange)) { _ in
+                syncSpotlightWatchLaterAndQueue()
+            }
+        #else
+        return withOpenURL
+        #endif
+    }
+
+    private func applySceneAndAppearObservers<Content: View>(to view: Content) -> some View {
+        let withScene = view
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                handleScenePhaseChange(phase)
+            }
+            .onAppear {
+                enableShortsIfNeeded()
+                signOutIfNeeded()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .tufeinOpenVideoFromNotification)) { note in
+                guard let videoId = note.userInfo?["videoId"] as? String, !videoId.isEmpty else { return }
+                openVideo(Video(id: videoId, title: "", channelTitle: ""))
+            }
+        #if os(iOS)
+        return withScene.alert(item: $watchLaterAlert) { item in
+            Alert(
+                title: Text(item.title),
+                message: Text(item.message),
+                dismissButton: .default(Text("OK"))
+            )
+        }
+        #else
+        return withScene
+        #endif
+    }
+
+    @MainActor
+    private func handleScenePhaseChange(_ phase: ScenePhase) {
+        if phase == .active {
+            consumePendingVideoID()
+            consumePendingVideoFromLaunchArgs()
+            consumeDeepLinkFromLaunchArgs()
+            consumeChannelDeepLinkFromLaunchArgs()
+            consumeQueueInjectFromLaunchArgs()
+            consumeBotGuardProbeFromLaunchArgs()
+            authService.handleForeground()
+            browseViewModel.refreshIfStale()
+            pollChannelNotifications()
+            consumePendingRSSFeedURL()
+            #if os(iOS)
+            consumePendingWatchLaterID()
+            consumePendingQueueVideoID()
+            syncSpotlightWatchLaterAndQueue()
+            if playerStateStore.presentation == .miniPlayer {
+                playerStateStore.vm.handleForeground()
+            }
+            #endif
+        } else if phase == .background {
+            #if os(iOS)
+            if playerStateStore.presentation == .miniPlayer {
+                playerStateStore.vm.handleBackground()
+            }
+            #endif
+        }
     }
 
     // MARK: - URL handling
