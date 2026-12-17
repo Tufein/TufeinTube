@@ -82,6 +82,7 @@ public struct RootView: View {
             }
         }
         .tint(store.settings.accentColor.color)
+        .environment(\.appTheme, theme)
         .preferredColorScheme(store.settings.themeName.colorScheme)
         .background(theme.background.ignoresSafeArea())
         .onAppear {
@@ -211,7 +212,7 @@ public struct RootView: View {
         Group {
             if showIntro {
                 TufeinAnimatedSplashView(
-                    background: store.settings.themeName.isOLED ? AppTheme.oled.background : AppTheme.dark.background
+                    background: theme.background
                 ) {
                     DesignTokens.Motion.perform(
                         reduceMotion: reduceMotion,
@@ -275,6 +276,7 @@ struct MainTabView: View {
     @State private var selectedTab: AppSection = .home
     @State private var tabBarBottomInset: CGFloat = 0
     @Environment(\.innerTubeAPI) private var api
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SettingsStore.self) private var store
     #if os(iOS)
     @Environment(PlayerStateStore.self) private var playerState
@@ -335,16 +337,25 @@ struct MainTabView: View {
                                 )
                         }
                     }
-                    .tabItem { Label(section.rawValue, systemImage: section.icon) }
+                    .tabItem {
+                        Label {
+                            Text(LocalizedStringKey(section.rawValue), bundle: .module)
+                        } icon: {
+                            Image(systemName: section.icon)
+                        }
+                    }
                     .tag(section)
-                    .accessibilityIdentifier("tab.\(section.rawValue.lowercased())")
+                    .accessibilityIdentifier(AccessibilityID.MainTab.section(section.rawValue))
             }
         }
         .onPreferenceChange(TabBarBottomInsetKey.self) { tabBarBottomInset = $0 }
         #if os(iOS)
         .background(TabBarLiquidGlassConfigurator(disableLiquidGlass: store.settings.disableLiquidGlass))
         #endif
-        .animation(.easeInOut(duration: 0.25), value: selectedTab)
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.25)),
+            value: selectedTab
+        )
         .environment(searchVM)
         .onReceive(NotificationCenter.default.publisher(for: .navigateToSearch)) { _ in
             selectedTab = .search
@@ -390,7 +401,10 @@ struct MainTabView: View {
                     .allowsHitTesting(false)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeInOut(duration: 0.2), value: playerState.presentation)
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+                    value: playerState.presentation
+                )
             } else if tosState.presentation == .miniPlayer {
                 VStack(spacing: 0) {
                     TOSMiniPlayerView()
@@ -399,7 +413,10 @@ struct MainTabView: View {
                     .allowsHitTesting(false)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeInOut(duration: 0.2), value: tosState.presentation)
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+                    value: tosState.presentation
+                )
             }
         }
         .landscapePlayerCover(item: fullScreenBinding, dismissStore: playerState) { video in
@@ -465,7 +482,7 @@ struct MainTabView: View {
                 } label: {
                     Color.clear.frame(width: 44, height: 44)
                 }
-                .accessibilityIdentifier("uitesting.reopenDeeplinkVideoButton")
+                .accessibilityIdentifier(AccessibilityID.MainTab.uitestingReopenDeeplink)
             }
         }
         .fullScreenCover(isPresented: $showSrcSwapSpike) {
@@ -489,17 +506,26 @@ struct MainTVTabView: View {
     @State private var searchVM = SearchViewModel()
     @State private var selectedTab: AppSection = .home
     @Environment(\.innerTubeAPI) private var api
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TabView(selection: $selectedTab) {
             ForEach(AppSection.allCases) { section in
                 NavigationStack { section.destination(api: api) }
                     .tabItem {
-                        Label(section.rawValue, systemImage: section.icon)
+                        Label {
+                            Text(LocalizedStringKey(section.rawValue), bundle: .module)
+                        } icon: {
+                            Image(systemName: section.icon)
+                        }
                     }
                     .tag(section)
             }
         }
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.25)),
+            value: selectedTab
+        )
         .environment(searchVM)
         .onReceive(NotificationCenter.default.publisher(for: .activeChannelDidChange)) { _ in
             selectedTab = .home
@@ -528,8 +554,12 @@ struct MainSidebarView: View {
         ZStack {
             NavigationSplitView {
                 List(AppSection.allCases, selection: $selectedSection) { section in
-                    Label(section.rawValue, systemImage: section.icon)
-                        .tag(section)
+                    Label {
+                        Text(LocalizedStringKey(section.rawValue), bundle: .module)
+                    } icon: {
+                        Image(systemName: section.icon)
+                    }
+                    .tag(section)
                 }
                 .navigationTitle("SmartTube")
                 if auth.isSignedIn {

@@ -26,12 +26,12 @@ struct MiniPlayerView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(playerState.playingVideo?.title ?? "")
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                     .lineLimit(1)
                     .foregroundStyle(.primary)
-                    .accessibilityIdentifier("miniPlayer.titleLabel")
+                    .accessibilityIdentifier(AccessibilityID.MiniPlayer.titleLabel)
                 Text(playerState.playingVideo?.channelTitle ?? "")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
             }
@@ -46,10 +46,15 @@ struct MiniPlayerView: View {
                     .foregroundStyle(.primary)
                     .frame(width: 38, height: 38)
                     .background(Color.white.opacity(0.10), in: Circle())
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .contentShape(Rectangle())
-            .accessibilityIdentifier("miniPlayer.playPauseButton")
+            .accessibilityLabel(playPauseAccessibilityLabel)
+            .accessibilityIdentifier(AccessibilityID.MiniPlayer.playPauseButton)
 
             Button {
                 playerState.stop()
@@ -59,10 +64,15 @@ struct MiniPlayerView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 34, height: 34)
                     .background(Color.white.opacity(0.06), in: Circle())
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .contentShape(Rectangle())
-            .accessibilityIdentifier("miniPlayer.closeButton")
+            .accessibilityLabel(Text("Close", bundle: .module))
+            .accessibilityIdentifier(AccessibilityID.MiniPlayer.closeButton)
         }
         .padding(.horizontal, 10)
         .frame(height: 64)
@@ -80,7 +90,13 @@ struct MiniPlayerView: View {
         // the enclosing HStack carries its own onTapGesture (which can cause SwiftUI
         // to group all children into a single accessibility element).
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("miniPlayer.bar")
+        .accessibilityIdentifier(AccessibilityID.MiniPlayer.bar)
+    }
+
+    private var playPauseAccessibilityLabel: Text {
+        playerState.vm.isPlaying
+            ? Text("Pause", bundle: .module)
+            : Text("Play", bundle: .module)
     }
 }
 

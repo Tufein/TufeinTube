@@ -15,7 +15,7 @@ public struct BrowseView: View {
     @State private var shortsPresentation: ShortsPresentation?
     @State private var channelDestination: ChannelDestination?
     @State private var showSignIn = false
-    @State private var showError = false
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -25,8 +25,16 @@ public struct BrowseView: View {
     public var body: some View {
         Group {
             if vm.isLoading && vm.videoGroups.isEmpty {
-                ProgressView("Loading…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingStateView(accessibilityID: AccessibilityID.Browse.loadingIndicator)
+            } else if let error = vm.error, vm.videoGroups.isEmpty {
+                LoadStateView(
+                    title: "Couldn't Load Feed",
+                    systemImage: AppSymbol.warning,
+                    message: error.localizedDescription,
+                    onRetry: { retryLoad() },
+                    onDismiss: { vm.error = nil },
+                    accessibilityID: AccessibilityID.Browse.errorState
+                )
             } else if vm.videoGroups.isEmpty && !vm.isLoading {
                 emptyState
             } else {
@@ -50,15 +58,6 @@ public struct BrowseView: View {
             guard let channelId = note.userInfo?["channelId"] as? String, !channelId.isEmpty else { return }
             channelDestination = ChannelDestination(channelId: channelId)
         }
-        .alert("Error", isPresented: $showError, presenting: vm.error) { _ in
-            Button("Retry") { vm.loadContent(refresh: true) }
-            Button("Dismiss", role: .cancel) { vm.error = nil }
-        } message: { err in
-            Text(err.localizedDescription)
-        }
-        .onChange(of: vm.error == nil ? 0 : 1) { _, hasError in
-            if hasError == 1 { showError = true }
-        }
         #if !os(macOS)
         .fullScreenCover(item: $shortsPresentation) { target in
             ShortsPlayerView(videos: target.videos, startIndex: target.startIndex, api: api)
@@ -67,9 +66,17 @@ public struct BrowseView: View {
         .sheet(isPresented: $showSignIn) { SignInView() }
         .onAppear {
             vm.setSettingsProvider(settings)
-            if vm.videoGroups.isEmpty { vm.loadContent() }
+            if vm.videoGroups.isEmpty && vm.error == nil { vm.loadContent() }
         }
-        .refreshable { vm.loadContent(refresh: true) }
+        .refreshable {
+            vm.error = nil
+            vm.loadContent(refresh: true)
+        }
+    }
+
+    private func retryLoad() {
+        vm.error = nil
+        vm.loadContent(refresh: true)
     }
 
     // MARK: - Subviews
@@ -92,11 +99,23 @@ public struct BrowseView: View {
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                if let error = vm.error {
+                    InlineErrorView(
+                        title: "Couldn't Update Feed",
+                        message: error.localizedDescription,
+                        onRetry: { retryLoad() },
+                        onDismiss: { vm.error = nil },
+                        accessibilityID: AccessibilityID.Browse.errorBanner
+                    )
+                    .padding(.horizontal, DesignTokens.Spacing.lg)
+                    .padding(.top, DesignTokens.Spacing.sm)
+                }
                 if vm.isAuthRequired && !auth.isSignedIn { guestBanner }
                 ShortsRowSection(
                     videos: allVideos,
                     onSelect: { selectVideo($0, from: allVideos) },
-                    accessibilityID: isShorts ? "shorts.section" : "browse.section",
+                    accessibilityID: isShorts
+                        ? AccessibilityID.Browse.shortsSection : AccessibilityID.Browse.section,
                     loadMore: {
                         if let last = allVideos.last {
                             vm.loadMoreIfNeeded(lastVideo: last)
@@ -105,7 +124,14 @@ public struct BrowseView: View {
                     scrollAxis: axis
                 )
                 if vm.isLoading {
-                    ProgressView().frame(maxWidth: .infinity).padding()
+                    ProgressView {
+                        Text("Loading…", bundle: .module)
+                            .font(DesignTokens.Typography.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(DesignTokens.Spacing.lg)
+                    .accessibilityIdentifier(AccessibilityID.Browse.loadingIndicator)
                 }
             }
         }
@@ -134,9 +160,9 @@ public struct BrowseView: View {
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sign in for your personal feed")
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                 Text("Showing popular videos")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -144,36 +170,43 @@ public struct BrowseView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
         }
-        .padding(.horizontal)
+        .padding(.horizontal, DesignTokens.Spacing.lg)
         .padding(.vertical, 10)
         #if !os(tvOS)
         .background(.bar)
         #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Browse.guestBanner)
     }
 
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: vm.isAuthRequired ? AppSymbol.personCircleWarning : AppSymbol.tvPlay)
-                .font(.system(size: 60))
+                .font(.system(size: emptyStateIconSize))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             if vm.isAuthRequired && !auth.isSignedIn {
                 Text("Sign in to see your feed")
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                 Text("Your home feed, subscriptions and history\nrequire a Google account.")
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("Sign In") { showSignIn = true }
                     .buttonStyle(.borderedProminent)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
             } else {
                 Text("Nothing here yet")
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                     .foregroundStyle(.secondary)
-                Button("Refresh") { vm.loadContent(refresh: true) }
+                Button("Refresh") { retryLoad() }
                     .buttonStyle(.borderedProminent)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Browse.emptyState)
     }
 
     @ToolbarContentBuilder
@@ -183,11 +216,14 @@ public struct BrowseView: View {
                 "Section",
                 selection: Binding(
                     get: { vm.currentSection },
-                    set: { vm.select(section: $0) }
+                    set: { newSection in
+                        vm.error = nil
+                        vm.select(section: newSection)
+                    }
                 )
             ) {
                 ForEach(vm.sections) { section in
-                    Text(section.title).tag(section)
+                    Text(LocalizedStringKey(section.title), bundle: .module).tag(section)
                 }
             }
             .pickerStyle(.segmented)
@@ -226,7 +262,7 @@ struct VideoGridSection: View {
                     )
                     .padding(.horizontal)
                     .padding(.vertical, 6)
-                    .accessibilityIdentifier("video.card.\(video.id)")
+                    .accessibilityIdentifier(AccessibilityID.Browse.videoCard(video.id))
                     .onAppear {
                         if video.id == videos.last?.id { loadMore?() }
                     }
@@ -238,7 +274,7 @@ struct VideoGridSection: View {
                     )
                     .padding(.horizontal)
                     .padding(.vertical, 6)
-                    .accessibilityIdentifier("video.card.\(video.id)")
+                    .accessibilityIdentifier(AccessibilityID.Browse.videoCard(video.id))
                     .accessibilityValue(video.isShort ? "short" : "")
                     .onTapGesture { onSelect(video) }
                     .onAppear {
@@ -269,7 +305,7 @@ struct VideoGridSection: View {
                                 onRemoveFromHistory: onRemoveFromHistory.map { action in { action(video) } }
                             )
                             .frame(maxWidth: .infinity)
-                            .accessibilityIdentifier("video.card.\(video.id)")
+                            .accessibilityIdentifier(AccessibilityID.Browse.videoCard(video.id))
                         }
                         let remainder = columnCount - rowVideos.count
                         if remainder > 0 {
@@ -297,7 +333,7 @@ struct VideoGridSection: View {
                         video: video, compact: false,
                         onRemoveFromHistory: onRemoveFromHistory.map { action in { action(video) } }
                     )
-                    .accessibilityIdentifier("video.card.\(video.id)")
+                    .accessibilityIdentifier(AccessibilityID.Browse.videoCard(video.id))
                     .accessibilityValue(video.isShort ? "short" : "")
                     .onTapGesture { onSelect(video) }
                     .onAppear {
@@ -336,11 +372,11 @@ struct VideoRowSection: View {
                     #if os(tvOS)
                     VideoCardView(video: video, compact: false, onSelect: { onSelect(video) })
                         .frame(width: 360)
-                        .accessibilityIdentifier("video.card.\(video.id)")
+                        .accessibilityIdentifier(AccessibilityID.Browse.videoCard(video.id))
                     #else
                     VideoCardView(video: video, compact: false)
                         .frame(width: 220)
-                        .accessibilityIdentifier("video.card.\(video.id)")
+                        .accessibilityIdentifier(AccessibilityID.Browse.videoCard(video.id))
                         .onTapGesture { onSelect(video) }
                     #endif
                 }

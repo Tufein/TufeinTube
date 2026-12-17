@@ -34,6 +34,8 @@ public struct SearchView: View {
                     resultsView
                 } else if vm.query.isEmpty {
                     suggestionsListView
+                } else if let error = vm.error {
+                    errorStateView(error)
                 } else {
                     noResultsView
                 }
@@ -42,10 +44,12 @@ public struct SearchView: View {
                     suggestionsListView
                 } else if vm.isLoading || hasResultsContent {
                     resultsView
-                } else if !vm.query.isEmpty {
-                    noResultsView
-                } else {
+                } else if vm.query.isEmpty {
                     suggestionsListView
+                } else if let error = vm.error {
+                    errorStateView(error)
+                } else {
+                    noResultsView
                 }
                 #endif
             }
@@ -77,6 +81,9 @@ public struct SearchView: View {
         .onChange(of: isSearchFocused) { _, focused in
             if focused { Task { await vm.updateSuggestions(for: vm.query) } }
         }
+        .onChange(of: vm.query) { _, _ in
+            if vm.error != nil { vm.error = nil }
+        }
     }
 
     // MARK: - Search bar
@@ -90,7 +97,7 @@ public struct SearchView: View {
                 .focused($isSearchFocused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
-                .searchAccessibilityID("search.bar")
+                .searchAccessibilityID(AccessibilityID.Search.bar)
                 #if os(iOS)
             .textInputAutocapitalization(.never)
                 #endif
@@ -104,9 +111,15 @@ public struct SearchView: View {
                 } label: {
                     Image(systemName: AppSymbol.xmarkCircle)
                         .foregroundStyle(.secondary)
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .searchAccessibilityID("search.clearButton")
+                .accessibilityLabel(Text("Clear search", bundle: .module))
+                .searchAccessibilityID(AccessibilityID.Search.clearButton)
             }
             Button {
                 showFilterSheet = true
@@ -116,12 +129,18 @@ public struct SearchView: View {
                         ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
                 )
                 .foregroundStyle(vm.filter.isDefault ? .secondary : Color.accentColor)
+                .frame(
+                    width: DesignTokens.Layout.minTapTarget,
+                    height: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .searchAccessibilityID("search.filterButton")
+            .accessibilityLabel(Text("Search filters", bundle: .module))
+            .searchAccessibilityID(AccessibilityID.Search.filterButton)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.vertical, 4)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(
             Capsule()
@@ -197,11 +216,22 @@ public struct SearchView: View {
         let hasLoadedContent = !displayResults.isEmpty || !displayChannels.isEmpty || !displayPlaylists.isEmpty
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                if let error = vm.error, hasResultsContent {
+                    InlineErrorView(
+                        title: "Couldn't Load More Results",
+                        message: error.localizedDescription,
+                        onRetry: { vm.retry() },
+                        onDismiss: { vm.error = nil },
+                        accessibilityID: AccessibilityID.Search.errorBanner
+                    )
+                    .padding(.horizontal, DesignTokens.Spacing.lg)
+                    .padding(.top, DesignTokens.Spacing.sm)
+                }
                 if let suggestion = vm.didYouMean, !suggestion.isEmpty {
                     didYouMeanBanner(suggestion)
                 }
                 if vm.isLoading && !hasLoadedContent {
-                    ProgressView().frame(maxWidth: .infinity).padding()
+                    inlineLoadingIndicator
                 }
                 if !displayResults.isEmpty {
                     VideoGridSection(
@@ -223,7 +253,7 @@ public struct SearchView: View {
                     )
                 }
                 if !displayChannels.isEmpty {
-                    sectionHeader("Channels", accessibilityID: "search.channelsSection")
+                    sectionHeader("Channels", accessibilityID: AccessibilityID.Search.channelsSection)
                     ForEach(displayChannels) { channel in
                         Button {
                             channelDestination = ChannelDestination(channelId: channel.id)
@@ -231,7 +261,7 @@ public struct SearchView: View {
                             SearchChannelRow(channel: channel)
                         }
                         .buttonStyle(.plain)
-                        .searchAccessibilityID("search.channel.\(channel.id)")
+                        .searchAccessibilityID(AccessibilityID.Search.channel(channel.id))
                         Divider().padding(.leading, 76)
                     }
                     if !displayResults.isEmpty {
@@ -239,7 +269,7 @@ public struct SearchView: View {
                     }
                 }
                 if !displayPlaylists.isEmpty {
-                    sectionHeader("Playlists", accessibilityID: "search.playlistsSection")
+                    sectionHeader("Playlists", accessibilityID: AccessibilityID.Search.playlistsSection)
                     ForEach(displayPlaylists) { playlist in
                         Button {
                             selectedPlaylist = playlist
@@ -247,7 +277,7 @@ public struct SearchView: View {
                             SearchPlaylistRow(playlist: playlist)
                         }
                         .buttonStyle(.plain)
-                        .searchAccessibilityID("search.playlist.\(playlist.id)")
+                        .searchAccessibilityID(AccessibilityID.Search.playlist(playlist.id))
                         Divider().padding(.leading, 108)
                     }
                     if !displayResults.isEmpty {
@@ -255,7 +285,7 @@ public struct SearchView: View {
                     }
                 }
                 if vm.isLoading && hasLoadedContent {
-                    ProgressView().frame(maxWidth: .infinity).padding()
+                    inlineLoadingIndicator
                 } else if !vm.isLoading && vm.hasMore && displayResults.isEmpty {
                     Color.clear
                         .frame(height: 1)
@@ -263,46 +293,12 @@ public struct SearchView: View {
                 }
             }
         }
-        .searchAccessibilityID("search.results")
+        .searchAccessibilityID(AccessibilityID.Search.results)
         #if os(iOS)
         .scrollDismissesKeyboard(.immediately)
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
         #endif
-    }
-
-    private func sectionHeader(_ title: LocalizedStringKey, accessibilityID: String) -> some View {
-        Text(title)
-            .font(.headline)
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 6)
-            .accessibilityIdentifier(accessibilityID)
-    }
-
-    private func didYouMeanBanner(_ suggestion: String) -> some View {
-        Button {
-            vm.applyDidYouMean()
-            isSearchFocused = false
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: AppSymbol.search)
-                    .foregroundStyle(.tint)
-                (Text("Did you mean: ") + Text(suggestion).bold())
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .searchAccessibilityID("search.didYouMean")
     }
 
     // MARK: - Suggestions list (history + recommended/live)
@@ -330,19 +326,24 @@ public struct SearchView: View {
                                 Image(systemName: AppSymbol.xmark)
                                     .foregroundStyle(.secondary)
                                     .font(.caption)
-                                    .frame(width: 36, height: 36)
+                                    .frame(
+                                        width: DesignTokens.Layout.minTapTarget,
+                                        height: DesignTokens.Layout.minTapTarget
+                                    )
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         vm.removeHistoryEntry(entry.query)
                                     }
-                                    .accessibilityLabel("Remove \(entry.query) from history")
+                                    .accessibilityLabel(
+                                        Text("Remove \(entry.query) from history", bundle: .module)
+                                    )
                                     .accessibilityAddTraits(.isButton)
                                 #endif
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .searchAccessibilityID("search.history.\(entry.query)")
+                        .searchAccessibilityID(AccessibilityID.Search.historyRow(entry.query))
                     }
                     Button(role: .destructive) {
                         vm.clearHistory()
@@ -351,7 +352,7 @@ public struct SearchView: View {
                             .font(.subheadline)
                             .frame(maxWidth: .infinity)
                     }
-                    .searchAccessibilityID("search.history.clearAll")
+                    .searchAccessibilityID(AccessibilityID.Search.historyClearAll)
                 }
             }
 
@@ -373,11 +374,15 @@ public struct SearchView: View {
                             Image(systemName: "arrow.up.left")
                                 .foregroundStyle(.secondary)
                                 .font(.caption)
-                                .frame(width: 36, height: 36)
+                                .frame(
+                                    width: DesignTokens.Layout.minTapTarget,
+                                    height: DesignTokens.Layout.minTapTarget
+                                )
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     vm.query = suggestion
                                 }
+                                .accessibilityLabel(Text("Use suggestion", bundle: .module))
                                 .accessibilityAddTraits(.isButton)
                         }
                         .contentShape(Rectangle())
@@ -387,7 +392,7 @@ public struct SearchView: View {
             }
         }
         .listStyle(.plain)
-        .searchAccessibilityID("search.suggestionsContainer")
+        .searchAccessibilityID(AccessibilityID.Search.suggestionsContainer)
         // Tapping empty list space (outside a row) must dismiss the keyboard.
         // Task #202: the resultsView and noResultsView already had this gesture
         // but suggestionsListView (shown while keyboard is open) was missing it.
@@ -396,147 +401,6 @@ public struct SearchView: View {
         .onTapGesture { isSearchFocused = false }
     }
 
-    private var noResultsView: some View {
-        VStack(spacing: 16) {
-            if let suggestion = vm.didYouMean, !suggestion.isEmpty {
-                didYouMeanBanner(suggestion)
-            }
-            Image(systemName: AppSymbol.questionCircle)
-                .font(.system(size: 60))
-                .foregroundStyle(.secondary)
-            Text("No results for \"\(vm.query)\"")
-                .font(.headline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.vertical)
-        .searchAccessibilityID("search.noResults")
-        #if os(iOS)
-        .contentShape(Rectangle())
-        .onTapGesture { isSearchFocused = false }
-        #endif
-    }
-}
-
-// MARK: - Search result rows (channels + playlists)
-
-private struct SearchChannelRow: View {
-    let channel: Channel
-
-    private var subtitle: String {
-        [channel.handle, channel.statsLine, channel.description]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            avatar
-            VStack(alignment: .leading, spacing: 2) {
-                Text(channel.title.isEmpty ? "Unknown channel" : channel.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var avatar: some View {
-        if let url = channel.thumbnailURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable()
-                        .scaledToFill()
-                        .frame(width: 48, height: 48)
-                        .clipShape(Circle())
-                default:
-                    avatarPlaceholder
-                }
-            }
-            .frame(width: 48, height: 48)
-        } else {
-            avatarPlaceholder
-        }
-    }
-
-    private var avatarPlaceholder: some View {
-        Circle()
-            .fill(Color.secondary.opacity(0.2))
-            .frame(width: 48, height: 48)
-            .overlay(
-                Image(systemName: AppSymbol.personCircle)
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-            )
-    }
-}
-
-private struct SearchPlaylistRow: View {
-    let playlist: PlaylistInfo
-
-    var body: some View {
-        HStack(spacing: 12) {
-            thumbnail
-            VStack(alignment: .leading, spacing: 2) {
-                Text(playlist.title.isEmpty ? "Untitled playlist" : playlist.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                if let count = playlist.videoCount {
-                    Text("\(count) videos")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var thumbnail: some View {
-        if let url = playlist.thumbnailURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable()
-                        .scaledToFill()
-                        .frame(width: 80, height: 45)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                default:
-                    thumbnailPlaceholder
-                }
-            }
-            .frame(width: 80, height: 45)
-        } else {
-            thumbnailPlaceholder
-        }
-    }
-
-    private var thumbnailPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(Color.secondary.opacity(0.2))
-            .frame(width: 80, height: 45)
-            .overlay(
-                Image(systemName: AppSymbol.stackLayers)
-                    .foregroundStyle(.secondary)
-            )
-    }
 }
 
 // MARK: - SearchView accessibility helper
@@ -547,109 +411,81 @@ private extension View {
     }
 }
 
-// MARK: - FilterChip
+// MARK: - SearchView state helpers
 
-private struct FilterChip: View {
-    let label: LocalizedStringKey
-    let onRemove: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(label)
-                .font(.caption)
-            Button(action: onRemove) {
-                Image(systemName: AppSymbol.xmark)
-                    .font(.caption2)
-            }
+extension SearchView {
+    var inlineLoadingIndicator: some View {
+        ProgressView {
+            Text("Loading…", bundle: .module)
+                .font(DesignTokens.Typography.subheadline)
+                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.tint.opacity(0.15), in: Capsule())
-        .foregroundStyle(.tint)
-    }
-}
-
-// MARK: - SearchFilterSheet
-
-struct SearchFilterSheet: View {
-    let current: SearchFilter
-    let onApply: (SearchFilter) -> Void
-
-    @State private var draft: SearchFilter
-    @Environment(\.dismiss) private var dismiss
-
-    init(current: SearchFilter, onApply: @escaping (SearchFilter) -> Void) {
-        self.current = current
-        self.onApply = onApply
-        _draft = State(initialValue: current)
+        .frame(maxWidth: .infinity)
+        .padding(DesignTokens.Spacing.lg)
+        .accessibilityIdentifier(AccessibilityID.Search.loadingIndicator)
     }
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Sort by") {
-                    Picker("Sort", selection: $draft.sortOrder) {
-                        ForEach(SearchFilter.SortOrder.allCases, id: \.self) { order in
-                            Text(LocalizedStringKey(order.label)).tag(order)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
+    func errorStateView(_ error: Error) -> some View {
+        LoadStateView(
+            title: "Couldn't Load Results",
+            systemImage: AppSymbol.warning,
+            message: error.localizedDescription,
+            onRetry: { vm.retry() },
+            accessibilityID: AccessibilityID.Search.errorState
+        )
+    }
 
-                Section("Upload date") {
-                    Picker("Upload date", selection: $draft.uploadDate) {
-                        ForEach(SearchFilter.UploadDate.allCases, id: \.self) { date in
-                            Text(LocalizedStringKey(date.label)).tag(date)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
+    func sectionHeader(_ title: LocalizedStringKey, accessibilityID: String) -> some View {
+        Text(title)
+            .font(DesignTokens.Typography.headline)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+            .accessibilityIdentifier(accessibilityID)
+    }
 
-                Section(String(localized: "search.filter.type", bundle: .module)) {
-                    Picker(String(localized: "search.filter.type", bundle: .module), selection: $draft.type) {
-                        ForEach(SearchFilter.VideoType.allCases, id: \.self) { type in
-                            Text(LocalizedStringKey(type.label)).tag(type)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
-
-                Section("Duration") {
-                    Picker("Duration", selection: $draft.duration) {
-                        ForEach(SearchFilter.Duration.allCases, id: \.self) { dur in
-                            Text(LocalizedStringKey(dur.label)).tag(dur)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
+    func didYouMeanBanner(_ suggestion: String) -> some View {
+        Button {
+            vm.applyDidYouMean()
+            isSearchFocused = false
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: AppSymbol.search)
+                    .foregroundStyle(.tint)
+                (Text("Did you mean: ") + Text(suggestion).bold())
+                    .font(DesignTokens.Typography.subheadline)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
             }
-            .navigationTitle("Search filters")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        onApply(draft)
-                        dismiss()
-                    }
-                }
-                #if os(iOS)
-                ToolbarItem(placement: .bottomBar) {
-                    Button("Reset") { draft = .default }
-                        .disabled(draft.isDefault)
-                }
-                #endif
-            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .contentShape(Rectangle())
         }
-        .presentationDetents([.medium, .large])
-        .searchAccessibilityID("search.filterSheet")
+        .buttonStyle(.plain)
+        .searchAccessibilityID(AccessibilityID.Search.didYouMean)
+    }
+
+    var noResultsView: some View {
+        VStack(spacing: 0) {
+            if let suggestion = vm.didYouMean, !suggestion.isEmpty {
+                didYouMeanBanner(suggestion)
+            }
+            LoadStateView(
+                title: "No results for \"\(vm.query)\"",
+                systemImage: AppSymbol.questionCircle,
+                tone: .neutral,
+                accessibilityID: AccessibilityID.Search.noResults
+            )
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical)
+        #if os(iOS)
+        .contentShape(Rectangle())
+        .onTapGesture { isSearchFocused = false }
+        #endif
     }
 }

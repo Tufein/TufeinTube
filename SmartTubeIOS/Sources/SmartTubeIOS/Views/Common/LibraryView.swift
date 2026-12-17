@@ -12,6 +12,7 @@ public struct LibraryView: View {
     @Environment(BrowseViewModel.self) private var browseVM
     @Environment(\.innerTubeAPI) private var api
     @Environment(SettingsStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedSection: LibrarySection = .subscriptions
     @State private var selectedVideo: Video?
     @State private var selectedPlaylist: Video?
@@ -25,6 +26,7 @@ public struct LibraryView: View {
     @State private var isCreatingPlaylist = false
     @State private var createPlaylistError: String?
     @State private var showClearHistoryConfirm = false
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 56
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -134,7 +136,8 @@ public struct LibraryView: View {
     }
 
     private var libraryContent: some View {
-        VStack(spacing: 0) {
+        let browseVideos = browseVM.videoGroups.flatMap(\.videos)
+        return VStack(spacing: 0) {
             #if os(tvOS)
             HStack(spacing: 8) {
                 ForEach(LibrarySection.allCases) { sec in
@@ -143,8 +146,8 @@ public struct LibraryView: View {
                         guard selectedSection != sec else { return }
                         selectedSection = sec
                     } label: {
-                        Text(sec.rawValue)
-                            .font(.headline)
+                        Text(LocalizedStringKey(sec.rawValue), bundle: .module)
+                            .font(DesignTokens.Typography.headline)
                             .padding(.horizontal, 24)
                             .padding(.vertical, 12)
                             .background(
@@ -156,11 +159,19 @@ public struct LibraryView: View {
                             )
                     }
                     .buttonStyle(.borderless)
-                    .scaleEffect(focusedSection == sec ? 1.12 : 1.0)
-                    .animation(.easeInOut(duration: 0.15), value: focusedSection)
-                    .animation(.easeInOut(duration: 0.15), value: selectedSection)
+                    .scaleEffect(reduceMotion ? 1.0 : (focusedSection == sec ? 1.12 : 1.0))
+                    .animation(
+                        DesignTokens.Motion.animation(
+                            reduceMotion: reduceMotion, .easeInOut(duration: 0.15)),
+                        value: focusedSection
+                    )
+                    .animation(
+                        DesignTokens.Motion.animation(
+                            reduceMotion: reduceMotion, .easeInOut(duration: 0.15)),
+                        value: selectedSection
+                    )
                     .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-                    .accessibilityIdentifier("library.chip.\(sec.rawValue.lowercased())")
+                    .accessibilityIdentifier(AccessibilityID.Library.chip(sec.rawValue))
                     .focused($focusedSection, equals: sec)
                 }
             }
@@ -170,12 +181,12 @@ public struct LibraryView: View {
             .focusSection()
             .defaultFocus($focusedSection, selectedSection)
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("library.chipBar")
+            .accessibilityIdentifier(AccessibilityID.Library.tvChipBar)
             #else
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Library")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                    Text("Library", bundle: .module)
+                        .font(DesignTokens.Typography.screenTitle)
                     Spacer()
                     if selectedSection == .playlists, auth.isSignedIn {
                         Button {
@@ -184,26 +195,35 @@ public struct LibraryView: View {
                         } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 16, weight: .semibold))
-                                .frame(width: 34, height: 34)
+                                .frame(
+                                    width: DesignTokens.Layout.compactIconSize,
+                                    height: DesignTokens.Layout.compactIconSize
+                                )
                                 .background(.ultraThinMaterial, in: Circle())
                                 .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                                .frame(
+                                    width: DesignTokens.Layout.minTapTarget,
+                                    height: DesignTokens.Layout.minTapTarget
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(isCreatingPlaylist)
-                        .accessibilityIdentifier("library.newPlaylistButton")
+                        .accessibilityLabel(Text("New Playlist", bundle: .module))
+                        .accessibilityIdentifier(AccessibilityID.Library.newPlaylistButton)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.top, 4)
 
                 Picker("Library Section", selection: $selectedSection) {
                     ForEach(LibrarySection.allCases) { sec in
-                        Text(sec.rawValue).tag(sec)
-                            .accessibilityIdentifier("library.picker.\(sec.rawValue.lowercased())")
+                        Text(LocalizedStringKey(sec.rawValue), bundle: .module).tag(sec)
+                            .accessibilityIdentifier(AccessibilityID.Library.picker(sec.rawValue))
                     }
                 }
                 .pickerStyle(.segmented)
-                .accessibilityIdentifier("library.sectionPicker")
+                .accessibilityIdentifier(AccessibilityID.Library.sectionPicker)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
             }
@@ -226,16 +246,24 @@ public struct LibraryView: View {
                     }
                 } else if !auth.isSignedIn && selectedSection != .subscriptions {
                     segmentSignInPrompt
-                } else if browseVM.isLoading && browseVM.videoGroups.flatMap({ $0.videos }).isEmpty {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if browseVM.videoGroups.flatMap({ $0.videos }).isEmpty && !browseVM.isLoading {
+                } else if browseVM.isLoading && browseVideos.isEmpty {
+                    LoadingStateView(accessibilityID: AccessibilityID.Library.loadingIndicator)
+                } else if let error = browseVM.error, browseVideos.isEmpty {
+                    LoadStateView(
+                        title: "Couldn't Load Library",
+                        systemImage: AppSymbol.warning,
+                        message: error.localizedDescription,
+                        onRetry: { retryCurrentSection() },
+                        onDismiss: { browseVM.error = nil },
+                        accessibilityID: AccessibilityID.Library.errorState
+                    )
+                } else if browseVideos.isEmpty && !browseVM.isLoading {
                     emptyLibraryView
                 } else {
                     let applyHideShorts = store.settings.hideShorts && selectedSection != .history
                     let filterPolicy = ContentFilterPolicy(settings: store.settings)
                     let videos = filterPolicy.filter(
-                        browseVM.videoGroups.flatMap { $0.videos }
-                            .filter { !applyHideShorts || !$0.isShort })
+                        browseVideos.filter { !applyHideShorts || !$0.isShort })
                     ScrollView {
                         // KVO reader — always present; writes to ScrollOffsetStore
                         // without triggering SwiftUI re-renders on every scroll tick.
@@ -244,8 +272,16 @@ public struct LibraryView: View {
                             .frame(width: 0, height: 0)
                         #endif
 
-                        if browseVM.isLoading && videos.isEmpty {
-                            ProgressView().frame(maxWidth: .infinity).padding()
+                        if let error = browseVM.error {
+                            InlineErrorView(
+                                title: "Couldn't Update Library",
+                                message: error.localizedDescription,
+                                onRetry: { retryCurrentSection() },
+                                onDismiss: { browseVM.error = nil },
+                                accessibilityID: AccessibilityID.Library.errorBanner
+                            )
+                            .padding(.horizontal, DesignTokens.Spacing.lg)
+                            .padding(.top, DesignTokens.Spacing.sm)
                         }
                         if selectedSection == .playlists, queueVideosCount > 0 {
                             currentQueueRow
@@ -256,11 +292,16 @@ public struct LibraryView: View {
                                 Button(role: .destructive) {
                                     showClearHistoryConfirm = true
                                 } label: {
-                                    Label("Clear History", systemImage: "trash")
-                                        .font(.caption.weight(.semibold))
+                                    Label {
+                                        Text("Clear History", bundle: .module)
+                                    } icon: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .font(DesignTokens.Typography.captionSemibold)
+                                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
                                 }
                                 .buttonStyle(.bordered)
-                                .accessibilityIdentifier("library.clearHistoryButton")
+                                .accessibilityIdentifier(AccessibilityID.Library.clearHistoryButton)
                             }
                             .padding(.horizontal)
                             .padding(.top, 8)
@@ -292,39 +333,34 @@ public struct LibraryView: View {
                         #endif
 
                         if browseVM.isLoading && !videos.isEmpty {
-                            ProgressView().frame(maxWidth: .infinity).padding()
+                            ProgressView {
+                                Text("Loading…", bundle: .module)
+                                    .font(DesignTokens.Typography.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(DesignTokens.Spacing.lg)
+                            .accessibilityIdentifier(AccessibilityID.Library.loadingIndicator)
                         }
                     }
                     .refreshable {
-                        browseVM.loadContent(
-                            for: BrowseSection(
-                                id: selectedSection.id,
-                                title: selectedSection.rawValue,
-                                type: selectedSection.browseSectionType
-                            ),
-                            refresh: true
-                        )
+                        browseVM.error = nil
+                        browseVM.loadContent(for: currentBrowseSection, refresh: true)
                     }
                 }
             }
         }
         .onChange(of: selectedSection) { _, section in
             guard section != .rss && section != .downloads && section != .liked else { return }
-            browseVM.select(
-                section: BrowseSection(
-                    id: section.id,
-                    title: section.rawValue,
-                    type: section.browseSectionType
-                ))
+            let target = currentBrowseSection
+            guard browseVM.currentSection != target else { return }
+            browseVM.error = nil
+            browseVM.select(section: target)
         }
         .onChange(of: store.settings.hideMostRelevantSection) { _, _ in
             guard selectedSection == .subscriptions else { return }
-            browseVM.reload(
-                section: BrowseSection(
-                    id: selectedSection.id,
-                    title: selectedSection.rawValue,
-                    type: selectedSection.browseSectionType
-                ))
+            browseVM.error = nil
+            browseVM.reload(section: currentBrowseSection)
         }
         #if os(tvOS)
         // tvOS: player is opened via navigationDestination(item: $selectedVideo).
@@ -351,12 +387,11 @@ public struct LibraryView: View {
         .onAppear {
             browseVM.setSettingsProvider(store)
             guard selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked else { return }
-            browseVM.select(
-                section: BrowseSection(
-                    id: selectedSection.id,
-                    title: selectedSection.rawValue,
-                    type: selectedSection.browseSectionType
-                ))
+            let target = currentBrowseSection
+            if browseVM.currentSection != target {
+                browseVM.error = nil
+                browseVM.select(section: target)
+            }
             // Restore scroll position when returning from the player, another tab,
             // or any navigation that caused onDisappear to fire.
             #if os(iOS) || os(tvOS)
@@ -372,28 +407,45 @@ public struct LibraryView: View {
         }
     }
 
+}
+
+extension LibraryView {
+    private var currentBrowseSection: BrowseSection {
+        BrowseSection(
+            id: selectedSection.id,
+            title: selectedSection.rawValue,
+            type: selectedSection.browseSectionType)
+    }
+
+    private func retryCurrentSection() {
+        browseVM.error = nil
+        browseVM.reload(section: currentBrowseSection)
+    }
+
     @ViewBuilder private var currentQueueRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "list.number")
                 .font(.title2)
                 .frame(width: 44, height: 44)
                 .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Current Queue")
-                    .font(.subheadline)
-                    .fontWeight(.medium)
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                     .foregroundStyle(.primary)
                 Text("\(queueVideosCount) video\(queueVideosCount == 1 ? "" : "s")")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             Image(systemName: "chevron.right")
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
+        .frame(minHeight: DesignTokens.Layout.minTapTarget)
         .contentShape(Rectangle())
         .onTapGesture {
             selectedPlaylist = Video(
@@ -402,7 +454,9 @@ public struct LibraryView: View {
                 channelTitle: ""
             )
         }
-        .accessibilityIdentifier("library.currentQueueRow")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(AccessibilityID.Library.currentQueueRow)
         Divider().padding(.horizontal)
     }
 
@@ -410,34 +464,35 @@ public struct LibraryView: View {
         if !auth.isSignedIn && selectedSection == .subscriptions {
             VStack(spacing: 16) {
                 Image(systemName: "person.badge.plus")
-                    .font(.system(size: 60))
+                    .font(.system(size: emptyStateIconSize))
                     .foregroundStyle(.secondary)
-                Text("Follow channels to see their latest videos here")
-                    .font(.headline)
+                    .accessibilityHidden(true)
+                Text("Follow channels to see their latest videos here", bundle: .module)
+                    .font(DesignTokens.Typography.headline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Search") {
+                Button {
                     NotificationCenter.default.post(name: .navigateToSearch, object: nil)
+                } label: {
+                    Text("Search", bundle: .module)
+                        .font(DesignTokens.Typography.buttonLabel)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
                 }
                 .buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AccessibilityID.Library.signedOutSubscriptionsPrompt)
         } else {
-            VStack(spacing: 16) {
-                Image(systemName: AppSymbol.stackLayers)
-                    .font(.system(size: 60))
-                    .foregroundStyle(.secondary)
-                Text("Nothing here yet")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadStateView(
+                title: "Nothing here yet",
+                systemImage: AppSymbol.stackLayers,
+                tone: .neutral,
+                accessibilityID: AccessibilityID.Library.emptyState
+            )
         }
     }
 
-}
-
-extension LibraryView {
     @ViewBuilder fileprivate var downloadsContent: some View {
         #if ENABLE_DOWNLOADS
         DownloadsView()
@@ -456,13 +511,18 @@ extension LibraryView {
     private var segmentSignInPrompt: some View {
         VStack(spacing: 16) {
             Image(systemName: AppSymbol.personCircleQuestion)
-                .font(.system(size: 60))
+                .font(.system(size: emptyStateIconSize))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text("Sign in to see your \(selectedSection.rawValue.lowercased())")
-                .font(.headline)
+                .font(DesignTokens.Typography.headline)
                 .foregroundStyle(.secondary)
-            NavigationLink("Sign In") {
+            NavigationLink {
                 SignInView()
+            } label: {
+                Text("Sign In", bundle: .module)
+                    .font(DesignTokens.Typography.buttonLabel)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
             }
             .buttonStyle(.borderedProminent)
         }
@@ -495,37 +555,25 @@ private struct LikedVideosContent: View {
     var body: some View {
         Group {
             if vm.isLoading && vm.videos.isEmpty {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingStateView(accessibilityID: AccessibilityID.Library.likedLoadingIndicator)
             } else if let error = vm.error, vm.videos.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.secondary)
-                    Text("Could Not Load Liked Videos")
-                        .font(.headline)
-                    Text(error.localizedDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button("Retry") {
+                LoadStateView(
+                    title: "Could Not Load Liked Videos",
+                    systemImage: AppSymbol.warning,
+                    message: error.localizedDescription,
+                    onRetry: {
                         vm.error = nil
                         vm.load(playlistId: "LL", refresh: true)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    },
+                    accessibilityID: AccessibilityID.Library.likedErrorState
+                )
             } else if displayVideos.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "hand.thumbsup")
-                        .font(.system(size: 54))
-                        .foregroundStyle(.secondary)
-                    Text("No liked videos yet")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadStateView(
+                    title: "No liked videos yet",
+                    systemImage: AppSymbol.thumbsUp,
+                    tone: .neutral,
+                    accessibilityID: AccessibilityID.Library.likedEmptyState
+                )
             } else {
                 ScrollView {
                     VideoGridSection(
@@ -538,7 +586,14 @@ private struct LikedVideosContent: View {
                         }
                     )
                     if vm.isLoading {
-                        ProgressView().frame(maxWidth: .infinity).padding()
+                        ProgressView {
+                            Text("Loading…", bundle: .module)
+                                .font(DesignTokens.Typography.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(DesignTokens.Spacing.lg)
+                        .accessibilityIdentifier(AccessibilityID.Library.likedLoadingIndicator)
                     }
                 }
                 .refreshable { vm.load(playlistId: "LL", refresh: true) }

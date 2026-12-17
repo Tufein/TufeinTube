@@ -36,9 +36,11 @@ struct InterfaceSettingsSection: View {
             systemRows
             SettingsResetButton(section: .interface, action: onReset)
         } header: {
-            Text(section.title)
+            Text(LocalizedStringKey(section.title), bundle: .module)
         } footer: {
-            Text("OLED turns backgrounds pure black. Density controls spacing in video grids.")
+            Text(
+                "OLED turns backgrounds pure black. Density controls spacing in video grids.",
+                bundle: .module)
         }
     }
 
@@ -48,11 +50,16 @@ struct InterfaceSettingsSection: View {
             if filter.includes(section, row: "Theme") {
                 Picker("Theme", selection: $store.settings.themeName) {
                     ForEach(AppSettings.ThemeName.allCases, id: \.self) { theme in
-                        Text(theme.rawValue).tag(theme)
+                        Text(LocalizedStringKey(theme.rawValue), bundle: .module).tag(theme)
                     }
                 }
                 .accessibilityIdentifier(AccessibilityID.Settings.themeRow)
             }
+            #if os(iOS)
+            if filter.includes(section, row: "App Icon") {
+                AppIconSettingsRow()
+            }
+            #endif
             if filter.includes(section, row: "Accent Color") {
                 Picker("Accent Color", selection: $store.settings.accentColor) {
                     ForEach(AppSettings.AccentColorChoice.allCases, id: \.self) { choice in
@@ -184,3 +191,54 @@ struct InterfaceSettingsSection: View {
         }
     }
 }
+
+#if os(iOS)
+// MARK: - AppIconSettingsRow
+//
+// Alternate icons require matching Info.plist/asset-catalog entries. Current builds
+// don't ship alternate icon sets, so the picker stays disabled with an explanation.
+
+private struct AppIconSettingsRow: View {
+    @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
+    @State private var controller = AlternateAppIconController()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+            Picker("App Icon", selection: appIconSelection) {
+                ForEach(AlternateAppIconOption.allCases) { option in
+                    Text(option.titleKey, bundle: .module).tag(option.iconName)
+                }
+            }
+            .disabled(!controller.supportsAlternateIcons || controller.isUpdating)
+            .accessibilityIdentifier(AccessibilityID.Settings.appIconPicker)
+
+            if !controller.supportsAlternateIcons {
+                Text("Alternate app icons aren't available in this build.", bundle: .module)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(AccessibilityID.Settings.appIconUnavailableNote)
+            } else if let message = controller.lastErrorMessage {
+                Text(message)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task {
+            controller.refresh()
+        }
+    }
+
+    private var appIconSelection: Binding<String?> {
+        Binding(
+            get: { store.settings.appIconName },
+            set: { newValue in
+                store.settings.appIconName = newValue
+                Task { await controller.select(iconName: newValue) }
+            }
+        )
+    }
+}
+#endif

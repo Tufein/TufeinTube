@@ -11,6 +11,7 @@ struct RSSFeedsView: View {
     @State private var vm = RSSFeedsViewModel()
     @State private var showAddFeed = false
     @State private var showManageFeeds = false
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 56
 
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
@@ -24,33 +25,51 @@ struct RSSFeedsView: View {
             #if os(iOS)
             // Inline header — shown because LibraryView hides the navigation bar globally.
             HStack {
-                Text("RSS Feeds")
-                    .font(.headline)
+                Text("RSS Feeds", bundle: .module)
+                    .font(DesignTokens.Typography.headline)
                 Spacer()
                 Button {
                     showManageFeeds = true
                 } label: {
                     Image(systemName: "list.bullet.indent")
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Manage RSS Feeds")
-                .accessibilityIdentifier("rss.manageFeedsButton")
+                .accessibilityLabel(Text("Manage RSS Feeds", bundle: .module))
+                .accessibilityIdentifier(AccessibilityID.RSS.manageFeedsButton)
                 Button {
                     showAddFeed = true
                 } label: {
                     Image(systemName: "plus")
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Add RSS Feed")
-                .accessibilityIdentifier("rss.addFeedButton")
+                .accessibilityLabel(Text("Add RSS Feed", bundle: .module))
+                .accessibilityIdentifier(AccessibilityID.RSS.addFeedButton)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 4)
             Divider()
             #endif
 
             Group {
                 if vm.isLoading && vm.videos.isEmpty {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    LoadingStateView(accessibilityID: AccessibilityID.RSS.loadingIndicator)
+                } else if let error = vm.error, vm.videos.isEmpty {
+                    LoadStateView(
+                        title: "Couldn't Load RSS Feeds",
+                        systemImage: AppSymbol.warning,
+                        message: error.localizedDescription,
+                        onRetry: { vm.load() },
+                        onDismiss: { vm.error = nil },
+                        accessibilityID: AccessibilityID.RSS.errorState
+                    )
                 } else if vm.videos.isEmpty {
                     emptyState
                 } else {
@@ -82,25 +101,33 @@ struct RSSFeedsView: View {
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 56))
+                .font(.system(size: emptyStateIconSize))
                 .foregroundStyle(.secondary)
-            Text("No RSS Feeds")
-                .font(.title3)
-                .fontWeight(.semibold)
-            Text("Add a YouTube channel RSS feed to see videos here.")
-                .font(.subheadline)
+                .accessibilityHidden(true)
+            Text("No RSS Feeds", bundle: .module)
+                .font(DesignTokens.Typography.title)
+            Text("Add a YouTube channel RSS feed to see videos here.", bundle: .module)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             Button {
                 showAddFeed = true
             } label: {
-                Label("Add RSS Feed", systemImage: "plus")
+                Label {
+                    Text("Add RSS Feed", bundle: .module)
+                } icon: {
+                    Image(systemName: "plus")
+                }
+                .font(DesignTokens.Typography.buttonLabel)
             }
             .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("rss.emptyAddFeedButton")
+            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+            .accessibilityIdentifier(AccessibilityID.RSS.emptyAddFeedButton)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.RSS.emptyState)
     }
 
     // MARK: - Video List
@@ -117,6 +144,17 @@ struct RSSFeedsView: View {
             .filter { !hideVideoPremieres || !$0.isUpcoming }
             .filter { !filterPolicy.shouldHide($0) }
         return ScrollView {
+            if let error = vm.error {
+                InlineErrorView(
+                    title: "Couldn't Update RSS Feeds",
+                    message: error.localizedDescription,
+                    onRetry: { vm.load() },
+                    onDismiss: { vm.error = nil },
+                    accessibilityID: AccessibilityID.RSS.errorBanner
+                )
+                .padding(.horizontal, DesignTokens.Spacing.lg)
+                .padding(.top, DesignTokens.Spacing.sm)
+            }
             VideoGridSection(
                 videos: displayVideos,
                 onSelect: { video in
@@ -128,7 +166,14 @@ struct RSSFeedsView: View {
                 }
             )
             if vm.isLoading {
-                ProgressView().frame(maxWidth: .infinity).padding()
+                ProgressView {
+                    Text("Loading…", bundle: .module)
+                        .font(DesignTokens.Typography.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(DesignTokens.Spacing.lg)
+                .accessibilityIdentifier(AccessibilityID.RSS.loadingIndicator)
             }
         }
     }

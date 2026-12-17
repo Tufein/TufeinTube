@@ -78,9 +78,10 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
         case .privacy: return ["incognito", "private", "filter", "blocked", "keywords", "content", "privacy"]
         case .interface:
             return [
-                "theme", "oled", "dark", "light", "appearance", "accent", "color", "thumbnail", "columns",
-                "grid", "density", "compact", "comfortable", "continue watching", "shelf", "shorts",
-                "premieres", "recommendations", "watched", "relevant", "liquid glass", "sections", "interface",
+                "theme", "oled", "dark", "light", "appearance", "accent", "color", "icon", "app icon",
+                "thumbnail", "columns", "grid", "density", "compact", "comfortable", "continue watching",
+                "shelf", "shorts", "premieres", "recommendations", "watched", "relevant", "liquid glass",
+                "sections", "interface",
             ]
         case .watchPage:
             return ["watch page", "actions", "chapters", "comments", "related", "up next", "description", "haptics"]
@@ -132,8 +133,8 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
             return ["Incognito Mode", "Content Filters", "Blocked Keywords"]
         case .interface:
             return [
-                "Theme", "Accent Color", "Thumbnails", "Columns (Portrait)", "Columns (Landscape)", "Density",
-                "Show Continue Watching Shelf", "Hide Shorts", "Hide Shorts Row", "Hide Live Shorts",
+                "Theme", "App Icon", "Accent Color", "Thumbnails", "Columns (Portrait)", "Columns (Landscape)",
+                "Density", "Show Continue Watching Shelf", "Hide Shorts", "Hide Shorts Row", "Hide Live Shorts",
                 "Hide Video Premieres", "Per-Device Recommendations", "Hide Watched Videos",
                 "Hide Most Relevant section", "Disable Liquid Glass", "Visible Sections",
             ]

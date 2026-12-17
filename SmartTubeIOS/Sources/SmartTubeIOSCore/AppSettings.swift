@@ -115,6 +115,10 @@ public struct AppSettings: Codable {
     /// `SettingsPINHasher`). `nil` means no PIN is configured and Settings behaves as
     /// today with no lock. Never stores the raw PIN.
     public var settingsPINHash: String?
+    /// Alternate app icon name chosen by the user (`nil` = primary app icon).
+    /// Requires matching `CFBundleAlternateIcons` entries in Info.plist and alternate
+    /// icon sets in the asset catalog; builds without them disable the picker.
+    public var appIconName: String?
     public var hideShorts: Bool
     public var hideLiveShorts: Bool
     public var hideVideoPremieres: Bool
@@ -399,6 +403,7 @@ public struct AppSettings: Codable {
 
     // MARK: Defaults
 
+    // swiftlint:disable:next function_body_length
     public init() {
         preferredQuality = .auto
         playbackSpeed = 1.0
@@ -449,6 +454,7 @@ public struct AppSettings: Codable {
         // TufeinTube: analytics/crash reporting standaard uit, zodat de app zonder Firebase-plist start.
         disableAnalytics = true
         settingsPINHash = nil
+        appIconName = nil
         hideShorts = false
         hideLiveShorts = false
         hideVideoPremieres = false
@@ -580,6 +586,7 @@ extension AppSettings {
         case disableLiquidGlass
         case disableAnalytics
         case settingsPINHash
+        case appIconName
         case hideShorts
         case hideLiveShorts
         case hideVideoPremieres
@@ -622,6 +629,7 @@ extension AppSettings {
         case useTOSPlayerOnMac
     }
 
+    // swiftlint:disable:next function_body_length
     public init(from decoder: Decoder) throws {
         let d = AppSettings()  // defaults for any missing/mismatched field
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -698,6 +706,7 @@ extension AppSettings {
         disableLiquidGlass = c.safeDecode(Bool.self, forKey: .disableLiquidGlass, default: d.disableLiquidGlass)
         disableAnalytics = c.safeDecode(Bool.self, forKey: .disableAnalytics, default: d.disableAnalytics)
         settingsPINHash = c.safeDecode(String?.self, forKey: .settingsPINHash, default: d.settingsPINHash)
+        appIconName = c.safeDecode(String?.self, forKey: .appIconName, default: d.appIconName)
         hideShorts = c.safeDecode(Bool.self, forKey: .hideShorts, default: d.hideShorts)
         hideLiveShorts = c.safeDecode(Bool.self, forKey: .hideLiveShorts, default: d.hideLiveShorts)
         hideVideoPremieres = c.safeDecode(Bool.self, forKey: .hideVideoPremieres, default: d.hideVideoPremieres)

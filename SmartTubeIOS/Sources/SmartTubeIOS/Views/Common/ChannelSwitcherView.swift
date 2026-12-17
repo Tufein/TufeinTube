@@ -14,41 +14,95 @@ struct ChannelSwitcherView: View {
     var body: some View {
         Group {
             if !auth.isSignedIn {
-                ContentUnavailableView {
-                    Label("Not Signed In", systemImage: AppSymbol.channel)
-                } description: {
-                    Text("Sign in to switch between your channels.")
-                } actions: {
-                    Button("Sign in with Google") { showSignIn = true }
-                }
+                notSignedInState
             } else if auth.channels.isEmpty {
                 if isLoading {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    LoadingStateView(accessibilityID: AccessibilityID.ChannelSwitcher.loadingIndicator)
                 } else {
-                    ContentUnavailableView(
-                        "No Channels",
-                        systemImage: AppSymbol.channel,
-                        description: Text("Could not load the channels of this account.")
-                    )
+                    noChannelsState
                 }
             } else {
                 List(auth.channels.filter(\.isPrimary) + auth.channels.filter { !$0.isPrimary }) { channel in
                     channelRow(channel)
                 }
+                .accessibilityIdentifier(AccessibilityID.ChannelSwitcher.list)
             }
         }
-        .navigationTitle("Channel")
+        .navigationTitle(Text("Channel", bundle: .module))
         .sheet(isPresented: $showSignIn) { SignInView() }
         .task(id: auth.isSignedIn) {
-            isLoading = true
-            await auth.loadChannelsIfNeeded()
-            isLoading = false
+            await reloadChannels()
         }
     }
 
+    private var notSignedInState: some View {
+        ContentUnavailableView {
+            Label {
+                Text("Not Signed In", bundle: .module)
+            } icon: {
+                Image(systemName: AppSymbol.channel)
+            }
+        } description: {
+            Text("Sign in to switch between your channels.", bundle: .module)
+        } actions: {
+            Button {
+                showSignIn = true
+            } label: {
+                Text("Sign in with Google", bundle: .module)
+                    .font(DesignTokens.Typography.buttonLabel)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier(AccessibilityID.ChannelSwitcher.signInButton)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.ChannelSwitcher.notSignedInState)
+    }
+
+    private var noChannelsState: some View {
+        ContentUnavailableView {
+            Label {
+                Text("No Channels", bundle: .module)
+            } icon: {
+                Image(systemName: AppSymbol.channel)
+            }
+        } description: {
+            Text("Could not load the channels of this account.", bundle: .module)
+        } actions: {
+            Button {
+                Task { await reloadChannels() }
+            } label: {
+                Label {
+                    Text("Retry", bundle: .module)
+                } icon: {
+                    Image(systemName: AppSymbol.arrowClockwise)
+                }
+                .font(DesignTokens.Typography.buttonLabel)
+                .frame(
+                    minWidth: DesignTokens.Layout.minTapTarget,
+                    minHeight: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier(AccessibilityID.ChannelSwitcher.retryButton)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.ChannelSwitcher.noChannelsState)
+    }
+
+    private func reloadChannels() async {
+        isLoading = true
+        defer { isLoading = false }
+        await auth.loadChannelsIfNeeded()
+    }
+
     private func channelRow(_ channel: YouTubeChannel) -> some View {
-        Button {
+        let isSelected = channel.pageId == auth.activePageId
+        return Button {
             auth.selectChannel(channel)
         } label: {
             HStack(spacing: 12) {
@@ -62,23 +116,29 @@ struct ChannelSwitcherView: View {
                 }
                 .frame(width: 40, height: 40)
                 .clipShape(Circle())
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(channel.name)
                         .foregroundStyle(.primary)
                     if channel.isPrimary {
-                        Text("Primary account")
-                            .font(.caption)
+                        Text("Primary account", bundle: .module)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                if channel.pageId == auth.activePageId {
+                if isSelected {
                     Image(systemName: AppSymbol.checkmark)
                         .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
                 }
             }
+            .frame(minHeight: DesignTokens.Layout.minTapTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityIdentifier(AccessibilityID.ChannelSwitcher.row(channel.pageId))
     }
 }

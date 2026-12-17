@@ -180,4 +180,128 @@ public enum AccessibilityID {
     public enum VideoCard {
         public static let liveBadge = "video.card.liveBadge"
     }
+
+    // MARK: - Shared state views (UX-03)
+
+    public enum LoadState {
+        public static let retryButton = "loadState.retryButton"
+        public static let dismissButton = "loadState.dismissButton"
+    }
+
+    // MARK: - Main navigation
+
+    public enum MainTab {
+        public static func section(_ rawValue: String) -> String {
+            "tab.\(rawValue.lowercased())"
+        }
+
+        public static let uitestingReopenDeeplink = "uitesting.reopenDeeplinkVideoButton"
+    }
+
+    // MARK: - Search
+
+    public enum Search {
+        public static let bar = "search.bar"
+        public static let clearButton = "search.clearButton"
+        public static let filterButton = "search.filterButton"
+        public static let results = "search.results"
+        public static let noResults = "search.noResults"
+        public static let errorState = "search.errorState"
+        public static let errorBanner = "search.errorBanner"
+        public static let loadingIndicator = "search.loadingIndicator"
+        public static let didYouMean = "search.didYouMean"
+        public static let suggestionsContainer = "search.suggestionsContainer"
+        public static let channelsSection = "search.channelsSection"
+        public static let playlistsSection = "search.playlistsSection"
+        public static let filterSheet = "search.filterSheet"
+        public static let historyClearAll = "search.history.clearAll"
+
+        public static func historyRow(_ query: String) -> String {
+            "search.history.\(query)"
+        }
+
+        public static func channel(_ id: String) -> String {
+            "search.channel.\(id)"
+        }
+
+        public static func playlist(_ id: String) -> String {
+            "search.playlist.\(id)"
+        }
+    }
+
+    // MARK: - Library
+
+    public enum Library {
+        public static let sectionPicker = "library.sectionPicker"
+        public static let newPlaylistButton = "library.newPlaylistButton"
+        public static let clearHistoryButton = "library.clearHistoryButton"
+        public static let currentQueueRow = "library.currentQueueRow"
+        public static let errorState = "library.errorState"
+        public static let errorBanner = "library.errorBanner"
+        public static let loadingIndicator = "library.loadingIndicator"
+        public static let likedErrorState = "library.likedErrorState"
+        public static let likedEmptyState = "library.likedEmptyState"
+        public static let likedLoadingIndicator = "library.likedLoadingIndicator"
+        public static let emptyState = "library.emptyState"
+        public static let signedOutSubscriptionsPrompt = "library.signedOutSubscriptionsPrompt"
+        public static let tvChipBar = "library.chipBar"
+
+        public static func chip(_ sectionRawValue: String) -> String {
+            "library.chip.\(sectionRawValue.lowercased())"
+        }
+
+        public static func picker(_ sectionRawValue: String) -> String {
+            "library.picker.\(sectionRawValue.lowercased())"
+        }
+    }
+
+    // MARK: - Browse / feeds
+
+    public enum Browse {
+        public static let loadingIndicator = "browse.loadingIndicator"
+        public static let errorState = "browse.errorState"
+        public static let errorBanner = "browse.errorBanner"
+        public static let emptyState = "browse.emptyState"
+        public static let guestBanner = "browse.guestBanner"
+        public static let section = "browse.section"
+        public static let shortsSection = "shorts.section"
+
+        public static func videoCard(_ id: String) -> String {
+            "video.card.\(id)"
+        }
+    }
+
+    public enum RSS {
+        public static let manageFeedsButton = "rss.manageFeedsButton"
+        public static let addFeedButton = "rss.addFeedButton"
+        public static let emptyAddFeedButton = "rss.emptyAddFeedButton"
+        public static let errorState = "rss.errorState"
+        public static let errorBanner = "rss.errorBanner"
+        public static let loadingIndicator = "rss.loadingIndicator"
+        public static let emptyState = "rss.emptyState"
+    }
+
+    // MARK: - Channel switcher
+
+    public enum ChannelSwitcher {
+        public static let notSignedInState = "channelSwitcher.notSignedInState"
+        public static let noChannelsState = "channelSwitcher.noChannelsState"
+        public static let signInButton = "channelSwitcher.signInButton"
+        public static let retryButton = "channelSwitcher.retryButton"
+        public static let loadingIndicator = "channelSwitcher.loadingIndicator"
+        public static let list = "channelSwitcher.list"
+
+        public static func row(_ pageId: String?) -> String {
+            "channelSwitcher.row.\(pageId ?? "primary")"
+        }
+    }
+
+    // MARK: - Mini player
+
+    public enum MiniPlayer {
+        public static let bar = "miniPlayer.bar"
+        public static let titleLabel = "miniPlayer.titleLabel"
+        public static let playPauseButton = "miniPlayer.playPauseButton"
+        public static let closeButton = "miniPlayer.closeButton"
+    }
 }

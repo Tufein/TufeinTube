@@ -142,6 +142,7 @@ extension AppSettings {
         gridColumnsLandscape = defaults.gridColumnsLandscape
         enabledSections = defaults.enabledSections
         defaultSection = defaults.defaultSection
+        appIconName = defaults.appIconName
     }
 
     private mutating func resetWatchPage(_ defaults: AppSettings) {

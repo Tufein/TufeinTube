@@ -96,12 +96,22 @@ public final class SearchViewModel {
         Task { await recordSearch(trimmed) }
     }
 
+    /// Clears any previous error and re-runs the current query from the first page.
+    /// Used by the shared error state's Retry action.
+    public func retry() {
+        error = nil
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        startSearch(query: trimmed)
+    }
+
     /// Runs a fresh search for `trimmed`, clearing the previous page synchronously.
     private func startSearch(query trimmed: String) {
         results = []
         channels = []
         playlists = []
         didYouMean = nil
+        error = nil
         nextPageToken = nil
         searchTask?.cancel()
         searchTask = Task { await performSearch(query: trimmed, filter: filter) }
@@ -187,6 +197,7 @@ public final class SearchViewModel {
                 }
             }
             nextPageToken = page.nextPageToken
+            self.error = nil
         } catch {
             if !Task.isCancelled { self.error = error }
         }
