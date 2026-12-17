@@ -457,5 +457,129 @@ struct ChannelNotificationServiceTests {
         #expect(content.title == "Channel One")
         #expect(content.body == "Title vid9")
     }
+
+    @Test("UNAuthorizationStatus maps to cross-platform permission status")
+    func permissionStatusMapping() {
+        #expect(ChannelNotificationService.permissionStatus(from: .notDetermined) == .notDetermined)
+        #expect(ChannelNotificationService.permissionStatus(from: .denied) == .denied)
+        #expect(ChannelNotificationService.permissionStatus(from: .authorized) == .authorized)
+        #expect(ChannelNotificationService.permissionStatus(from: .provisional) == .provisional)
+        #expect(ChannelNotificationService.permissionStatus(from: .authorized).isAuthorized)
+        #expect(ChannelNotificationService.permissionStatus(from: .provisional).isAuthorized)
+        #expect(!ChannelNotificationService.permissionStatus(from: .denied).isAuthorized)
+        #expect(!ChannelNotificationService.permissionStatus(from: .notDetermined).isAuthorized)
+        #if os(iOS)
+        #expect(ChannelNotificationService.permissionStatus(from: .ephemeral) == .ephemeral)
+        #expect(ChannelNotificationService.permissionStatus(from: .ephemeral).isAuthorized)
+        #endif
+    }
     #endif
+
+    // MARK: - Background refresh (YT-09)
+
+    @Test("Background poll preserves unread/badge while foreground poll still resets them")
+    func backgroundPollPreservesUnreadAndBadge() async {
+        ChannelNotificationStubURLProtocol.reset()
+        ChannelNotificationStubURLProtocol.responses["UC1"] = makeRSS(channelName: "One", videoIDs: ["v1"])
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let capture = ChannelNotificationCapture()
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let deps = makeDependencies(defaults: defaults, session: makeSession(), now: { clock }, capture: capture)
+
+        await ChannelNotificationService.pollIfNeeded(
+            channels: [("UC1", "One")], enabled: true, dependencies: deps)
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 0)
+        #expect(capture.badges == [0])
+
+        ChannelNotificationStubURLProtocol.responses["UC1"] = makeRSS(
+            channelName: "One", videoIDs: ["v3", "v2", "v1"])
+        clock = clock.addingTimeInterval(20 * 60)
+        await ChannelNotificationService.pollIfNeeded(
+            channels: [("UC1", "One")], enabled: true, resetUnreadBeforePoll: false,
+            dependencies: deps)
+        #expect(capture.posted.map(\.videoID) == ["v3", "v2"])
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 2)
+        #expect(capture.badges == [0, 2])
+
+        // Throttled background poll must not clear unread/badge.
+        clock = clock.addingTimeInterval(5 * 60)
+        await ChannelNotificationService.pollIfNeeded(
+            channels: [("UC1", "One")], enabled: true, resetUnreadBeforePoll: false,
+            dependencies: deps)
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 2)
+        #expect(capture.badges == [0, 2])
+
+        // Non-throttled background poll with no new uploads also preserves them.
+        clock = clock.addingTimeInterval(20 * 60)
+        await ChannelNotificationService.pollIfNeeded(
+            channels: [("UC1", "One")], enabled: true, resetUnreadBeforePoll: false,
+            dependencies: deps)
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 2)
+        #expect(capture.badges == [0, 2])
+
+        // Foreground poll still clears unread/badge (existing behavior).
+        await ChannelNotificationService.pollIfNeeded(
+            channels: [("UC1", "One")], enabled: true, dependencies: deps)
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 0)
+        #expect(capture.badges == [0, 2, 0])
+    }
+
+    @Test("Background refresh reads persisted channels, polls once due and returns the next schedule")
+    func backgroundRunUsesPersistedChannels() async {
+        ChannelNotificationStubURLProtocol.reset()
+        ChannelNotificationStubURLProtocol.responses["UC1"] = makeRSS(channelName: "One", videoIDs: ["v1"])
+        let (suite, defaults) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        ChannelNotificationSubscriptionStore.save(
+            [ChannelNotificationChannel(id: "UC1", title: "One")], defaults: defaults)
+        let capture = ChannelNotificationCapture()
+        capture.permissionStatus = .authorized
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let deps = makeDependencies(
+            defaults: defaults, session: makeSession(), now: { clock }, capture: capture)
+
+        let first = await ChannelNotificationService.runBackgroundRefresh(
+            enabled: true, now: clock, defaults: defaults, dependencies: deps)
+        #expect(first.shouldSchedule)
+        // Returned plan is for the *next* refresh after this poll advanced lastPoll.
+        #expect(!first.isDue)
+        #expect(first.earliestBeginDate == clock.addingTimeInterval(ChannelNotificationService.throttleInterval))
+        #expect(ChannelNotificationStubURLProtocol.requestedChannelIDs == ["UC1"])
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 0)
+        #expect(capture.badges.isEmpty)
+        #expect(defaults.object(forKey: ChannelNotificationService.lastPollKey) as? Date == clock)
+
+        ChannelNotificationStubURLProtocol.responses["UC1"] = makeRSS(
+            channelName: "One", videoIDs: ["v2", "v1"])
+        clock = clock.addingTimeInterval(20 * 60)
+        let second = await ChannelNotificationService.runBackgroundRefresh(
+            enabled: true, now: clock, defaults: defaults, dependencies: deps)
+        #expect(second.shouldSchedule)
+        #expect(!second.isDue)
+        #expect(second.earliestBeginDate == clock.addingTimeInterval(ChannelNotificationService.throttleInterval))
+        #expect(capture.posted.map(\.videoID) == ["v2"])
+        #expect(ChannelNotificationSeenStore.unreadCount(defaults: defaults) == 1)
+        #expect(capture.badges == [1])
+
+        // Disabled, unauthorized and channel-less states skip polling.
+        ChannelNotificationStubURLProtocol.requestedChannelIDs = []
+        capture.permissionStatus = .denied
+        let denied = await ChannelNotificationService.runBackgroundRefresh(
+            enabled: true, now: clock.addingTimeInterval(3600), defaults: defaults, dependencies: deps)
+        #expect(!denied.shouldSchedule)
+        #expect(denied.skipReason == .notAuthorized)
+        #expect(ChannelNotificationStubURLProtocol.requestedChannelIDs.isEmpty)
+
+        capture.permissionStatus = .authorized
+        let disabled = await ChannelNotificationService.runBackgroundRefresh(
+            enabled: false, now: clock.addingTimeInterval(3600), defaults: defaults, dependencies: deps)
+        #expect(disabled.skipReason == .disabled)
+        #expect(ChannelNotificationStubURLProtocol.requestedChannelIDs.isEmpty)
+
+        ChannelNotificationSubscriptionStore.save([], defaults: defaults)
+        let empty = await ChannelNotificationService.runBackgroundRefresh(
+            enabled: true, now: clock.addingTimeInterval(3600), defaults: defaults, dependencies: deps)
+        #expect(empty.skipReason == .noChannels)
+    }
 }

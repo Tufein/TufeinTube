@@ -8,10 +8,10 @@ import Foundation
 // via `initialSnapshot` (nonisolated — safe from synchronous init).
 // Consumers that want to react to future token changes subscribe to `updates`.
 //
-// Conservative scope (task #62): AuthService delegates Keychain I/O here but
-// still maintains its own @Observable stored vars for UI binding. The
-// AsyncStream is available for future consumer migration but not yet consumed
-// by InnerTubeAPI / VideoPreloadCache.
+// Since YT-10, AuthService stores multi-account sessions in
+// `AccountSessionStore` (per-account Keychain services). TokenManager remains
+// the backward-compatible single-account Keychain reader/writer and the
+// migration source for legacy `st_*` items under `com.smarttube.auth`.
 
 public actor TokenManager {
 
@@ -22,7 +22,7 @@ public actor TokenManager {
         case signedOut
     }
 
-    public struct Snapshot: Sendable {
+    public struct Snapshot: Sendable, Equatable {
         public let accessToken: String?
         public let refreshToken: String?
         public let tokenExpiry: Date?
@@ -32,7 +32,31 @@ public actor TokenManager {
         public let sapisid: String?
         /// Selected Brand Account (nil = primary account).
         public let pageId: String?
+        /// Numeric Google Gaia ID from the OIDC id_token `sub` claim.
+        public let gaiaId: String?
+
+        public init(
+            accessToken: String? = nil,
+            refreshToken: String? = nil,
+            tokenExpiry: Date? = nil,
+            accountName: String? = nil,
+            accountAvatarURL: URL? = nil,
+            sapisid: String? = nil,
+            pageId: String? = nil,
+            gaiaId: String? = nil
+        ) {
+            self.accessToken = accessToken
+            self.refreshToken = refreshToken
+            self.tokenExpiry = tokenExpiry
+            self.accountName = accountName
+            self.accountAvatarURL = accountAvatarURL
+            self.sapisid = sapisid
+            self.pageId = pageId
+            self.gaiaId = gaiaId
+        }
     }
+
+    public static let defaultKeychainService = "com.smarttube.auth"
 
     // MARK: - State
 
@@ -43,6 +67,7 @@ public actor TokenManager {
     private var accountAvatarURL: URL?
     private var sapisid: String?
     private var pageId: String?
+    private var gaiaId: String?
 
     private let service: String
 
@@ -62,7 +87,7 @@ public actor TokenManager {
 
     // MARK: - Init
 
-    public init(keychainService: String = "com.smarttube.auth") {
+    public init(keychainService: String = TokenManager.defaultKeychainService) {
         service = keychainService
 
         var cont: AsyncStream<Update>.Continuation!
@@ -71,18 +96,20 @@ public actor TokenManager {
         continuation = cont
 
         let snap = Snapshot(
-            accessToken: Self.kcGet(service: keychainService, key: "st_access_token"),
-            refreshToken: Self.kcGet(service: keychainService, key: "st_refresh_token"),
+            accessToken: Self.kcGet(service: keychainService, key: AuthTokenKey.accessToken),
+            refreshToken: Self.kcGet(service: keychainService, key: AuthTokenKey.refreshToken),
             tokenExpiry: {
-                guard let s = Self.kcGet(service: keychainService, key: "st_token_expiry")
+                guard
+                    let rawExpiry = Self.kcGet(service: keychainService, key: AuthTokenKey.tokenExpiry)
                 else { return nil }
-                return ISO8601DateFormatter().date(from: s)
+                return ISO8601DateFormatter().date(from: rawExpiry)
             }(),
-            accountName: Self.kcGet(service: keychainService, key: "st_account_name"),
-            accountAvatarURL: Self.kcGet(service: keychainService, key: "st_avatar_url")
+            accountName: Self.kcGet(service: keychainService, key: AuthTokenKey.accountName),
+            accountAvatarURL: Self.kcGet(service: keychainService, key: AuthTokenKey.avatarURL)
                 .flatMap(URL.init(string:)),
-            sapisid: Self.kcGet(service: keychainService, key: "st_sapisid"),
-            pageId: Self.kcGet(service: keychainService, key: "st_page_id")
+            sapisid: Self.kcGet(service: keychainService, key: AuthTokenKey.sapisid),
+            pageId: Self.kcGet(service: keychainService, key: AuthTokenKey.pageId),
+            gaiaId: Self.kcGet(service: keychainService, key: AuthTokenKey.gaiaId)
         )
         initialSnapshot = snap
         accessToken = snap.accessToken
@@ -92,6 +119,7 @@ public actor TokenManager {
         accountAvatarURL = snap.accountAvatarURL
         sapisid = snap.sapisid
         pageId = snap.pageId
+        gaiaId = snap.gaiaId
     }
 
     // MARK: - Reads
@@ -102,6 +130,7 @@ public actor TokenManager {
     public func currentAccountName() -> String? { accountName }
     public func currentAvatarURL() -> URL? { accountAvatarURL }
     public func currentPageId() -> String? { pageId }
+    public func currentGaiaId() -> String? { gaiaId }
     public func isSignedIn() -> Bool { accessToken != nil }
 
     // MARK: - Mutations
@@ -111,13 +140,15 @@ public actor TokenManager {
         refresh: String?,
         expiry: Date?,
         accountName: String?,
-        avatarURL: URL?
+        avatarURL: URL?,
+        gaiaId: String? = nil
     ) {
         self.accessToken = access
         self.refreshToken = refresh
         self.tokenExpiry = expiry
         self.accountName = accountName
         self.accountAvatarURL = avatarURL
+        self.gaiaId = gaiaId
         persistToKeychain()
         continuation?.yield(.refreshed(token: access, expiresAt: expiry))
     }
@@ -126,12 +157,17 @@ public actor TokenManager {
     /// is available on the next launch without requiring a fresh cookie exchange.
     public func setSAPISID(_ value: String?) {
         sapisid = value
-        Self.kcSet(service: service, key: "st_sapisid", value: value)
+        AuthKeychain.set(service: service, key: AuthTokenKey.sapisid, value: value)
     }
 
     public func setPageId(_ value: String?) {
         pageId = value
-        Self.kcSet(service: service, key: "st_page_id", value: value)
+        AuthKeychain.set(service: service, key: AuthTokenKey.pageId, value: value)
+    }
+
+    public func setGaiaId(_ value: String?) {
+        gaiaId = value
+        AuthKeychain.set(service: service, key: AuthTokenKey.gaiaId, value: value)
     }
 
     public func clearToken() {
@@ -142,6 +178,7 @@ public actor TokenManager {
         accountAvatarURL = nil
         sapisid = nil
         pageId = nil
+        gaiaId = nil
         deleteFromKeychain()
         continuation?.yield(.signedOut)
     }
@@ -150,64 +187,26 @@ public actor TokenManager {
 
     private func persistToKeychain() {
         let fmt = ISO8601DateFormatter()
-        Self.kcSet(service: service, key: "st_access_token", value: accessToken)
-        Self.kcSet(service: service, key: "st_refresh_token", value: refreshToken)
-        Self.kcSet(service: service, key: "st_token_expiry", value: tokenExpiry.map { fmt.string(from: $0) })
-        Self.kcSet(service: service, key: "st_account_name", value: accountName)
-        Self.kcSet(service: service, key: "st_avatar_url", value: accountAvatarURL?.absoluteString)
+        AuthKeychain.set(service: service, key: AuthTokenKey.accessToken, value: accessToken)
+        AuthKeychain.set(service: service, key: AuthTokenKey.refreshToken, value: refreshToken)
+        AuthKeychain.set(
+            service: service, key: AuthTokenKey.tokenExpiry,
+            value: tokenExpiry.map { fmt.string(from: $0) })
+        AuthKeychain.set(service: service, key: AuthTokenKey.accountName, value: accountName)
+        AuthKeychain.set(
+            service: service, key: AuthTokenKey.avatarURL,
+            value: accountAvatarURL?.absoluteString)
+        AuthKeychain.set(service: service, key: AuthTokenKey.gaiaId, value: gaiaId)
     }
 
     private func deleteFromKeychain() {
-        for key in [
-            "st_access_token", "st_refresh_token", "st_token_expiry",
-            "st_account_name", "st_avatar_url", "st_sapisid", "st_page_id",
-        ] {
-            Self.kcDelete(service: service, key: key)
-        }
+        AuthKeychain.deleteAll(service: service)
     }
 
     // MARK: - Static (nonisolated) Keychain helpers
     // Static methods are nonisolated — safe to call from actor init.
 
     private static func kcGet(service: String, key: String) -> String? {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: key,
-            kSecReturnData: true,
-            kSecMatchLimit: kSecMatchLimitOne,
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-            let data = result as? Data
-        else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    private static func kcSet(service: String, key: String, value: String?) {
-        let deleteQuery: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: key,
-        ]
-        SecItemDelete(deleteQuery as CFDictionary)
-        guard let value, let data = value.data(using: .utf8) else { return }
-        let addQuery: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: key,
-            kSecValueData: data,
-            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
-        ]
-        SecItemAdd(addQuery as CFDictionary, nil)
-    }
-
-    private static func kcDelete(service: String, key: String) {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: key,
-        ]
-        SecItemDelete(query as CFDictionary)
+        AuthKeychain.get(service: service, key: key)
     }
 }

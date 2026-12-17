@@ -3,11 +3,23 @@ import SmartTubeIOSCore
 
 extension AuthService {
 
-    // MARK: - User info
+    // MARK: - Account profile parsing
 
-    func fetchUserInfo() async throws {
-        authLog.notice("fetchUserInfo() — calling validAccessToken()")
-        let token = try await validAccessToken()
+    struct AccountProfile: Sendable {
+        let channels: [YouTubeChannel]
+        let accountName: String?
+        let avatarURL: URL?
+        let hasAccountItem: Bool
+        let topLevelKeys: [String]
+
+        static let empty = AccountProfile(
+            channels: [], accountName: nil, avatarURL: nil, hasAccountItem: false, topLevelKeys: [])
+    }
+
+    /// Fetches `accounts_list` with the supplied token and parses profile/channels
+    /// without touching the active session. Used both by fetchUserInfo (active
+    /// account) and by device-code completion (staged token).
+    func fetchAccountProfile(token: String) async throws -> AccountProfile {
         authLog.notice("fetchUserInfo() — token len=\(token.count), calling InnerTube accounts_list API")
         // Android methodology: POST to www.youtube.com/youtubei/v1/account/accounts_list
         // with TV client context + accountReadMask. Mirrors AuthApi.java @POST accounts_list
@@ -32,39 +44,77 @@ extension AuthService {
             ],
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await session.data(for: req)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         authLog.notice("fetchUserInfo() — HTTP \(statusCode) bytes=\(data.count)")
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             authLog.error("fetchUserInfo() — JSON parse failed")
-            return
+            return .empty
         }
-        applyChannels(YouTubeChannel.list(fromAccountsList: json))
-        authLog.notice("fetchUserInfo() — channels=\(self.channels.count)")
-        let accountItem = extractAccountItem(from: json)
-        guard let item = accountItem else {
+        let channels = YouTubeChannel.list(fromAccountsList: json)
+        authLog.notice("fetchUserInfo() — channels=\(channels.count)")
+        guard let item = extractAccountItem(from: json) else {
             authLog.error("fetchUserInfo() — could not find accountItem; top-level keys=\(Array(json.keys))")
-            return
+            return AccountProfile(
+                channels: channels,
+                accountName: nil,
+                avatarURL: nil,
+                hasAccountItem: false,
+                topLevelKeys: Array(json.keys)
+            )
         }
+        var name: String?
         if let nameDict = item["accountName"] as? [String: Any] {
-            accountName =
+            name =
                 (nameDict["runs"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined()
                 ?? nameDict["simpleText"] as? String
         }
-        authLog.notice("fetchUserInfo() — accountName present=\(self.accountName != nil)")
+        authLog.notice("fetchUserInfo() — accountName present=\(name != nil)")
+        var avatar: URL?
         if let photoDict = item["accountPhoto"] as? [String: Any],
             let thumbnails = photoDict["thumbnails"] as? [[String: Any]],
             let last = thumbnails.last,
             let urlStr = last["url"] as? String
         {
-            accountAvatarURL = URL(string: urlStr.hasPrefix("//") ? "https:\(urlStr)" : urlStr)
-            authLog.notice("fetchUserInfo() — avatarURL present=\(self.accountAvatarURL != nil)")
+            avatar = URL(string: urlStr.hasPrefix("//") ? "https:\(urlStr)" : urlStr)
+            authLog.notice("fetchUserInfo() — avatarURL present=\(avatar != nil)")
+        }
+        return AccountProfile(
+            channels: channels,
+            accountName: name,
+            avatarURL: avatar,
+            hasAccountItem: true,
+            topLevelKeys: Array(json.keys)
+        )
+    }
+
+    // MARK: - User info (active account)
+
+    func fetchUserInfo() async throws {
+        let expectedAccountID = activeAccountID
+        let expectedEpoch = sessionEpoch
+        authLog.notice("fetchUserInfo() — calling validAccessToken()")
+        let token = try await validAccessToken()
+        let profile = try await fetchAccountProfile(token: token)
+        guard activeAccountID == expectedAccountID, sessionEpoch == expectedEpoch else { return }
+        applyChannels(profile.channels)
+        authLog.notice("fetchUserInfo() — channels=\(self.channels.count)")
+        guard profile.hasAccountItem else {
+            authLog.error("fetchUserInfo() — could not find accountItem; top-level keys=\(profile.topLevelKeys)")
+            return
+        }
+        if let name = profile.accountName {
+            accountName = name
+        }
+        authLog.notice("fetchUserInfo() — accountName present=\(self.accountName != nil)")
+        if let avatar = profile.avatarURL {
+            accountAvatarURL = avatar
         }
         if let channel = activeChannel, !channel.isPrimary {
             accountName = channel.name
             accountAvatarURL = channel.avatarURL
         }
-        saveToKeychain()
+        await saveToKeychainAndWait()
     }
 
     /// Walk Android's AccountsList JSON path:

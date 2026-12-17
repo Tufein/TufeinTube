@@ -24,4 +24,52 @@ public enum SharedAppGroup {
     public static var defaults: UserDefaults? {
         UserDefaults(suiteName: identifier)
     }
+
+    /// Stores a pending value in the App Group container when available, otherwise
+    /// in the provided fallback defaults (normally `.standard`).
+    public static func storePendingValue(
+        _ value: String,
+        forKey key: String,
+        appGroupDefaults: UserDefaults? = SharedAppGroup.defaults,
+        fallbackDefaults: UserDefaults = .standard
+    ) {
+        let defaults = appGroupDefaults ?? fallbackDefaults
+        defaults.set(value, forKey: key)
+        defaults.synchronize()
+    }
+
+    /// Consumes a pending value, removing the key from both the App Group container
+    /// and the fallback store before returning it so a cold-start tap cannot be
+    /// replayed / double-opened. Prefers the App Group value when both exist.
+    public static func consumePendingValue(
+        forKey key: String,
+        appGroupDefaults: UserDefaults? = SharedAppGroup.defaults,
+        fallbackDefaults: UserDefaults = .standard
+    ) -> String? {
+        func clean(_ raw: String?) -> String? {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !trimmed.isEmpty
+            else { return nil }
+            return trimmed
+        }
+        let groupValue = clean(appGroupDefaults?.string(forKey: key))
+        let fallbackValue = clean(fallbackDefaults.string(forKey: key))
+        appGroupDefaults?.removeObject(forKey: key)
+        appGroupDefaults?.synchronize()
+        fallbackDefaults.removeObject(forKey: key)
+        fallbackDefaults.synchronize()
+        return groupValue ?? fallbackValue
+    }
+
+    /// Clears a pending value from both stores (e.g. after opening the video).
+    public static func clearPendingValue(
+        forKey key: String,
+        appGroupDefaults: UserDefaults? = SharedAppGroup.defaults,
+        fallbackDefaults: UserDefaults = .standard
+    ) {
+        appGroupDefaults?.removeObject(forKey: key)
+        appGroupDefaults?.synchronize()
+        fallbackDefaults.removeObject(forKey: key)
+        fallbackDefaults.synchronize()
+    }
 }

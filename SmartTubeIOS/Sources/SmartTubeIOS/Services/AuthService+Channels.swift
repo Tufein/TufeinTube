@@ -41,8 +41,17 @@ extension AuthService {
     func setActivePageId(_ pageId: String?) {
         activePageId = pageId
         ActiveChannel.shared.set(pageId: pageId)
-        Task { await tokenManager.setPageId(pageId) }
         notificationCenter.post(name: .activeChannelDidChange, object: nil)
+        guard let accountID = activeAccountID else { return }
+        let epoch = sessionEpoch
+        enqueuePersistence { [weak self] in
+            guard let self, self.sessionEpoch == epoch, self.activeAccountID == accountID else {
+                return
+            }
+            if let snapshot = await self.accountStore.setPageID(accountID: accountID, pageID: pageId) {
+                if self.activeAccountID == accountID { self.accounts = snapshot.accounts }
+            }
+        }
     }
 
     func resetChannels() {

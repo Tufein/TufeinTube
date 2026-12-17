@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import FirebaseCore
 import FirebaseCrashlytics
 import SmartTubeIOS
@@ -9,12 +10,15 @@ import os
 import UserNotifications
 #endif
 #if os(iOS)
+import BackgroundTasks
 import CoreSpotlight
 #endif
 
+private let appEntryLog = os.Logger(subsystem: appSubsystem, category: "AppEntry")
+
 /// Unified entry point for iOS, iPadOS and macOS.
 @main
-struct AppEntry: App {
+struct AppEntry: App {  // swiftlint:disable:this type_body_length
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     #endif
@@ -191,10 +195,24 @@ struct AppEntry: App {
                         PerformanceSignposts.shared.markFirstActive()
                         consumeQueueInjectFromLaunchArgs()
                         consumeDeepLinkFromLaunchArgs()
+                        Task { await authService.refreshIfNeeded() }
                         authService.handleForeground()
                         browseViewModel.refreshIfStale()
                         pollChannelNotifications()
+                        updateBackgroundNotificationRefreshSchedule()
+                    } else if phase == .background {
+                        Task { await persistNotificationChannelsFromSources() }
+                        updateBackgroundNotificationRefreshSchedule()
                     }
+                }
+                .onChange(of: browseViewModel.subscribedChannels) { _, _ in
+                    Task { await persistNotificationChannelsFromSources() }
+                }
+                .onChange(of: settingsStore.settings.channelNotificationsEnabled) { _, _ in
+                    updateBackgroundNotificationRefreshSchedule()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .activeAccountDidChange)) { _ in
+                    handleActiveAccountChange()
                 }
                 .onAppear {
                     enableShortsIfNeeded()
@@ -244,10 +262,25 @@ struct AppEntry: App {
                         browseViewModel.loadContent(refresh: true, source: "perDeviceRecommendationsChanged")
                     }
                 }
+                .onChange(of: browseViewModel.subscribedChannels) { _, _ in
+                    Task { await persistNotificationChannelsFromSources() }
+                }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active {
                         PerformanceSignposts.shared.markFirstActive()
+                        Task { await authService.refreshIfNeeded() }
+                        authService.handleForeground()
+                        updateBackgroundNotificationRefreshSchedule()
+                    } else if phase == .background {
+                        Task { await persistNotificationChannelsFromSources() }
+                        updateBackgroundNotificationRefreshSchedule()
                     }
+                }
+                .onChange(of: settingsStore.settings.channelNotificationsEnabled) { _, _ in
+                    updateBackgroundNotificationRefreshSchedule()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .activeAccountDidChange)) { _ in
+                    handleActiveAccountChange()
                 }
         }
         #else
@@ -322,6 +355,7 @@ struct AppEntry: App {
                 .onChange(of: settingsStore.settings.historyState) { _, _ in syncSpotlightHistory() }
                 .onChange(of: browseViewModel.subscribedChannels) { _, channels in
                     if !channels.isEmpty { SpotlightIndexer.shared.syncChannels(channels) }
+                    Task { await persistNotificationChannelsFromSources() }
                 }
                 .onChange(of: authService.isSignedIn) { _, signedIn in
                     if !signedIn {
@@ -345,9 +379,11 @@ struct AppEntry: App {
                         consumeChannelDeepLinkFromLaunchArgs()
                         consumeQueueInjectFromLaunchArgs()
                         consumeBotGuardProbeFromLaunchArgs()
+                        Task { await authService.refreshIfNeeded() }
                         authService.handleForeground()
                         browseViewModel.refreshIfStale()
                         pollChannelNotifications()
+                        updateBackgroundNotificationRefreshSchedule()
                         consumePendingRSSFeedURL()
                         #if os(iOS)
                         consumePendingWatchLaterID()
@@ -358,12 +394,20 @@ struct AppEntry: App {
                         }
                         #endif
                     } else if phase == .background {
+                        Task { await persistNotificationChannelsFromSources() }
+                        updateBackgroundNotificationRefreshSchedule()
                         #if os(iOS)
                         if playerStateStore.presentation == .miniPlayer {
                             playerStateStore.vm.handleBackground()
                         }
                         #endif
                     }
+                }
+                .onChange(of: settingsStore.settings.channelNotificationsEnabled) { _, _ in
+                    updateBackgroundNotificationRefreshSchedule()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .activeAccountDidChange)) { _ in
+                    handleActiveAccountChange()
                 }
                 .onAppear {
                     enableShortsIfNeeded()
@@ -463,14 +507,11 @@ struct AppEntry: App {
         browseViewModel.deepLinkedVideo = video
         #endif
 
-        // Clear the App Group pending key so consumePendingVideoID() does not replay
-        // this video on the next cold start. When the app is already active, scenePhase
-        // never transitions to .active, so the onChange handler never fires —
+        // Clear the pending key (App Group + standard fallback) so consumePendingVideoID()
+        // does not replay this video on the next cold start. When the app is already active,
+        // scenePhase never transitions to .active, so the onChange handler never fires —
         // handleOpenURL is the only thing that runs, and it must clean up the key itself.
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.removeObject(forKey: Self.pendingKey)
-            defaults.synchronize()
-        }
+        SharedAppGroup.clearPendingValue(forKey: Self.pendingKey)
     }
 
     // MARK: - Handoff actions (Share Extension / App Intents)
@@ -573,13 +614,12 @@ struct AppEntry: App {
 
     @MainActor
     private func consumePendingVideoID() {
-        guard let defaults = UserDefaults(suiteName: Self.appGroup),
-            let videoID = defaults.string(forKey: Self.pendingKey),
-            !videoID.isEmpty
-        else { return }
-
-        defaults.removeObject(forKey: Self.pendingKey)
-        defaults.synchronize()
+        // Consumes from the App Group container or the standard UserDefaults
+        // fallback (when the App Group entitlement/container is unavailable) and
+        // clears both so a cold-start notification tap cannot open the video twice.
+        guard let videoID = SharedAppGroup.consumePendingValue(forKey: Self.pendingKey) else {
+            return
+        }
         browseViewModel.deepLinkedVideo = Video(id: videoID, title: "", channelTitle: "")
     }
 
@@ -687,10 +727,93 @@ struct AppEntry: App {
             for channel in local where !channels.contains(where: { $0.id == channel.id }) {
                 channels.append((id: channel.id, title: channel.title))
             }
+            if channels.isEmpty {
+                // Subscriptions may not be loaded yet on cold start — fall back to the
+                // persisted list so background polling has a usable channel snapshot.
+                channels = ChannelNotificationSubscriptionStore.load().map { (id: $0.id, title: $0.title) }
+            } else {
+                ChannelNotificationSubscriptionStore.save(
+                    channels.map { ChannelNotificationChannel(id: $0.id, title: $0.title) })
+            }
             await ChannelNotificationService.pollIfNeeded(
                 channels: channels,
                 enabled: settingsStore.settings.channelNotificationsEnabled
             )
+            updateBackgroundNotificationRefreshSchedule()
+        }
+    }
+
+    /// Persists the current subscribed + local channel list for background refresh.
+    @MainActor
+    private func persistNotificationChannelsFromSources() async {
+        let local = await LocalSubscriptionStore.shared.allChannels()
+        var channels = browseViewModel.subscribedChannels.map {
+            ChannelNotificationChannel(id: $0.id, title: $0.title)
+        }
+        var seen = Set(channels.map(\.id))
+        for channel in local where seen.insert(channel.id).inserted {
+            channels.append(ChannelNotificationChannel(id: channel.id, title: channel.title))
+        }
+        if !channels.isEmpty {
+            ChannelNotificationSubscriptionStore.save(channels)
+        }
+    }
+
+    /// Schedules or cancels the iOS BGAppRefreshTask based on settings, permission,
+    /// persisted channels and the 15-minute throttle.
+    @MainActor
+    private func updateBackgroundNotificationRefreshSchedule() {
+        #if os(iOS)
+        let enabled = settingsStore.settings.channelNotificationsEnabled
+        Task { @MainActor in
+            let identifier = ChannelNotificationService.backgroundRefreshTaskIdentifier
+            guard enabled else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+                return
+            }
+            let plan = await ChannelNotificationService.backgroundRefreshPlan(enabled: true)
+            guard plan.shouldSchedule, let earliest = plan.earliestBeginDate else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+                return
+            }
+            let request = BGAppRefreshTaskRequest(identifier: identifier)
+            request.earliestBeginDate = earliest
+            do {
+                try BGTaskScheduler.shared.submit(request)
+            } catch {
+                appEntryLog.error(
+                    "BGAppRefreshTask submit failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        #endif
+    }
+
+    /// Keeps the shared API/session-dependent surfaces in step when AuthService
+    /// switches the active Google account (or falls back after sign-out).
+    @MainActor
+    private func handleActiveAccountChange() {
+        Task { @MainActor in
+            let token = authService.accessToken
+            let sapisid = authService.sapisid
+            #if os(iOS)
+            playerStateStore.vm.updateAuthToken(token)
+            SpotlightIndexer.shared.syncChannels([])
+            SpotlightIndexer.shared.syncWatchLater([])
+            SpotlightIndexer.shared.syncQueue([])
+            HomeWidgetPublisher.publish([])
+            #endif
+            await api.setAuthToken(token)
+            await api.setSAPISID(sapisid)
+            await browseViewModel.updateAuthToken(token)
+            #if os(iOS)
+            if authService.isSignedIn, !browseViewModel.subscribedChannels.isEmpty {
+                SpotlightIndexer.shared.syncChannels(browseViewModel.subscribedChannels)
+            }
+            syncSpotlightWatchLaterAndQueue()
+            #endif
+            // Reload HomeView/BrowseView feed VMs and return to Home after the API
+            // token is in place (keeps activeChannelDidChange behavior).
+            NotificationCenter.default.post(name: .activeChannelDidChange, object: nil)
         }
     }
 

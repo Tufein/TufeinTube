@@ -59,7 +59,7 @@ public enum HomeWidgetPublisher {
         WidgetCenter.shared.reloadTimelines(ofKind: HomeWidgetStore.widgetKind)
     }
 
-    static func publish(_ videos: [Video]) {
+    public static func publish(_ videos: [Video]) {
         guard let store = HomeWidgetStore.shared else {
             widgetLog.error("App Group container unavailable — widget shows empty state with Home deep link")
             return

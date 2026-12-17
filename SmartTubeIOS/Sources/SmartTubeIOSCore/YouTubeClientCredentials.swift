@@ -40,6 +40,16 @@ public actor YouTubeClientCredentialsFetcher {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
         self.session = URLSession(configuration: config)
+        self.cached = nil
+    }
+
+    /// Test seam: seeds the cache with known credentials so no base.js scrape
+    /// (live network) happens when a test triggers a token refresh.
+    public init(cached credentials: YouTubeClientCredentials) {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 15
+        self.session = URLSession(configuration: config)
+        self.cached = credentials
     }
 
     /// Returns credentials, using the cache when available.

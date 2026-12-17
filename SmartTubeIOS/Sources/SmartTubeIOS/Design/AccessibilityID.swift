@@ -51,6 +51,27 @@ public enum AccessibilityID {
         public static let clearSearchHistoryButton = "settings.clearSearchHistoryButton"
         public static let iCloudSyncToggle = "settings.iCloudSyncToggle"
         public static let channelNotificationsToggle = "settings.channelNotificationsToggle"
+        public static let notificationPermissionStatus = "settings.notificationPermissionStatus"
+        public static let openNotificationSettingsButton = "settings.openNotificationSettingsButton"
+        public static let channelNotificationsLink = "settings.channelNotificationsLink"
+        public static let addAccountButton = "settings.account.addAccountButton"
+        public static let signOutButton = "settings.account.signOutButton"
+
+        public static func accountRow(_ accountID: String) -> String {
+            "settings.account.row.\(accountID)"
+        }
+
+        public static func accountRemoveButton(_ accountID: String) -> String {
+            "settings.account.remove.\(accountID)"
+        }
+
+        public static func accountReauthButton(_ accountID: String) -> String {
+            "settings.account.reauth.\(accountID)"
+        }
+
+        public static func channelMuteToggle(_ channelID: String) -> String {
+            "settings.channelNotifications.mute.\(channelID)"
+        }
 
         public static let incognitoModeToggle = "settings.incognitoModeToggle"
         public static let contentFiltersToggle = "settings.contentFiltersToggle"

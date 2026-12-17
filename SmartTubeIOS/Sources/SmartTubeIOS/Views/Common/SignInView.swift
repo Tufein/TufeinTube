@@ -1,5 +1,6 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import SmartTubeIOSCore
 import SwiftUI
 
 #if os(macOS)
@@ -10,14 +11,22 @@ import AppKit
 //
 // Google Device Authorization Grant sign-in UI (mirrors Android's equivalent).
 // No browser redirect — the user enters a short code at youtube.com/activate.
+//
+// Dismissal is driven by `auth.signInCompletionCount` rather than
+// `auth.isSignedIn` so the same screen works for adding an account while
+// another account is already signed in.
 
 public struct SignInView: View {
     @Environment(AuthService.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var showError = false
+    @State private var completionCountAtStart = 0
+    private let mode: AuthService.SignInMode
 
-    public init() {}
+    public init(mode: AuthService.SignInMode = .signIn) {
+        self.mode = mode
+    }
 
     public var body: some View {
         #if os(tvOS)
@@ -54,10 +63,11 @@ public struct SignInView: View {
             }
         }
         .task {
-            await auth.beginSignIn()
+            completionCountAtStart = auth.signInCompletionCount
+            await auth.beginSignIn(mode: mode)
         }
-        .onChange(of: auth.isSignedIn) { _, signedIn in
-            if signedIn { dismiss() }
+        .onChange(of: auth.signInCompletionCount) { _, count in
+            if count > completionCountAtStart { dismiss() }
         }
         #endif
     }
@@ -92,9 +102,12 @@ public struct SignInView: View {
         .onChange(of: auth.error == nil ? 0 : 1) { _, hasError in
             if hasError == 1 { showError = true }
         }
-        .task { await auth.beginSignIn() }
-        .onChange(of: auth.isSignedIn) { _, signedIn in
-            if signedIn { dismiss() }
+        .task {
+            completionCountAtStart = auth.signInCompletionCount
+            await auth.beginSignIn(mode: mode)
+        }
+        .onChange(of: auth.signInCompletionCount) { _, count in
+            if count > completionCountAtStart { dismiss() }
         }
     }
 

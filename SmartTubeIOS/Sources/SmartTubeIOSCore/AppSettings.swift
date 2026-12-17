@@ -294,6 +294,19 @@ public struct AppSettings: Codable {
     /// Increment when a breaking schema change requires a migration step.
     public var settingsVersion: Int
 
+    /// UserDefaults key storing the JSON-encoded AppSettings. Shared with
+    /// background launch code (AppDelegate) that must read settings without a
+    /// SettingsStore instance.
+    public static let storageKey = "smarttube_app_settings"
+
+    /// Decodes persisted settings (or returns defaults when absent/corrupt).
+    public static func load(from defaults: UserDefaults = .standard) -> AppSettings {
+        guard let data = defaults.data(forKey: storageKey),
+            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
+        else { return AppSettings() }
+        return decoded
+    }
+
     // MARK: Types
 
     /// Canonical ordered list of selectable playback speeds — single source of truth.

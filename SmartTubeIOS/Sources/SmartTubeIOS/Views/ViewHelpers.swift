@@ -181,6 +181,9 @@ enum AppSymbol {
     static let questionCircle = "questionmark.circle"
     static let qrcode = "qrcode"
     static let colorSwatch = "circle.fill"
+    static let notifications = "bell"
+    static let notificationsOff = "bell.slash"
+    static let add = "plus"
 
     // MARK: - People / account
     static let personCircle = "person.crop.circle"

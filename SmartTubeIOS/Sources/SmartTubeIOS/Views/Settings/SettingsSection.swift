@@ -74,7 +74,11 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
         case .gestures:
             return ["gesture", "swipe", "brightness", "volume", "double tap", "hold", "hud", "haptics", "vibration"]
         case .captions: return ["caption", "subtitle", "subtitles", "opacity", "contrast"]
-        case .general: return ["history", "clear", "search history", "icloud", "sync", "notifications", "uploads"]
+        case .general:
+            return [
+                "history", "clear", "search history", "icloud", "sync", "notifications", "uploads", "mute",
+                "permission",
+            ]
         case .privacy: return ["incognito", "private", "filter", "blocked", "keywords", "content", "privacy"]
         case .interface:
             return [
@@ -127,7 +131,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
         case .general:
             return [
                 "Watch History", "Clear Watch History on This Device", "Clear Search History", "Sync to iCloud",
-                "Notify About New Uploads",
+                "Notify About New Uploads", "Notification Permission", "Channel Notifications",
             ]
         case .privacy:
             return ["Incognito Mode", "Content Filters", "Blocked Keywords"]

@@ -134,7 +134,9 @@ public final class ChannelNotificationCenterDelegate: NSObject, UNUserNotificati
             // Persist first so a cold-start tap whose NotificationCenter event arrives
             // before SwiftUI subscribes is still consumed by AppEntry's pending-video path.
             ChannelNotificationService.recordPendingTap(
-                tap, appGroupDefaults: UserDefaults(suiteName: ChannelNotificationService.appGroupID))
+                tap,
+                appGroupDefaults: SharedAppGroup.defaults,
+                fallbackDefaults: .standard)
             ChannelNotificationService.postOpenVideoNotification(for: tap)
             Task {
                 await ChannelNotificationService.completeNotificationTap(tap, dependencies: .live)
@@ -154,7 +156,10 @@ public enum ChannelNotificationService {
 
     static let lastPollKey = "tufein.channelNotifications.lastPollAt"
     static let roundRobinCursorKey = "tufein.channelNotifications.roundRobinCursor"
-    static let throttleInterval: TimeInterval = 15 * 60
+    static let throttleInterval: TimeInterval = BackgroundNotificationRefreshPlanner.defaultThrottleInterval
+    /// Identifier registered in Info.plist (BGTaskSchedulerPermittedIdentifiers) and
+    /// registered by AppDelegate at launch.
+    public static let backgroundRefreshTaskIdentifier = "com.tufein.tube.app.notifications.refresh"
     static let maxNotificationsPerChannel = 3
     static let appGroupID = "group.com.void.smarttube"
     static let pendingVideoIDKey = "pendingVideoID"
@@ -192,19 +197,33 @@ public enum ChannelNotificationService {
 
     /// Polls `channels` (id + title), throttled to `throttleInterval`.
     /// The first poll per channel only establishes the seen-baseline (no notifications).
-    public static func pollIfNeeded(channels: [(id: String, title: String)], enabled: Bool) async {
-        await pollIfNeeded(channels: channels, enabled: enabled, dependencies: .live)
+    /// `resetUnreadBeforePoll` is true for foreground polls (opening the app counts as
+    /// seeing the badge) and false for background refresh polls, which must preserve
+    /// any unread count/badge the user has not tapped yet.
+    public static func pollIfNeeded(
+        channels: [(id: String, title: String)],
+        enabled: Bool,
+        resetUnreadBeforePoll: Bool = true
+    ) async {
+        await pollIfNeeded(
+            channels: channels,
+            enabled: enabled,
+            resetUnreadBeforePoll: resetUnreadBeforePoll,
+            dependencies: .live)
     }
 
     static func pollIfNeeded(
         channels: [(id: String, title: String)],
         enabled: Bool,
+        resetUnreadBeforePoll: Bool = true,
         dependencies: ChannelNotificationDependencies
     ) async {
         guard enabled, !channels.isEmpty else { return }
-        // Opening the app counts as seeing the badge.
-        ChannelNotificationSeenStore.resetUnread(defaults: dependencies.defaults)
-        dependencies.applyBadge(0)
+        if resetUnreadBeforePoll {
+            // Opening the app counts as seeing the badge.
+            ChannelNotificationSeenStore.resetUnread(defaults: dependencies.defaults)
+            dependencies.applyBadge(0)
+        }
 
         let startedAt = dependencies.now()
         if let last = dependencies.defaults.object(forKey: lastPollKey) as? Date,
@@ -302,12 +321,110 @@ public enum ChannelNotificationService {
         return true
     }
 
+    // MARK: - Background refresh
+
+    /// Computes whether background channel-upload refresh is eligible and when the
+    /// next BGAppRefreshTask should run. Uses the live permission status and
+    /// persisted subscribed-channel list.
+    public static func backgroundRefreshPlan(
+        enabled: Bool,
+        now: Date = Date(),
+        defaults: UserDefaults = .standard
+    ) async -> BackgroundNotificationRefreshPlan {
+        await backgroundRefreshPlan(
+            enabled: enabled, now: now, defaults: defaults, dependencies: .live)
+    }
+
+    static func backgroundRefreshPlan(
+        enabled: Bool,
+        now: Date,
+        defaults: UserDefaults,
+        dependencies: ChannelNotificationDependencies
+    ) async -> BackgroundNotificationRefreshPlan {
+        let status = await dependencies.permissionStatus()
+        let channels = ChannelNotificationSubscriptionStore.load(defaults: defaults)
+        let lastPoll = defaults.object(forKey: lastPollKey) as? Date
+        return BackgroundNotificationRefreshPlanner.plan(
+            enabled: enabled,
+            permissionAuthorized: status.isAuthorized,
+            channelCount: channels.count,
+            lastPollAt: lastPoll,
+            now: now,
+            throttleInterval: throttleInterval
+        )
+    }
+
+    /// Runs one BGAppRefresh cycle using persisted channels and returns the plan for
+    /// the *next* refresh. Background polls never reset unread/badge state.
+    @discardableResult
+    public static func runBackgroundRefresh(
+        enabled: Bool,
+        now: Date = Date(),
+        defaults: UserDefaults = .standard
+    ) async -> BackgroundNotificationRefreshPlan {
+        var deps = ChannelNotificationDependencies.live
+        deps.defaults = defaults
+        deps.now = { now }
+        return await runBackgroundRefresh(
+            enabled: enabled, now: now, defaults: defaults, dependencies: deps)
+    }
+
+    static func runBackgroundRefresh(
+        enabled: Bool,
+        now: Date,
+        defaults: UserDefaults,
+        dependencies: ChannelNotificationDependencies
+    ) async -> BackgroundNotificationRefreshPlan {
+        let status = await dependencies.permissionStatus()
+        let channels = ChannelNotificationSubscriptionStore.load(defaults: defaults)
+        let lastPoll = defaults.object(forKey: lastPollKey) as? Date
+        let plan = BackgroundNotificationRefreshPlanner.plan(
+            enabled: enabled,
+            permissionAuthorized: status.isAuthorized,
+            channelCount: channels.count,
+            lastPollAt: lastPoll,
+            now: now,
+            throttleInterval: throttleInterval
+        )
+        guard plan.shouldSchedule, plan.isDue else { return plan }
+        await pollIfNeeded(
+            channels: channels.map { (id: $0.id, title: $0.title) },
+            enabled: true,
+            resetUnreadBeforePoll: false,
+            dependencies: dependencies
+        )
+        let updatedLast = dependencies.defaults.object(forKey: lastPollKey) as? Date ?? lastPoll
+        return BackgroundNotificationRefreshPlanner.plan(
+            enabled: enabled,
+            permissionAuthorized: status.isAuthorized,
+            channelCount: channels.count,
+            lastPollAt: updatedLast,
+            now: dependencies.now(),
+            throttleInterval: throttleInterval
+        )
+    }
+
     // MARK: - Tap handling
 
-    static func recordPendingTap(_ tap: ChannelNotificationTap, appGroupDefaults: UserDefaults?) {
-        guard let videoID = tap.videoID, let appGroupDefaults else { return }
-        appGroupDefaults.set(videoID, forKey: pendingVideoIDKey)
-        appGroupDefaults.synchronize()
+    static func recordPendingTap(
+        _ tap: ChannelNotificationTap,
+        appGroupDefaults: UserDefaults?,
+        fallbackDefaults: UserDefaults? = nil
+    ) {
+        guard let videoID = tap.videoID, !videoID.isEmpty else { return }
+        if appGroupDefaults != nil {
+            SharedAppGroup.storePendingValue(
+                videoID,
+                forKey: pendingVideoIDKey,
+                appGroupDefaults: appGroupDefaults,
+                fallbackDefaults: fallbackDefaults ?? .standard)
+        } else if let fallbackDefaults {
+            SharedAppGroup.storePendingValue(
+                videoID,
+                forKey: pendingVideoIDKey,
+                appGroupDefaults: nil,
+                fallbackDefaults: fallbackDefaults)
+        }
     }
 
     static func postOpenVideoNotification(
@@ -339,13 +456,15 @@ public enum ChannelNotificationService {
         requestIdentifier: String? = nil,
         dependencies: ChannelNotificationDependencies,
         appGroupDefaults: UserDefaults? = nil,
+        fallbackDefaults: UserDefaults? = nil,
         notificationCenter: NotificationCenter = .default
     ) async -> ChannelNotificationTap? {
         guard
             let tap = ChannelNotificationTap(
                 userInfo: userInfo, threadIdentifier: threadIdentifier, requestIdentifier: requestIdentifier)
         else { return nil }
-        recordPendingTap(tap, appGroupDefaults: appGroupDefaults)
+        recordPendingTap(
+            tap, appGroupDefaults: appGroupDefaults, fallbackDefaults: fallbackDefaults)
         postOpenVideoNotification(for: tap, center: notificationCenter)
         await completeNotificationTap(tap, dependencies: dependencies)
         return tap
@@ -412,7 +531,18 @@ public enum ChannelNotificationService {
     static func currentPermissionStatus() async -> ChannelNotificationPermissionStatus {
         #if canImport(UserNotifications) && !os(tvOS)
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        switch settings.authorizationStatus {
+        return Self.permissionStatus(from: settings.authorizationStatus)
+        #else
+        return .notDetermined
+        #endif
+    }
+
+    #if canImport(UserNotifications) && !os(tvOS)
+    /// Pure mapping from UNAuthorizationStatus to the cross-platform enum (testable).
+    static func permissionStatus(
+        from status: UNAuthorizationStatus
+    ) -> ChannelNotificationPermissionStatus {
+        switch status {
         case .notDetermined: return .notDetermined
         case .denied: return .denied
         case .authorized: return .authorized
@@ -420,10 +550,8 @@ public enum ChannelNotificationService {
         case .ephemeral: return .ephemeral
         @unknown default: return .unknown
         }
-        #else
-        return .notDetermined
-        #endif
     }
+    #endif
 
     static func requestSystemAuthorization() async -> Bool {
         #if canImport(UserNotifications) && !os(tvOS)

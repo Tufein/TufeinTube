@@ -24,6 +24,11 @@ let authLog = CrashlyticsLogger(category: "Auth")
 //     the user approves or cancels.
 //
 // No redirect URI, no registered client ID, no ASWebAuthenticationSession.
+//
+// YT-10: supports multiple registered Google accounts. Metadata lives in
+// AccountSessionStore (UserDefaults, never tokens); each account's tokens live
+// in an isolated Keychain service. The observable single-account properties
+// below remain backed by the active account for source/behavior compatibility.
 
 @MainActor
 @Observable
@@ -39,6 +44,46 @@ public final class AuthService {
     /// Selected Brand Account; nil = primary account. Mirrored into ActiveChannel.shared.
     public internal(set) var activePageId: String?
     public var error: Error?
+
+    // MARK: Multi-account observable state
+
+    /// Persisted registered accounts (metadata only; tokens never live here).
+    public internal(set) var accounts: [RegisteredAccount] = []
+    /// Stable ID of the active account, or nil when signed out.
+    public internal(set) var activeAccountID: String?
+    /// Observable session state so refresh failures surface in UI instead of
+    /// silently leaving stale tokens around.
+    public internal(set) var sessionState: SessionState = .signedOut
+    /// Last refresh/session error message (cleared on success/sign-in/switch).
+    public internal(set) var sessionErrorMessage: String?
+    /// Increments when a device-code sign-in completes. SignInView observes this
+    /// instead of `isSignedIn` so adding an account while already signed in still
+    /// dismisses on completion.
+    public internal(set) var signInCompletionCount: Int = 0
+
+    public enum SessionState: String, Equatable, Sendable {
+        case signedOut
+        case signedIn
+        case reauthRequired
+    }
+
+    public enum SignInMode: Equatable, Sendable {
+        case signIn
+        case addAccount
+        case reauth(accountID: String)
+
+        var matchingAccountID: String? {
+            if case .reauth(let accountID) = self { return accountID }
+            return nil
+        }
+    }
+
+    public var activeAccount: RegisteredAccount? {
+        guard let activeAccountID else { return nil }
+        return accounts.first { $0.id == activeAccountID }
+    }
+
+    public var requiresReauth: Bool { sessionState == .reauthRequired }
 
     /// Non-nil while waiting for the user to enter the code at youtube.com/activate.
     /// `internal(set)` so extension files (e.g. AuthService+DeviceFlow) can clear it.
@@ -87,14 +132,39 @@ public final class AuthService {
 
     // State persisted across foreground/background transitions so that the
     // poll loop can be restarted without re-requesting a device code.
-    private var currentDeviceCode: String?
+    var currentDeviceCode: String?
     private var currentInterval: TimeInterval = 5
-    private var currentCreds: YouTubeClientCredentials?
+    var currentCreds: YouTubeClientCredentials?
     private var isSigningIn: Bool = false
 
+    /// Current sign-in intent (plain sign-in, add account, or re-auth target).
+    var signInMode: SignInMode = .signIn
+    /// Identifies the active device-flow attempt so a cancelled/superseded poll
+    /// cannot commit tokens into another account.
+    var currentSignInAttemptID: UUID?
+    /// Tokens obtained by exchangeDeviceCode, staged until profile fetch + account
+    /// upsert complete (keeps the active session untouched while adding an account).
+    var pendingSignIn: PendingSignIn?
+
+    struct PendingSignIn: Sendable {
+        let accessToken: String
+        let refreshToken: String?
+        let tokenExpiry: Date?
+        let gaiaId: String?
+    }
+
     public let tokenManager: TokenManager
+    let accountStore: AccountSessionStore
+    let session: URLSession
     /// Injectable so tests can isolate channel-change notifications from the default center.
     let notificationCenter: NotificationCenter
+
+    /// Serializes all persistence operations (Keychain saves/clears, account
+    /// metadata updates) so a sign-out cannot race a newer sign-in.
+    var persistenceTail: Task<Void, Never>?
+    /// Incremented on account switch/sign-out/reauth so in-flight refresh or
+    /// cookie/profile work from the previous session cannot write stale state.
+    var sessionEpoch: Int = 0
 
     // MARK: - Static endpoint URLs (known-valid literals)
 
@@ -102,15 +172,25 @@ public final class AuthService {
     static let tokenURL = URL(string: "https://oauth2.googleapis.com/token")!
     static let accountsListURL = URL(string: "https://www.youtube.com/youtubei/v1/account/accounts_list")!
 
-    public init(notificationCenter: NotificationCenter = .default) {
+    public init(
+        notificationCenter: NotificationCenter = .default,
+        keychainService: String = TokenManager.defaultKeychainService,
+        defaults: UserDefaults = .standard,
+        session: URLSession = .shared
+    ) {
         self.notificationCenter = notificationCenter
-        tokenManager = TokenManager()
+        self.session = session
+        let store = AccountSessionStore(
+            keychainService: keychainService, defaults: AccountDefaults(defaults))
+        self.accountStore = store
+        self.tokenManager = TokenManager(keychainService: keychainService)
         loadFromKeychain()
         // UI-testing override: treat the session as signed-in so the home feed
         // renders its full shelves (including the injected Shorts row) without
         // requiring real keychain credentials.
         if ProcessInfo.processInfo.arguments.contains("--uitesting-signed-in") {
             isSignedIn = true
+            if sessionState == .signedOut { sessionState = .signedIn }
         }
         // If already signed in but no account info (e.g. stored before the
         // fetchUserInfo fix), refresh it silently in the background.
@@ -139,8 +219,10 @@ public final class AuthService {
     // MARK: - Public API
 
     /// Step 1 – request a device code and expose the user_code for display.
-    /// Call this when the user taps "Sign in".
-    public func beginSignIn() async {
+    /// Call this when the user taps "Sign in". Pass `mode` to add an account
+    /// while signed in or to re-authenticate a specific registered account.
+    public func beginSignIn(mode: SignInMode? = nil) async {
+        if let mode { signInMode = mode }
         guard !isSigningIn else {
             authLog.notice("beginSignIn() — already in progress, ignoring duplicate call")
             return
@@ -148,6 +230,10 @@ public final class AuthService {
         isSigningIn = true
         defer { isSigningIn = false }
         pollTask?.cancel()
+        pollTask = nil
+        pendingSignIn = nil
+        let attemptID = UUID()
+        currentSignInAttemptID = attemptID
         error = nil
         pendingActivation = nil
         authLog.notice("beginSignIn() — fetching credentials…")
@@ -181,10 +267,15 @@ public final class AuthService {
                 await self?.pollForToken(
                     deviceCode: deviceResponse.deviceCode,
                     interval: interval,
-                    creds: creds)
+                    creds: creds,
+                    attemptID: attemptID)
             }
         } catch {
             authLog.error("❌ beginSignIn error: \(String(describing: error))")
+            if currentSignInAttemptID == attemptID {
+                currentSignInAttemptID = nil
+                pendingActivation = nil
+            }
             self.error = error
         }
     }
@@ -194,15 +285,27 @@ public final class AuthService {
         pollTask?.cancel()
         pollTask = nil
         pendingActivation = nil
+        pendingSignIn = nil
+        currentSignInAttemptID = nil
         currentDeviceCode = nil
         currentCreds = nil
+        signInMode = .signIn
     }
 
     /// Call when the app returns to the foreground while a sign-in is in progress.
     public func handleForeground() {
-        guard !isSignedIn, accessToken == nil else { return }
+        let allowed: Bool
+        switch signInMode {
+        case .addAccount, .reauth:
+            allowed = true
+        case .signIn:
+            allowed = !isSignedIn && accessToken == nil
+        }
+        guard allowed else { return }
         guard let pending = pendingActivation, pending.expiresAt > Date() else { return }
-        guard let deviceCode = currentDeviceCode, let creds = currentCreds else { return }
+        guard let deviceCode = currentDeviceCode, let creds = currentCreds,
+            let attemptID = currentSignInAttemptID
+        else { return }
         authLog.notice("handleForeground() — restarting poll immediately")
         pollTask?.cancel()
         let interval = currentInterval
@@ -211,7 +314,8 @@ public final class AuthService {
                 deviceCode: deviceCode,
                 interval: interval,
                 creds: creds,
-                pollImmediately: true)
+                pollImmediately: true,
+                attemptID: attemptID)
         }
     }
 
@@ -225,45 +329,150 @@ public final class AuthService {
         let creds = await credentialsFetcher.credentials()
         do {
             try await refreshAccessToken(refreshToken: refresh, creds: creds)
+        } catch AuthError.cancelled {
+            return
         } catch {
             authLog.error("refreshIfNeeded() failed: \(String(describing: error))")
+            if sessionState != .reauthRequired {
+                sessionErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: - Multi-account management
+
+    /// Switches the active session to another registered signed-in account.
+    /// Cancels in-flight work, clears shared cookies/caches, restores the target's
+    /// isolated tokens and per-account Brand Account selection, then posts
+    /// `.activeAccountDidChange` so the app syncs API tokens and reloads feeds.
+    @discardableResult
+    public func switchAccount(to accountID: String) async -> Bool {
+        guard accountID != activeAccountID else {
+            return isSignedIn && activeAccount?.status == .signedIn
+        }
+        guard accounts.first(where: { $0.id == accountID })?.status == .signedIn else {
+            return false
+        }
+        cancelSessionTasks()
+        pendingActivation = nil
+        pendingSignIn = nil
+        currentSignInAttemptID = nil
+        currentDeviceCode = nil
+        currentCreds = nil
+        signInMode = .signIn
+        sessionEpoch &+= 1
+        let previousID = activeAccountID
+
+        clearYouTubeCookies()
+        URLCache.shared.removeAllCachedResponses()
+        await VideoPreloadCache.shared.evictAuthSensitiveData()
+
+        let snapshot = await enqueuePersistence { [weak self] in
+            guard let self else { return nil as AccountSessionSnapshot? }
+            return await self.accountStore.selectAccount(accountID: accountID)
+        }.value
+        guard let snapshot,
+            let account = snapshot.accounts.first(where: { $0.id == accountID }),
+            let tokens = snapshot.tokensByAccountID[accountID]
+        else { return false }
+
+        applyAccountsSnapshot(snapshot, updateActiveID: true)
+        applyActiveAccount(account: account, tokens: tokens, channels: [])
+        sessionErrorMessage = nil
+        error = nil
+        if previousID != nil { postAccountDidChange() }
+        scheduleProactiveRefresh()
+        if sapisid == nil { Task { await self.fetchYouTubeWebCookies() } }
+        Task { await self.loadChannelsIfNeeded() }
+        return true
+    }
+
+    /// Removes one registered account. Removing the active account behaves like
+    /// sign-out and falls back to the most-recently-used remaining account.
+    public func removeAccount(_ accountID: String) async {
+        if accountID == activeAccountID {
+            signOut()
+            await waitForPendingPersistence()
+            return
+        }
+        let snapshot = await enqueuePersistence { [weak self] in
+            guard let self else { return nil as AccountSessionSnapshot? }
+            return await self.accountStore.removeAccount(accountID: accountID)
+        }.value
+        if let snapshot {
+            applyAccountsSnapshot(snapshot, updateActiveID: true)
         }
     }
 
     public func signOut() {
-        pollTask?.cancel()
-        pollTask = nil
-        tokenRefreshTask?.cancel()
-        tokenRefreshTask = nil
-        accessToken = nil
-        sapisid = nil
-        refreshToken = nil
-        tokenExpiry = nil
-        accountName = nil
-        accountAvatarURL = nil
-        resetChannels()
-        isSignedIn = false
+        let removedID = activeAccountID
+        cancelSessionTasks()
         pendingActivation = nil
-        clearKeychain()
+        pendingSignIn = nil
+        currentSignInAttemptID = nil
+        currentDeviceCode = nil
+        currentCreds = nil
+        signInMode = .signIn
+        sessionEpoch &+= 1
+
+        clearActiveSessionState()
+        if let removedID {
+            accounts.removeAll { $0.id == removedID }
+        }
+        activeAccountID = nil
+        sessionState = .signedOut
+        sessionErrorMessage = nil
+        error = nil
+
+        clearYouTubeCookies()
+        URLCache.shared.removeAllCachedResponses()
+        Task { await VideoPreloadCache.shared.evictAuthSensitiveData() }
+
+        enqueuePersistence { [weak self] in
+            guard let self else { return }
+            let snapshot: AccountSessionSnapshot
+            if let removedID {
+                snapshot = await self.accountStore.removeAccount(accountID: removedID)
+            } else {
+                snapshot = await self.accountStore.snapshot()
+            }
+            if let nextID = snapshot.activeAccountID, nextID != removedID,
+                let account = snapshot.accounts.first(where: { $0.id == nextID }),
+                let tokens = snapshot.tokensByAccountID[nextID]
+            {
+                self.applyAccountsSnapshot(snapshot, updateActiveID: true)
+                self.applyActiveAccount(account: account, tokens: tokens, channels: [])
+                self.sessionErrorMessage = nil
+                self.postAccountDidChange()
+                self.scheduleProactiveRefresh()
+                if self.sapisid == nil {
+                    Task { await self.fetchYouTubeWebCookies() }
+                }
+                Task { await self.loadChannelsIfNeeded() }
+            } else {
+                self.applyAccountsSnapshot(snapshot, updateActiveID: true)
+            }
+        }
     }
 
     /// Clears the in-memory auth session without touching the keychain.
     /// Used by `--uitesting-sign-out` so UI tests can verify signed-out UI on a
     /// simulator that has real credentials stored in the keychain.
     public func clearSession() {
-        pollTask?.cancel()
-        pollTask = nil
-        tokenRefreshTask?.cancel()
-        tokenRefreshTask = nil
-        accessToken = nil
-        sapisid = nil
-        refreshToken = nil
-        tokenExpiry = nil
-        accountName = nil
-        accountAvatarURL = nil
-        resetChannels()
-        isSignedIn = false
+        cancelSessionTasks()
         pendingActivation = nil
+        pendingSignIn = nil
+        currentSignInAttemptID = nil
+        currentDeviceCode = nil
+        currentCreds = nil
+        signInMode = .signIn
+        sessionEpoch &+= 1
+        clearActiveSessionState()
+        accounts = []
+        activeAccountID = nil
+        sessionState = .signedOut
+        sessionErrorMessage = nil
+        error = nil
     }
 
     /// Clears EVERYTHING (in-memory + keychain + cookies). Used by the test
@@ -300,6 +509,7 @@ public final class AuthService {
 
     /// Returns a valid access token, refreshing if necessary.
     public func validAccessToken() async throws -> String {
+        if sessionState == .reauthRequired { throw AuthError.reauthRequired }
         if let t = accessToken, let exp = tokenExpiry, exp > Date() { return t }
         guard let refresh = refreshToken else { throw AuthError.notSignedIn }
         let creds = await credentialsFetcher.credentials()
@@ -315,21 +525,42 @@ public final class AuthService {
     /// Schedules a background Task that sleeps until 5 minutes before expiry, then refreshes.
     func scheduleProactiveRefresh() {
         tokenRefreshTask?.cancel()
+        let expectedAccountID = activeAccountID
+        let expectedEpoch = sessionEpoch
         guard let expiry = tokenExpiry, refreshToken != nil else { return }
         let delay = max(expiry.timeIntervalSinceNow - 5 * 60, 0)
         authLog.notice("scheduleProactiveRefresh() — refreshing in \(Int(delay))s")
         tokenRefreshTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
-            guard self.isSignedIn, let refresh = self.refreshToken else { return }
+            guard self.isSignedIn, self.activeAccountID == expectedAccountID,
+                self.sessionEpoch == expectedEpoch, let refresh = self.refreshToken
+            else { return }
             let creds = await self.credentialsFetcher.credentials()
             do {
                 try await self.refreshAccessToken(refreshToken: refresh, creds: creds)
+                guard self.activeAccountID == expectedAccountID, self.sessionEpoch == expectedEpoch,
+                    self.isSignedIn
+                else { return }
                 authLog.notice("scheduleProactiveRefresh() — token refreshed ✅")
                 self.scheduleProactiveRefresh()
             } catch {
                 authLog.error("scheduleProactiveRefresh() failed: \(String(describing: error))")
+                if self.activeAccountID == expectedAccountID, self.sessionEpoch == expectedEpoch,
+                    self.sessionState != .reauthRequired
+                {
+                    self.sessionErrorMessage = error.localizedDescription
+                }
             }
         }
+    }
+
+    // MARK: - Helpers
+
+    func cancelSessionTasks() {
+        pollTask?.cancel()
+        pollTask = nil
+        tokenRefreshTask?.cancel()
+        tokenRefreshTask = nil
     }
 }

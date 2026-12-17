@@ -34,12 +34,11 @@ public final class SettingsStore {
     /// PlayerRouter (the only reader) is `#if os(iOS)`.
     public var useTOSPlayerOnIOS: Bool = true
 
-    private static let key = "smarttube_app_settings"
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: Self.key),
+        if let data = defaults.data(forKey: AppSettings.storageKey),
             let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
         {
             self.settings = decoded
@@ -77,7 +76,7 @@ public final class SettingsStore {
 
     private func save() {
         if let data = try? JSONEncoder().encode(settings) {
-            defaults.set(data, forKey: Self.key)
+            defaults.set(data, forKey: AppSettings.storageKey)
         }
         iCloudSyncManager.shared.syncEnabled = settings.iCloudSyncEnabled
     }

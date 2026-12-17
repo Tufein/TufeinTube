@@ -14,6 +14,7 @@ public struct SettingsView: View {
 
     @State private var searchText = ""
     @State private var showSignIn = false
+    @State private var signInMode: AuthService.SignInMode = .signIn
     @State private var isUnlocked = false
     @State private var parentalControlsSheetMode: ParentalControlsMode?
     @State private var pendingEnableAppLock = false
@@ -62,7 +63,7 @@ public struct SettingsView: View {
             searchSection
 
             if filter.isSectionVisible(.account) {
-                AccountSettingsSection(showSignIn: $showSignIn)
+                AccountSettingsSection(showSignIn: $showSignIn, signInMode: $signInMode)
             }
             if filter.isSectionVisible(.player) {
                 PlayerSettingsSection(filter: filter, onReset: { requestReset(.player) })
@@ -134,7 +135,7 @@ public struct SettingsView: View {
         #if !os(macOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .sheet(isPresented: $showSignIn) { SignInView() }
+        .sheet(isPresented: $showSignIn) { SignInView(mode: signInMode) }
         .sheet(item: $parentalControlsSheetMode, onDismiss: handleParentalSheetDismiss) { mode in
             ParentalControlsSheet(mode: mode)
         }

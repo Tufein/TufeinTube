@@ -1,6 +1,10 @@
 import Foundation
 import os
 
+#if canImport(WebKit)
+import WebKit
+#endif
+
 // MARK: - YouTube Web Session Cookie Exchange
 //
 // Converts our OAuth2 access token into a YouTube.com SAPISID cookie so that
@@ -25,6 +29,8 @@ extension AuthService {
     /// On success, sets `self.sapisid` to the extracted value.
     /// All errors are caught internally; this method never throws.
     func fetchYouTubeWebCookies() async {
+        let expectedAccountID = activeAccountID
+        let expectedEpoch = sessionEpoch
         // Use validAccessToken() so we refresh an expired token before making API calls.
         // This handles the case where accessToken was cleared at startup (expired) but
         // refreshToken is still valid — common after an overnight Mac restart.
@@ -35,14 +41,18 @@ extension AuthService {
             authLog.notice("[cookies] fetchYouTubeWebCookies: no valid token (\(error)) — skipping")
             return
         }
+        guard let accountID = activeAccountID, accountID == expectedAccountID,
+            sessionEpoch == expectedEpoch
+        else { return }
 
         authLog.notice("[cookies] Fetching YouTube web session cookies for SAPISIDHASH auth")
 
         // Diagnostic + gaiaId extraction: tokeninfo returns `sub` (numeric Gaia ID) when `openid`
         // scope is present. Required for the MultiBearer Multilogin request format.
         if let infoURL = URL(string: "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=\(token)"),
-            let (infoData, infoResponse) = try? await URLSession.shared.data(from: infoURL)
+            let (infoData, infoResponse) = try? await session.data(from: infoURL)
         {
+            guard activeAccountID == accountID, sessionEpoch == expectedEpoch else { return }
             let infoStatus = (infoResponse as? HTTPURLResponse)?.statusCode ?? 0
             authLog.notice("[cookies] tokeninfo HTTP \(infoStatus) bytes=\(infoData.count)")
             // Extract gaiaId from `sub` claim (only present when openid scope is in token)
@@ -51,6 +61,8 @@ extension AuthService {
             {
                 gaiaId = sub
                 authLog.notice("[cookies] gaiaId extracted (len=\(sub.count)) — MultiBearer Multilogin enabled")
+                await persistActiveCookies(
+                    accountID: accountID, sapisid: sapisid, gaiaId: sub, epoch: expectedEpoch)
             } else {
                 authLog.notice("[cookies] gaiaId not in tokeninfo — token missing openid scope; need re-sign-in")
             }
@@ -63,6 +75,9 @@ extension AuthService {
         req1.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
         let config = URLSessionConfiguration.ephemeral
+        if let protocolClasses = session.configuration.protocolClasses, !protocolClasses.isEmpty {
+            config.protocolClasses = protocolClasses
+        }
         let noRedirectSession = URLSession(
             configuration: config, delegate: NoRedirectDelegate.shared, delegateQueue: nil)
 
@@ -73,6 +88,7 @@ extension AuthService {
             authLog.notice("[cookies] OAuthLogin request failed: \(error.localizedDescription)")
             return
         }
+        guard activeAccountID == accountID, sessionEpoch == expectedEpoch else { return }
 
         guard let http1 = response1 as? HTTPURLResponse,
             (300..<400).contains(http1.statusCode),
@@ -84,7 +100,7 @@ extension AuthService {
             authLog.notice(
                 "[cookies] OAuthLogin did not redirect (HTTP \(code)) WWW-Authenticate=\(wwwAuth) — trying Multilogin fallback"
             )
-            await fetchSAPISIDViaMultilogin(token: token)
+            await fetchSAPISIDViaMultilogin(token: token, accountID: accountID, epoch: expectedEpoch)
             return
         }
 
@@ -93,11 +109,12 @@ extension AuthService {
         // Step 2 — load MergeSession URL via shared session (sets SAPISID cookie)
         // URLSession.shared uses HTTPCookieStorage.shared and follows redirects by default.
         do {
-            let (_, _) = try await URLSession.shared.data(from: mergeURL)
+            let (_, _) = try await session.data(from: mergeURL)
         } catch {
             authLog.notice("[cookies] MergeSession request failed: \(error.localizedDescription)")
             return
         }
+        guard activeAccountID == accountID, sessionEpoch == expectedEpoch else { return }
 
         // Step 3 — read SAPISID from shared cookie storage
         let ytURL = URL(string: "https://www.youtube.com")!
@@ -109,8 +126,9 @@ extension AuthService {
 
         authLog.notice("[cookies] ✅ SAPISID obtained — WEB_CREATOR SAPISIDHASH auth enabled")
         sapisid = sapisidCookie.value
-        // Persist to Keychain so it survives app restarts — no re-fetch needed on next launch.
-        Task { await tokenManager.setSAPISID(sapisidCookie.value) }
+        // Persist to the active account's isolated Keychain service so it survives restarts.
+        await persistActiveCookies(
+            accountID: accountID, sapisid: sapisidCookie.value, gaiaId: gaiaId, epoch: expectedEpoch)
     }
 
     // MARK: - Google Multilogin fallback
@@ -123,7 +141,7 @@ extension AuthService {
     /// - Body: " " (space) to force POST — Chromium pattern
     ///
     /// Reference: chromium/src/google_apis/gaia/gaia_auth_fetcher.cc StartOAuthMultilogin()
-    private func fetchSAPISIDViaMultilogin(token: String) async {
+    private func fetchSAPISIDViaMultilogin(token: String, accountID: String, epoch: Int) async {
         guard
             let url = URL(string: "https://accounts.google.com/oauth/multilogin?source=ChromiumBrowser&reuseCookies=0")
         else { return }
@@ -147,11 +165,12 @@ extension AuthService {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             authLog.notice("[cookies] Multilogin request failed: \(error.localizedDescription)")
             return
         }
+        guard activeAccountID == accountID, sessionEpoch == epoch else { return }
 
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -178,7 +197,37 @@ extension AuthService {
 
         authLog.notice("[cookies] ✅ SAPISID obtained via Multilogin — WEB_CREATOR SAPISIDHASH auth enabled")
         sapisid = value
-        Task { await tokenManager.setSAPISID(value) }
+        await persistActiveCookies(
+            accountID: accountID, sapisid: value, gaiaId: gaiaId, epoch: epoch)
+    }
+
+    // MARK: - Cookie cleanup
+
+    /// Removes YouTube/Google shared cookies and WKWebView cookies. Called on
+    /// sign-out and account switch so the next account cannot inherit the old
+    /// account's web session / SAPISID.
+    func clearYouTubeCookies() {
+        Self.deleteYouTubeHTTPCookies()
+        #if canImport(WebKit)
+        let dataStore = WKWebsiteDataStore.default()
+        dataStore.removeData(
+            ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: Date(timeIntervalSince1970: 0)
+        ) {
+            authLog.notice("[cookies] WKWebsiteDataStore cookies cleared")
+        }
+        #endif
+    }
+
+    static func deleteYouTubeHTTPCookies() {
+        guard let cookies = HTTPCookieStorage.shared.cookies else { return }
+        for cookie in cookies {
+            let domain = cookie.domain.lowercased()
+            if domain.contains("youtube.com") || domain.contains("google.com")
+                || domain.contains("googleusercontent.com") || cookie.name == "SAPISID"
+            {
+                HTTPCookieStorage.shared.deleteCookie(cookie)
+            }
+        }
     }
 }
 

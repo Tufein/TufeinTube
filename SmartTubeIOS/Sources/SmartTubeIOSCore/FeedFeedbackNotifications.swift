@@ -21,4 +21,8 @@ public extension Notification.Name {
     /// Posted by AuthService when the user switches to another channel (Brand Account),
     /// so signed-in feeds reload under the new identity.
     static let activeChannelDidChange = Notification.Name("com.smarttube.activeChannelDidChange")
+    /// Posted by AuthService when the active Google account changes (switch,
+    /// sign-in completion for an added account, sign-out fallback). AppEntry
+    /// syncs the API token/SAPISID, Spotlight, widget and feed reloads.
+    static let activeAccountDidChange = Notification.Name("com.smarttube.activeAccountDidChange")
 }
