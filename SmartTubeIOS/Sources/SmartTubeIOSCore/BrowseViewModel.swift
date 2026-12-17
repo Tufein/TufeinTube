@@ -63,6 +63,7 @@ public final class BrowseViewModel {
     private let notificationCenter: NotificationCenter
     private let performanceMetrics: PerformanceMetricsStore
     private let performanceClock: MonotonicClock
+    private let hiddenVideoStore: HiddenVideoStore
     private var fetchTask: Task<Void, Never>?
     private var enrichTask: Task<Void, Never>?
     /// When `false`, the History section returns empty content rather than fetching from YouTube.
@@ -87,13 +88,15 @@ public final class BrowseViewModel {
         watchLaterMembership: WatchLaterMembershipStore = .shared,
         notificationCenter: NotificationCenter = .default,
         performanceMetrics: PerformanceMetricsStore = .shared,
-        performanceClock: MonotonicClock = .system
+        performanceClock: MonotonicClock = .system,
+        hiddenVideoStore: HiddenVideoStore = .shared
     ) {
         self.localHistory = localHistory
         self.watchLaterMembership = watchLaterMembership
         self.notificationCenter = notificationCenter
         self.performanceMetrics = performanceMetrics
         self.performanceClock = performanceClock
+        self.hiddenVideoStore = hiddenVideoStore
         self.api = api
         if let initial = initialSection {
             // Ensure the initial section appears in the picker list.
@@ -666,7 +669,22 @@ public final class BrowseViewModel {
         case .settings:
             break
         }
-        if !Task.isCancelled { loadedAt = Date() }
+        if !Task.isCancelled {
+            applyHiddenFilter()
+            loadedAt = Date()
+        }
+    }
+
+    /// Removes videos hidden via feed feedback ("Not interested"/"Don't like")
+    /// from loaded groups so they stay hidden across refreshes and chip switches.
+    private func applyHiddenFilter() {
+        guard !hiddenVideoStore.videoIDs.isEmpty else { return }
+        for i in videoGroups.indices {
+            videoGroups[i].videos = hiddenVideoStore.filter(videoGroups[i].videos)
+        }
+        videoGroups.removeAll { $0.videos.isEmpty }
+        recommendedShortsVideos = hiddenVideoStore.filter(recommendedShortsVideos)
+        mostRelevantVideos = hiddenVideoStore.filter(mostRelevantVideos)
     }
 
     private func fetchNextPage(for section: BrowseSection, autoChainDepth: Int = 0) async {
@@ -909,6 +927,7 @@ public final class BrowseViewModel {
                 self.error = error
             }
         }
+        if !Task.isCancelled { applyHiddenFilter() }
     }
 
     /// Appends `group.videos` into `videoGroups[0]` and updates its pagination token.

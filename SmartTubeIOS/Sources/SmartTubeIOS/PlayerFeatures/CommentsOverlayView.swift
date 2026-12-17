@@ -16,7 +16,9 @@ struct CommentsOverlayView: View {
     #if os(tvOS)
     var focusNamespace: Namespace.ID
     #endif
-    var accessibilityId: String? = nil
+    var accessibilityId: String?
+    var loadFailed: Bool = false
+    var onRetry: (() -> Void)?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -46,9 +48,17 @@ struct CommentsOverlayView: View {
                     ProgressView()
                         .padding(40)
                 } else if comments.isEmpty {
-                    Text("No comments available.")
-                        .foregroundStyle(.secondary)
-                        .padding(40)
+                    VStack(spacing: 10) {
+                        Text(loadFailed ? "Couldn't load comments." : "No comments available.")
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        if loadFailed, let onRetry {
+                            Button("Retry") { onRetry() }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier(AccessibilityID.Comments.overlayRetryButton)
+                        }
+                    }
+                    .padding(40)
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {

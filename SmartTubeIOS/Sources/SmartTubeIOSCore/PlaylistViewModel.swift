@@ -41,6 +41,9 @@ public final class PlaylistViewModel {
     public private(set) var videos: [Video] = []
     public private(set) var isLoading = false
     public var error: Error?
+    /// Optional header metadata (title/description/count/cover) parsed from the
+    /// playlist browse response when the API provides it.
+    public private(set) var details: PlaylistDetails?
 
     private var playlistId: String = ""
     private var nextPageToken: String?
@@ -65,6 +68,8 @@ public final class PlaylistViewModel {
         fetchTask?.cancel()
         fetchTask = Task {
             if let queuedVideos = await self.queueLoader.loadQueuedVideos(for: playlistId) {
+                self.error = nil
+                self.details = nil
                 self.videos = queuedVideos
                 return
             }
@@ -78,6 +83,7 @@ public final class PlaylistViewModel {
                 self.playlistId = playlistId
                 self.videos = []
                 self.nextPageToken = nil
+                self.details = nil
             }
             await self.fetch()
         }
@@ -86,6 +92,7 @@ public final class PlaylistViewModel {
     // MARK: - Reordering
 
     /// True when this playlist can be reordered by the signed-in user.
+    /// System playlists (Watch Later, Liked) and the local play queue are protected.
     public var canReorder: Bool {
         !playlistId.isEmpty && playlistId != "WL" && playlistId != "LL"
             && playlistId != CurrentQueueStore.playlistID
@@ -99,33 +106,98 @@ public final class PlaylistViewModel {
         Task { await moveDownAsync(at: index) }
     }
 
+    /// Moves the video at `source` to `destination` (final-array indices).
+    /// Optimistically reorders the visible list, then sends `ACTION_MOVE_VIDEO_AFTER`;
+    /// rolls back the local list and surfaces `error` on failure.
+    public func move(from source: Int, to destination: Int) {
+        Task { await moveAsync(from: source, to: destination) }
+    }
+
+    /// SwiftUI `.onMove` entry point. Uses pre-removal destination semantics like
+    /// `Array.move(fromOffsets:toOffset:)`.
+    public func move(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        guard let source = offsets.first, offsets.count == 1 else { return }
+        let finalDestination = destination > source ? destination - 1 : destination
+        move(from: source, to: finalDestination)
+    }
+
     func moveUpAsync(at index: Int) async {
-        guard videos.indices.contains(index), canReorder else { return }
-        if index >= 2 {
-            await performMove(movedIndex: index, predecessorIndex: index - 2)
-        } else if index == 1 {
-            // Moving to the first position: move the current first entry after this one.
-            await performMove(movedIndex: 0, predecessorIndex: 1)
-        }
+        guard index > 0 else { return }
+        await moveAsync(from: index, to: index - 1)
     }
 
     func moveDownAsync(at index: Int) async {
-        guard videos.indices.contains(index), canReorder, index + 1 < videos.count else { return }
-        await performMove(movedIndex: index, predecessorIndex: index + 1)
+        guard index + 1 < videos.count else { return }
+        await moveAsync(from: index, to: index + 1)
     }
 
-    private func performMove(movedIndex: Int, predecessorIndex: Int) async {
-        guard videos.indices.contains(movedIndex), videos.indices.contains(predecessorIndex),
-            movedIndex != predecessorIndex
+    /// General reorder compatible with `Array.move(fromOffsets:toOffset:)` final indices.
+    /// A single `ACTION_MOVE_VIDEO_AFTER` call handles every destination except the
+    /// front; moving to the front bubbles the entry via `move after` calls, ending
+    /// with the previous first entry moved after it (same technique the old
+    /// `moveUp(index: 1)` path used).
+    func moveAsync(from source: Int, to destination: Int) async {
+        guard videos.indices.contains(source), videos.indices.contains(destination), source != destination,
+            canReorder
         else { return }
-        guard let movedSetVideoId = videos[movedIndex].setVideoId, !movedSetVideoId.isEmpty,
-            let predecessorSetVideoId = videos[predecessorIndex].setVideoId, !predecessorSetVideoId.isEmpty
-        else { return }
+        guard let movedSetVideoId = videos[source].setVideoId, !movedSetVideoId.isEmpty else { return }
+
         let original = videos
-        let moved = videos.remove(at: movedIndex)
-        let predecessorPos = videos.firstIndex(where: { $0.setVideoId == predecessorSetVideoId }) ?? predecessorIndex
-        videos.insert(moved, at: predecessorPos + 1)
-        playlistLog.notice("moveVideo playlist=\(self.playlistId) moved=\(movedSetVideoId) after=\(predecessorSetVideoId)")
+        var reordered = original
+        let moved = reordered.remove(at: source)
+        reordered.insert(moved, at: destination)
+
+        if destination == 0 {
+            guard let firstSetVideoId = original.first?.setVideoId, !firstSetVideoId.isEmpty else { return }
+            videos = reordered
+            error = nil
+            if source >= 2 {
+                for predecessorIndex in stride(from: source - 2, through: 0, by: -1) {
+                    guard let predecessorSetVideoId = original[predecessorIndex].setVideoId,
+                        !predecessorSetVideoId.isEmpty
+                    else {
+                        videos = original
+                        return
+                    }
+                    do {
+                        try await api.movePlaylistVideo(
+                            playlistId: playlistId,
+                            setVideoId: movedSetVideoId,
+                            predecessorSetVideoId: predecessorSetVideoId
+                        )
+                    } catch {
+                        videos = original
+                        self.error = error
+                        playlistLog.notice("moveVideo failed — reverted: \(error.localizedDescription)")
+                        return
+                    }
+                }
+            }
+            playlistLog.notice(
+                "moveVideo playlist=\(self.playlistId) moved=\(movedSetVideoId) to=first")
+            do {
+                try await api.movePlaylistVideo(
+                    playlistId: playlistId,
+                    setVideoId: firstSetVideoId,
+                    predecessorSetVideoId: movedSetVideoId
+                )
+            } catch {
+                videos = original
+                self.error = error
+                playlistLog.notice("moveVideo failed — reverted: \(error.localizedDescription)")
+            }
+            return
+        }
+
+        guard let predecessorSetVideoId = reordered[destination - 1].setVideoId,
+            !predecessorSetVideoId.isEmpty
+        else { return }
+
+        videos = reordered
+        error = nil
+        playlistLog.notice(
+            "moveVideo playlist=\(self.playlistId) moved=\(movedSetVideoId) after=\(predecessorSetVideoId) to=\(destination)"
+        )
         do {
             try await api.movePlaylistVideo(
                 playlistId: playlistId,
@@ -148,6 +220,7 @@ public final class PlaylistViewModel {
 
     private func fetch() async {
         isLoading = true
+        error = nil
         defer { isLoading = false }
         playlistLog.notice("fetchPlaylistVideos id=\(self.playlistId) page=\(self.nextPageToken ?? "first")")
         do {
@@ -167,6 +240,9 @@ public final class PlaylistViewModel {
                 }
                 videos.append(contentsOf: tagged)
                 nextPageToken = group.nextPageToken
+                if let incoming = group.playlistDetails {
+                    details = (details ?? PlaylistDetails()).merging(incoming)
+                }
                 playlistLog.notice("fetchPlaylistVideos → \(tagged.count) videos (total \(self.videos.count))")
             }
         } catch {

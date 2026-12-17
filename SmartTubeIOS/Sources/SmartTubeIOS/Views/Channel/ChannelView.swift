@@ -40,6 +40,8 @@ public struct ChannelView: View {
     @State private var isSubscribed = false
     @State private var isUpdatingSubscription = false
     @State private var subscriptionError: String?
+    @State private var searchQuery = ""
+    @State private var notificationsMuted = false
     @Environment(SettingsStore.self) private var store
     @Environment(AuthService.self) private var auth
     @Environment(\.innerTubeAPI) private var api
@@ -66,8 +68,9 @@ public struct ChannelView: View {
         .onAppear { vm.load(channelId: channelId) }
         .task(id: vm.channel?.id) {
             guard let channel = vm.channel else { return }
-            isFollowedLocally = await LocalSubscriptionStore.shared.isFollowing(channel.id)
+            notificationsMuted = ChannelNotificationSeenStore.isMuted(channel.id)
             isSubscribed = channel.isSubscribed
+            isFollowedLocally = await LocalSubscriptionStore.shared.isFollowing(channel.id)
         }
         .onChange(of: vm.channel?.isSubscribed) { _, newValue in
             if let newValue { isSubscribed = newValue }
@@ -97,9 +100,19 @@ public struct ChannelView: View {
             ShortsPlayerView(videos: target.videos, startIndex: target.startIndex, api: api)
         }
         #endif
-        .alert("Error", isPresented: .constant(vm.error != nil), presenting: vm.error) { _ in
-            Button("Retry") { vm.load(channelId: channelId) }
-            Button("Dismiss", role: .cancel) {}
+        .alert(
+            "Error",
+            isPresented: Binding(
+                get: { vm.error != nil },
+                set: { if !$0 { vm.error = nil } }
+            ),
+            presenting: vm.error
+        ) { _ in
+            Button("Retry") {
+                vm.error = nil
+                vm.load(channelId: channelId)
+            }
+            Button("Dismiss", role: .cancel) { vm.error = nil }
         } message: { err in
             Text(err.localizedDescription)
         }
@@ -143,6 +156,9 @@ public struct ChannelView: View {
                 // Channel header
                 if let channel = vm.channel {
                     channelHeader(channel)
+                }
+                if vm.channel != nil, selectedTab != .about {
+                    channelSearchField
                 }
 
                 tabBar
@@ -207,16 +223,62 @@ public struct ChannelView: View {
         ContentFilterPolicy(settings: store.settings)
     }
 
+    private var trimmedSearchQuery: String {
+        ChannelContentFilter.trimmedQuery(searchQuery)
+    }
+
+    private var isSearching: Bool {
+        !trimmedSearchQuery.isEmpty
+    }
+
+    private var channelSearchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: AppSymbol.search)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField("Search in channel", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier(AccessibilityID.Channel.searchField)
+                .accessibilityLabel(Text("Search in channel"))
+            if !searchQuery.isEmpty {
+                Button {
+                    searchQuery = ""
+                } label: {
+                    Image(systemName: AppSymbol.xmarkCircle)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Clear search"))
+                .accessibilityIdentifier(AccessibilityID.Channel.searchClearButton)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8))
+        .padding(.horizontal)
+        .padding(.bottom, 4)
+        .accessibilityIdentifier(AccessibilityID.Channel.searchBar)
+    }
+
     private var filteredVideos: [Video] {
-        filterPolicy.filter(vm.videos.filter { !store.settings.hideShorts || !$0.isShort })
+        ChannelContentFilter.filterVideos(
+            filterPolicy.filter(vm.videos.filter { !store.settings.hideShorts || !$0.isShort }),
+            query: searchQuery
+        )
     }
 
     private var filteredShorts: [Video] {
-        filterPolicy.filter(vm.shorts)
+        ChannelContentFilter.filterVideos(filterPolicy.filter(vm.shorts), query: searchQuery)
     }
 
     private var filteredLiveVideos: [Video] {
-        filterPolicy.filter(vm.liveVideos)
+        ChannelContentFilter.filterVideos(filterPolicy.filter(vm.liveVideos), query: searchQuery)
+    }
+
+    private var filteredPlaylists: [PlaylistInfo] {
+        ChannelContentFilter.filterPlaylists(vm.playlists, query: searchQuery)
     }
 
     @ViewBuilder private var tabContent: some View {
@@ -224,8 +286,20 @@ public struct ChannelView: View {
         case .videos:
             if filteredVideos.isEmpty && vm.isLoading {
                 loadingTab
+            } else if vm.videos.isEmpty && vm.error != nil {
+                emptyTab(
+                    "Couldn't load videos. Check your connection and try again.",
+                    tab: .videos,
+                    retry: {
+                        vm.error = nil
+                        vm.load(channelId: channelId)
+                    })
             } else if filteredVideos.isEmpty {
-                emptyTab("No videos yet")
+                if isSearching {
+                    searchEmptyTab
+                } else {
+                    emptyTab("No videos yet", tab: .videos, retry: { vm.load(channelId: channelId) })
+                }
             } else {
                 videosGrid(filteredVideos)
                 if vm.isLoading {
@@ -235,26 +309,72 @@ public struct ChannelView: View {
         case .shorts:
             if vm.isLoadingShortsTab && filteredShorts.isEmpty {
                 loadingTab
+            } else if vm.shorts.isEmpty && vm.shortsLoadFailed {
+                emptyTab(
+                    "Couldn't load Shorts. Check your connection and try again.",
+                    tab: .shorts,
+                    retry: { vm.loadShortsTabIfNeeded(force: true) })
             } else if filteredShorts.isEmpty {
-                emptyTab("No Shorts yet")
+                if isSearching {
+                    searchEmptyTab
+                } else {
+                    emptyTab("No Shorts yet", tab: .shorts, retry: { vm.loadShortsTabIfNeeded(force: true) })
+                }
             } else {
                 shortsGrid(filteredShorts)
             }
         case .live:
             if vm.isLoadingLive && filteredLiveVideos.isEmpty {
                 loadingTab
+            } else if vm.liveVideos.isEmpty && vm.liveLoadFailed {
+                emptyTab(
+                    "Couldn't load live streams. Check your connection and try again.",
+                    tab: .live,
+                    retry: { vm.loadLiveTabIfNeeded(force: true) })
             } else if filteredLiveVideos.isEmpty {
-                emptyTab("No live streams") { vm.loadLiveTabIfNeeded(force: true) }
+                if isSearching {
+                    searchEmptyTab
+                } else {
+                    emptyTab("No live streams", tab: .live) { vm.loadLiveTabIfNeeded(force: true) }
+                }
             } else {
                 videosGrid(filteredLiveVideos, paginate: false)
             }
         case .playlists:
             if vm.isLoadingPlaylists && vm.playlists.isEmpty {
                 loadingTab
-            } else if vm.playlists.isEmpty {
-                emptyTab("No playlists yet") { vm.loadPlaylistsTabIfNeeded(force: true) }
+            } else if vm.playlists.isEmpty && vm.playlistsLoadFailed {
+                emptyTab(
+                    "Couldn't load playlists. Check your connection and try again.",
+                    tab: .playlists,
+                    retry: { vm.loadPlaylistsTabIfNeeded(force: true) })
+            } else if filteredPlaylists.isEmpty {
+                if isSearching {
+                    searchEmptyTab
+                } else {
+                    emptyTab("No playlists yet", tab: .playlists) {
+                        vm.loadPlaylistsTabIfNeeded(force: true)
+                    }
+                }
             } else {
-                playlistsGrid(vm.playlists)
+                playlistsGrid(filteredPlaylists)
+                if vm.isLoadingMorePlaylists {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .accessibilityIdentifier(AccessibilityID.Channel.playlistsLoadingMore)
+                } else if vm.playlistsLoadMoreFailed {
+                    HStack(spacing: 8) {
+                        Text("Couldn't load more playlists.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier(AccessibilityID.Channel.playlistsLoadMoreError)
+                        Button("Retry") { vm.loadMorePlaylists() }
+                            .font(.caption.weight(.semibold))
+                            .accessibilityIdentifier(AccessibilityID.Channel.playlistsLoadMoreRetryButton)
+                    }
+                    .padding(.bottom, 16)
+                }
             }
         case .about:
             if let channel = vm.channel {
@@ -269,19 +389,47 @@ public struct ChannelView: View {
             .padding(.vertical, 40)
     }
 
-    private func emptyTab(_ message: LocalizedStringKey, retry: (() -> Void)? = nil) -> some View {
+    private var searchEmptyTab: some View {
+        VStack(spacing: 12) {
+            Image(systemName: AppSymbol.search)
+                .font(.title2)
+                .foregroundStyle(.secondary)
+            Text("No results for \"\(trimmedSearchQuery)\"")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Clear search") {
+                searchQuery = ""
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier(AccessibilityID.Channel.searchEmptyClearButton)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+        .accessibilityIdentifier(AccessibilityID.Channel.searchEmptyState)
+    }
+
+    private func emptyTab(
+        _ message: LocalizedStringKey,
+        tab: ChannelTab,
+        retry: (() -> Void)? = nil
+    ) -> some View {
         VStack(spacing: 12) {
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
             if let retry {
                 Button("Retry") { retry() }
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier(AccessibilityID.Channel.retryButton(tab.rawValue))
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)
+        .accessibilityIdentifier(AccessibilityID.Channel.emptyState(tab.rawValue))
     }
 
     // MARK: - Grid layouts
@@ -405,13 +553,16 @@ public struct ChannelView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("channel.playlist.\(playlist.id)")
+                .accessibilityIdentifier(AccessibilityID.Channel.playlist(playlist.id))
+                .onAppear {
+                    if playlist.id == vm.playlists.last?.id { vm.loadMorePlaylists() }
+                }
             }
         }
         .padding(.horizontal)
         .padding(.top, 8)
         .padding(.bottom, 24)
-        .accessibilityIdentifier("channel.playlistsGrid")
+        .accessibilityIdentifier(AccessibilityID.Channel.playlistsGrid)
     }
 
     private func aboutTab(_ channel: Channel) -> some View {
@@ -450,18 +601,27 @@ public struct ChannelView: View {
                 if let count = channel.videoCount, !count.isEmpty {
                     aboutRow("Videos", value: count)
                 }
+                if let joined = channel.joinedDateText, !joined.isEmpty {
+                    aboutRow("Joined", value: joined)
+                }
+                if let views = channel.channelViewCountText, !views.isEmpty {
+                    aboutRow("Views", value: views)
+                }
+                if let country = channel.country, !country.isEmpty {
+                    aboutRow("Country", value: country)
+                }
                 aboutRow("Channel ID", value: channel.id)
                 if store.settings.channelNotificationsEnabled {
                     Divider()
                     Toggle(
                         "Notify About New Uploads",
                         isOn: Binding(
-                            get: { !ChannelNotificationSeenStore.isMuted(channel.id) },
-                            set: { ChannelNotificationSeenStore.setMuted(!$0, channelId: channel.id) }
+                            get: { !notificationsMuted },
+                            set: { setNotificationsMuted(!$0, channelId: channel.id) }
                         )
                     )
                     .font(.subheadline)
-                    .accessibilityIdentifier("channel.notificationsToggle")
+                    .accessibilityIdentifier(AccessibilityID.Channel.notificationsToggle)
                 }
             }
             .padding(14)
@@ -471,11 +631,50 @@ public struct ChannelView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
             )
+
+            if !channel.links.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Links")
+                        .font(.headline)
+                    ForEach(Array(channel.links.enumerated()), id: \.element.id) { index, link in
+                        Link(destination: link.url) {
+                            HStack(spacing: 8) {
+                                Image(systemName: AppSymbol.link)
+                                    .font(.caption.weight(.semibold))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(link.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(link.url.host ?? link.url.absoluteString)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: AppSymbol.arrowUpRight)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier(AccessibilityID.Channel.aboutLink(index))
+                        .accessibilityLabel(Text("\(link.title), \(link.url.absoluteString)"))
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+                )
+            }
         }
         .padding(.horizontal)
         .padding(.top, 8)
         .padding(.bottom, 24)
-        .accessibilityIdentifier("channel.aboutTab")
+        .accessibilityIdentifier(AccessibilityID.Channel.aboutTab)
     }
 
     private func aboutRow(_ label: LocalizedStringKey, value: String) -> some View {
@@ -518,78 +717,129 @@ public struct ChannelView: View {
     }
 
     private func channelHeader(_ channel: Channel) -> some View {
-        HStack(spacing: 16) {
-            AsyncImage(url: channel.thumbnailURL) { img in
-                img.resizable().scaledToFill()
-            } placeholder: {
-                Circle().fill(Color.secondary.opacity(0.3))
+        VStack(alignment: .leading, spacing: 0) {
+            if let bannerURL = channel.bannerURL {
+                Color.clear
+                    .frame(height: 110)
+                    .overlay(ThumbnailFillView(primaryURL: bannerURL).clipped())
+                    .clipped()
+                    .accessibilityElement()
+                    .accessibilityLabel(Text("Channel banner"))
+                    .accessibilityIdentifier(AccessibilityID.Channel.banner)
             }
-            .frame(width: 72, height: 72)
-            .clipShape(Circle())
+            HStack(spacing: 16) {
+                AsyncImage(url: channel.thumbnailURL) { img in
+                    img.resizable().scaledToFill()
+                } placeholder: {
+                    Circle().fill(Color.secondary.opacity(0.3))
+                }
+                .frame(width: 72, height: 72)
+                .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(channel.title)
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                    .accessibilityIdentifier("channel.title")
-                if let handle = channel.handle, !handle.isEmpty {
-                    Text(handle)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(channel.title)
+                        .font(.title2)
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier(AccessibilityID.Channel.title)
+                    if let handle = channel.handle, !handle.isEmpty {
+                        Text(handle)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    if let stats = channel.statsLine {
+                        Text(stats)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier(AccessibilityID.Channel.stats)
+                    }
+                    if let desc = channel.description, !desc.isEmpty {
+                        Text(desc)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
                 }
-                if let stats = channel.statsLine {
-                    Text(stats)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("channel.stats")
-                }
-                if let desc = channel.description, !desc.isEmpty {
-                    Text(desc)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                Spacer(minLength: 4)
+                notificationBellMenu(channel)
+                if auth.isSignedIn {
+                    Button {
+                        Task { await toggleSubscription(channel) }
+                    } label: {
+                        Text(isSubscribed ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe"))
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(isSubscribed ? Color.secondary : Color.red)
+                    .disabled(isUpdatingSubscription)
+                    .accessibilityIdentifier(AccessibilityID.Channel.subscribeButton)
+                    .alert(
+                        "Could Not Update Subscription",
+                        isPresented: Binding(
+                            get: { subscriptionError != nil },
+                            set: { if !$0 { subscriptionError = nil } }
+                        )
+                    ) {
+                        Button("OK", role: .cancel) { subscriptionError = nil }
+                    } message: {
+                        Text(subscriptionError ?? "")
+                    }
+                } else {
+                    Button {
+                        Task { await toggleFollow(channel) }
+                    } label: {
+                        Label(
+                            isFollowedLocally ? "Unfollow" : "Follow",
+                            systemImage: isFollowedLocally ? AppSymbol.bellSlash : AppSymbol.bell
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier(AccessibilityID.Channel.followButton)
                 }
             }
-            Spacer()
-            if auth.isSignedIn {
-                Button {
-                    Task { await toggleSubscription(channel) }
-                } label: {
-                    Text(isSubscribed ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe"))
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(isSubscribed ? Color.secondary : Color.red)
-                .disabled(isUpdatingSubscription)
-                .accessibilityIdentifier("channel.subscribeButton")
-                .alert(
-                    "Could Not Update Subscription",
-                    isPresented: Binding(
-                        get: { subscriptionError != nil },
-                        set: { if !$0 { subscriptionError = nil } }
-                    )
-                ) {
-                    Button("OK", role: .cancel) { subscriptionError = nil }
-                } message: {
-                    Text(subscriptionError ?? "")
-                }
-            } else {
-                Button {
-                    Task { await toggleFollow(channel) }
-                } label: {
-                    Label(
-                        isFollowedLocally ? "Unfollow" : "Follow",
-                        systemImage: isFollowedLocally ? "bell.slash" : "bell"
-                    )
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("channel.followButton")
-            }
+            .padding()
         }
-        .padding()
         .background(.background)
-        .accessibilityIdentifier("channel.header")
+        .accessibilityIdentifier(AccessibilityID.Channel.header)
+    }
+
+    /// Per-channel notification preference menu (persisted via
+    /// `ChannelNotificationSeenStore`, honored by `ChannelNotificationService`).
+    private func notificationBellMenu(_ channel: Channel) -> some View {
+        Menu {
+            Button {
+                setNotificationsMuted(false, channelId: channel.id)
+            } label: {
+                if !notificationsMuted {
+                    Label("All", systemImage: AppSymbol.checkmark)
+                } else {
+                    Text("All")
+                }
+            }
+            Button {
+                setNotificationsMuted(true, channelId: channel.id)
+            } label: {
+                if notificationsMuted {
+                    Label("None", systemImage: AppSymbol.checkmark)
+                } else {
+                    Text("None")
+                }
+            }
+        } label: {
+            Image(systemName: notificationsMuted ? AppSymbol.bellSlash : AppSymbol.bell)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(notificationsMuted ? Color.secondary : Color.primary)
+                .frame(width: 34, height: 34)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8))
+        }
+        .accessibilityLabel(Text(notificationsMuted ? "Notifications off" : "Notifications on"))
+        .accessibilityIdentifier(AccessibilityID.Channel.notificationMenu)
+    }
+
+    private func setNotificationsMuted(_ muted: Bool, channelId: String) {
+        notificationsMuted = muted
+        ChannelNotificationSeenStore.setMuted(muted, channelId: channelId)
     }
 
     private func toggleSubscription(_ channel: Channel) async {

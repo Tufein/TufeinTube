@@ -27,6 +27,7 @@ public struct PlaylistView: View {
     @State private var queuePlaylistTitle = ""
     @State private var showClearQueueConfirm = false
     @State private var isSavingQueue = false
+    @State private var isReordering = false
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -47,13 +48,26 @@ public struct PlaylistView: View {
                 ProgressView("Loading…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if vm.videos.isEmpty {
-                emptyState
+                if vm.error != nil {
+                    playlistErrorState
+                } else {
+                    emptyState
+                }
+            } else if isReordering && canEditOrder {
+                reorderContent
             } else {
                 content
             }
         }
         .navigationTitle(playlistTitle)
         .toolbar {
+            if canEditOrder && vm.videos.count > 1 {
+                #if os(macOS)
+                ToolbarItem(placement: .automatic) { reorderToggleButton }
+                #else
+                ToolbarItem(placement: .topBarTrailing) { reorderToggleButton }
+                #endif
+            }
             if canManagePlaylist {
                 #if os(macOS)
                 ToolbarItem(placement: .automatic) { manageMenu }
@@ -70,7 +84,7 @@ public struct PlaylistView: View {
                         Label("Save as Playlist", systemImage: "square.and.arrow.down")
                     }
                     .disabled(isSavingQueue || vm.videos.isEmpty)
-                    .accessibilityIdentifier("playlistView.saveQueueButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.saveQueueButton)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .destructive) {
@@ -79,7 +93,7 @@ public struct PlaylistView: View {
                         Label("Clear Queue", systemImage: "trash")
                     }
                     .disabled(vm.videos.isEmpty)
-                    .accessibilityIdentifier("playlistView.clearQueueButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.clearQueueButton)
                 }
                 #else
                 ToolbarItem {
@@ -89,7 +103,7 @@ public struct PlaylistView: View {
                         Label("Save as Playlist", systemImage: "square.and.arrow.down")
                     }
                     .disabled(isSavingQueue || vm.videos.isEmpty)
-                    .accessibilityIdentifier("playlistView.saveQueueButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.saveQueueButton)
                 }
                 ToolbarItem {
                     Button(role: .destructive) {
@@ -98,13 +112,21 @@ public struct PlaylistView: View {
                         Label("Clear Queue", systemImage: "trash")
                     }
                     .disabled(vm.videos.isEmpty)
-                    .accessibilityIdentifier("playlistView.clearQueueButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.clearQueueButton)
                 }
                 #endif
             }
         }
         .onAppear {
             vm.load(playlistId: playlistId)
+        }
+        .onChange(of: vm.details?.title) { _, newTitle in
+            if let trimmed = newTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+                playlistTitle = trimmed
+            }
+        }
+        .onChange(of: vm.videos.count) { _, count in
+            if count < 2 { isReordering = false }
         }
         #if os(tvOS)
         .navigationDestination(item: $selectedVideo) { video in
@@ -118,8 +140,18 @@ public struct PlaylistView: View {
             guard let channelId = note.userInfo?["channelId"] as? String, !channelId.isEmpty else { return }
             channelDestination = ChannelDestination(channelId: channelId)
         }
-        .alert("Error", isPresented: .constant(vm.error != nil), presenting: vm.error) { _ in
-            Button("Retry") { vm.load(playlistId: playlistId) }
+        .alert(
+            "Error",
+            isPresented: Binding(
+                get: { vm.error != nil },
+                set: { if !$0 { vm.error = nil } }
+            ),
+            presenting: vm.error
+        ) { _ in
+            Button("Retry") {
+                vm.error = nil
+                vm.load(playlistId: playlistId, refresh: true)
+            }
             Button("Dismiss", role: .cancel) { vm.error = nil }
         } message: { err in
             Text(err.localizedDescription)
@@ -166,14 +198,127 @@ public struct PlaylistView: View {
 
     private var content: some View {
         ScrollView {
-            if store.settings.compactThumbnails {
+            VStack(alignment: .leading, spacing: 0) {
+                playlistHeader
+                if store.settings.compactThumbnails {
 
-                LazyVStack(spacing: 0) {
-                    ForEach(displayVideos) { video in
-                        #if os(tvOS)
-                        VideoCardView(
-                            video: video, compact: true, currentPlaylistId: playlistId,
-                            onSelect: {
+                    LazyVStack(spacing: 0) {
+                        ForEach(displayVideos) { video in
+                            #if os(tvOS)
+                            VideoCardView(
+                                video: video, compact: true, currentPlaylistId: playlistId,
+                                onSelect: {
+                                    Task { @MainActor in
+                                        let captured = displayVideos
+                                        await CurrentQueueStore.shared.replaceAll(with: captured)
+                                        let startIdx =
+                                            video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id })
+                                            ?? 0
+                                        selectedVideo = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                                    }
+                                },
+                                onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
+                            )
+                            .padding(.horizontal)
+                            .padding(.vertical, 6)
+                            .accessibilityIdentifier(AccessibilityID.Playlist.videoCard(video.id))
+                            .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
+                            #else
+                            VideoCardView(
+                                video: video, compact: true, currentPlaylistId: playlistId,
+                                onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
+                            )
+                            .padding(.horizontal)
+                            .padding(.vertical, 6)
+                            .accessibilityIdentifier(AccessibilityID.Playlist.videoCard(video.id))
+                            .onTapGesture {
+                                #if os(iOS)
+                                Task { @MainActor in
+                                    let captured = displayVideos
+                                    await CurrentQueueStore.shared.replaceAll(with: captured)
+                                    let startIdx =
+                                        video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
+                                    let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                                    playerRouter.open(video: toPlay, api: api)
+                                }
+                                #else
+                                selectedVideo = video
+                                #endif
+                            }
+                            .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
+                            #endif
+                            Divider().padding(.horizontal)
+                        }
+                        if vm.isLoading {
+                            ProgressView().frame(maxWidth: .infinity).padding()
+                        }
+                    }
+                } else {
+                    #if os(tvOS)
+                    let columnCount = 4
+                    let rowStarts = Array(stride(from: 0, to: displayVideos.count, by: columnCount))
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(rowStarts, id: \.self) { startIdx in
+                            let rowVideos = Array(
+                                displayVideos[startIdx..<min(startIdx + columnCount, displayVideos.count)])
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(rowVideos) { video in
+                                    VideoCardView(
+                                        video: video, compact: false, currentPlaylistId: playlistId,
+                                        onSelect: {
+                                            Task { @MainActor in
+                                                let captured = displayVideos
+                                                await CurrentQueueStore.shared.replaceAll(with: captured)
+                                                let startIdx =
+                                                    video.playlistIndex ?? captured.firstIndex(where: {
+                                                        $0.id == video.id
+                                                    })
+                                                    ?? 0
+                                                selectedVideo =
+                                                    await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                                            }
+                                        },
+                                        onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
+                                    )
+                                    .frame(maxWidth: .infinity)
+                                    .accessibilityIdentifier(AccessibilityID.Playlist.videoCard(video.id))
+                                }
+                                let remainder = columnCount - rowVideos.count
+                                if remainder > 0 {
+                                    ForEach(0..<remainder, id: \.self) { _ in
+                                        Color.clear.frame(maxWidth: .infinity)
+                                    }
+                                }
+                            }
+                            .onAppear {
+                                if let last = rowVideos.last { vm.loadMoreIfNeeded(lastVideo: last) }
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    #else
+                    LazyVGrid(
+                        columns: videoGridColumns(store.settings, landscape: isLandscapeLayout),
+                        spacing: videoGridRowSpacing
+                    ) {
+                        ForEach(displayVideos) { video in
+                            VideoCardView(
+                                video: video, compact: false, currentPlaylistId: playlistId,
+                                onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
+                            )
+                            .accessibilityIdentifier(AccessibilityID.Playlist.videoCard(video.id))
+                            .onTapGesture {
+                                #if os(iOS)
+                                Task { @MainActor in
+                                    let captured = displayVideos
+                                    await CurrentQueueStore.shared.replaceAll(with: captured)
+                                    let startIdx =
+                                        video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
+                                    let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
+                                    playerRouter.open(video: toPlay, api: api)
+                                }
+                                #else
                                 Task { @MainActor in
                                     let captured = displayVideos
                                     await CurrentQueueStore.shared.replaceAll(with: captured)
@@ -181,129 +326,196 @@ public struct PlaylistView: View {
                                         video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
                                     selectedVideo = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
                                 }
-                            },
-                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
-                        )
-                        .padding(.horizontal)
-                        .padding(.vertical, 6)
-                        .accessibilityIdentifier("video.card.\(video.id)")
-                        .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
-                        #else
-                        VideoCardView(
-                            video: video, compact: true, currentPlaylistId: playlistId,
-                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
-                        )
-                        .padding(.horizontal)
-                        .padding(.vertical, 6)
-                        .accessibilityIdentifier("video.card.\(video.id)")
-                        .onTapGesture {
-                            #if os(iOS)
-                            Task { @MainActor in
-                                let captured = displayVideos
-                                await CurrentQueueStore.shared.replaceAll(with: captured)
-                                let startIdx =
-                                    video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                                let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                                playerRouter.open(video: toPlay, api: api)
+                                #endif
                             }
-                            #else
-                            selectedVideo = video
-                            #endif
+                            .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
                         }
-                        .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
-                        #endif
-                        Divider().padding(.horizontal)
                     }
+                    .id(isLandscapeLayout)  // reset on column-count change — see VideoGridSection (#82)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    #endif
                     if vm.isLoading {
                         ProgressView().frame(maxWidth: .infinity).padding()
                     }
                 }
-            } else {
-                #if os(tvOS)
-                let columnCount = 4
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(stride(from: 0, to: displayVideos.count, by: columnCount)), id: \.self) { startIdx in
-                        let rowVideos = Array(
-                            displayVideos[startIdx..<min(startIdx + columnCount, displayVideos.count)])
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(rowVideos) { video in
-                                VideoCardView(
-                                    video: video, compact: false, currentPlaylistId: playlistId,
-                                    onSelect: {
-                                        Task { @MainActor in
-                                            let captured = displayVideos
-                                            await CurrentQueueStore.shared.replaceAll(with: captured)
-                                            let startIdx =
-                                                video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id })
-                                                ?? 0
-                                            selectedVideo =
-                                                await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                                        }
-                                    },
-                                    onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
-                                )
-                                .frame(maxWidth: .infinity)
-                                .accessibilityIdentifier("video.card.\(video.id)")
-                            }
-                            let remainder = columnCount - rowVideos.count
-                            if remainder > 0 {
-                                ForEach(0..<remainder, id: \.self) { _ in
-                                    Color.clear.frame(maxWidth: .infinity)
-                                }
-                            }
-                        }
-                        .onAppear {
-                            if let last = rowVideos.last { vm.loadMoreIfNeeded(lastVideo: last) }
-                        }
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                #else
-                LazyVGrid(
-                    columns: videoGridColumns(store.settings, landscape: isLandscapeLayout),
-                    spacing: videoGridRowSpacing
-                ) {
-                    ForEach(displayVideos) { video in
-                        VideoCardView(
-                            video: video, compact: false, currentPlaylistId: playlistId,
-                            onMoveUp: moveUpAction(for: video), onMoveDown: moveDownAction(for: video)
-                        )
-                        .accessibilityIdentifier("video.card.\(video.id)")
-                        .onTapGesture {
-                            #if os(iOS)
-                            Task { @MainActor in
-                                let captured = displayVideos
-                                await CurrentQueueStore.shared.replaceAll(with: captured)
-                                let startIdx =
-                                    video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                                let toPlay = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                                playerRouter.open(video: toPlay, api: api)
-                            }
-                            #else
-                            Task { @MainActor in
-                                let captured = displayVideos
-                                await CurrentQueueStore.shared.replaceAll(with: captured)
-                                let startIdx =
-                                    video.playlistIndex ?? captured.firstIndex(where: { $0.id == video.id }) ?? 0
-                                selectedVideo = await CurrentQueueStore.shared.videoAt(index: startIdx) ?? video
-                            }
-                            #endif
-                        }
-                        .onAppear { vm.loadMoreIfNeeded(lastVideo: video) }
-                    }
-                }
-                .id(isLandscapeLayout)  // reset on column-count change — see VideoGridSection (#82)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                #endif
-                if vm.isLoading {
-                    ProgressView().frame(maxWidth: .infinity).padding()
-                }
             }
         }
-        .accessibilityIdentifier("playlistView.feed")
+        .accessibilityIdentifier(AccessibilityID.Playlist.feed)
         .refreshable { vm.load(playlistId: playlistId, refresh: true) }
+    }
+
+    // MARK: - Playlist header / error / reorder
+
+    @ViewBuilder
+    private var playlistHeader: some View {
+        let coverURL = vm.details?.thumbnailURL ?? vm.videos.first?.thumbnailURL
+        let detailsCount = vm.details?.videoCount
+        let videoCount = detailsCount ?? vm.videos.count
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                if let coverURL {
+                    Color.clear
+                        .frame(width: 120, height: 68)
+                        .overlay(ThumbnailFillView(primaryURL: coverURL).clipped())
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                        )
+                        .accessibilityElement()
+                        .accessibilityLabel(Text("Playlist cover"))
+                        .accessibilityIdentifier(AccessibilityID.Playlist.headerCover)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(playlistTitle)
+                        .font(.headline)
+                        .lineLimit(2)
+                        .accessibilityIdentifier(AccessibilityID.Playlist.headerTitle)
+                    Text("\(videoCount) video\(videoCount == 1 ? "" : "s")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(AccessibilityID.Playlist.headerCount)
+                    if let owner = vm.details?.ownerName, !owner.isEmpty {
+                        Text(owner)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if let views = vm.details?.viewCountText, !views.isEmpty {
+                        Text(views)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            if let description = vm.details?.description, !description.isEmpty {
+                Text(description)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .accessibilityIdentifier(AccessibilityID.Playlist.headerDescription)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Playlist.header)
+    }
+
+    private var reorderToggleButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { isReordering.toggle() }
+        } label: {
+            Label(
+                isReordering ? "Done" : "Reorder",
+                systemImage: isReordering ? AppSymbol.checkmark : AppSymbol.arrowUpArrowDown
+            )
+        }
+        .accessibilityIdentifier(AccessibilityID.Playlist.reorderButton)
+    }
+
+    private var reorderContent: some View {
+        VStack(spacing: 0) {
+            Text("Drag to reorder — or use the arrow buttons")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+            List {
+                ForEach(Array(vm.videos.enumerated()), id: \.offset) { index, video in
+                    HStack(spacing: 10) {
+                        Image(systemName: AppSymbol.lineHorizontal3)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(video.title)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(2)
+                            if !video.channelTitle.isEmpty {
+                                Text(video.channelTitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            moveReorderItem(at: index, by: -1)
+                        } label: {
+                            Image(systemName: AppSymbol.arrowUp)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(index == 0)
+                        .accessibilityLabel(Text("Move Up"))
+                        .accessibilityIdentifier(AccessibilityID.Playlist.reorderMoveUp(video.id))
+                        Button {
+                            moveReorderItem(at: index, by: 1)
+                        } label: {
+                            Image(systemName: AppSymbol.arrowDown)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(index + 1 >= vm.videos.count)
+                        .accessibilityLabel(Text("Move Down"))
+                        .accessibilityIdentifier(AccessibilityID.Playlist.reorderMoveDown(video.id))
+                    }
+                    .accessibilityIdentifier(AccessibilityID.Playlist.reorderRow(video.id))
+                }
+                .onMove { offsets, destination in
+                    moveVideos(fromOffsets: offsets, toOffset: destination)
+                }
+            }
+            .listStyle(.plain)
+            #if os(iOS)
+            .environment(\.editMode, .constant(isReordering ? .active : .inactive))
+            #endif
+            .accessibilityIdentifier(AccessibilityID.Playlist.reorderList)
+        }
+    }
+
+    private func moveReorderItem(at index: Int, by offset: Int) {
+        if playlistId == CurrentQueueStore.playlistID {
+            moveQueueItem(from: index, by: offset)
+        } else if offset < 0 {
+            vm.moveUp(at: index)
+        } else {
+            vm.moveDown(at: index)
+        }
+    }
+
+    private func moveVideos(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        if playlistId == CurrentQueueStore.playlistID {
+            Task { @MainActor in
+                await CurrentQueueStore.shared.move(from: offsets, to: destination)
+                vm.load(playlistId: playlistId, refresh: true)
+            }
+        } else if canEditOrder {
+            vm.move(fromOffsets: offsets, toOffset: destination)
+        }
+    }
+
+    private var playlistErrorState: some View {
+        VStack(spacing: 14) {
+            Image(systemName: AppSymbol.warning)
+                .font(.system(size: 54))
+                .foregroundStyle(.secondary)
+            Text("Couldn't load this playlist")
+                .font(.headline)
+            Text("Check your connection and try again.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Button("Retry") {
+                vm.error = nil
+                vm.load(playlistId: playlistId, refresh: true)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier(AccessibilityID.Playlist.errorRetryButton)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier(AccessibilityID.Playlist.errorState)
     }
 
     private var displayVideos: [Video] {
@@ -345,7 +557,7 @@ public struct PlaylistView: View {
             Image(systemName: "ellipsis.circle")
         }
         .disabled(isManagingPlaylist)
-        .accessibilityIdentifier("playlistView.manageMenu")
+        .accessibilityIdentifier(AccessibilityID.Playlist.manageMenu)
     }
 
     private func renameCurrentPlaylist() {
@@ -398,8 +610,12 @@ public struct PlaylistView: View {
             Text("No videos in this playlist")
                 .font(.headline)
                 .foregroundStyle(.secondary)
+            Button("Refresh") { vm.load(playlistId: playlistId, refresh: true) }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier(AccessibilityID.Playlist.emptyRefreshButton)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier(AccessibilityID.Playlist.emptyState)
     }
 }
 

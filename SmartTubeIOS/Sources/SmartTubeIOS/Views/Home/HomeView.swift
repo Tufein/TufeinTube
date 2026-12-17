@@ -505,71 +505,141 @@ public struct HomeView: View {
 
     // MARK: - Home shelves  (unified interleaved feed)
 
+    @ViewBuilder
     private var homeShelves: some View {
-        Group {
-            if homeVM.isLoadingAny && homeVM.mergedVideos.isEmpty {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                let settings = store.settings
-                let filterPolicy = ContentFilterPolicy(settings: settings)
-                let regularVideos = filterPolicy.filter(
-                    homeVM.homeRegularVideos.filter {
-                        !settings.hideMostRelevantSection || !$0.isMostRelevant
-                    })
-                let shortsVideos =
-                    InterfaceClutterPolicy.showsHomeShortsShelf(settings: settings)
-                    ? filterPolicy.filter(homeVM.homeShortsVideos)
-                    : []
-                // ShortsRowSection is placed OUTSIDE the ScrollView so it stays
-                // pinned at the top while the video grid scrolls beneath it.
-                VStack(spacing: 0) {
-                    if !shortsVideos.isEmpty {
-                        ShortsRowSection(
-                            videos: shortsVideos,
-                            onSelect: { selectVideo($0, from: shortsVideos) },
-                            accessibilityID: "home.shortsRow",
-                            loadMore: { homeVM.loadNextShortsPage() }
-                        )
-                        #if os(tvOS)
-                        .focusSection()
-                        #endif
-                    }
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if store.settings.showContinueWatchingShelf, !continueWatchingItems.isEmpty {
-                                ContinueWatchingShelf(
-                                    items: continueWatchingItems,
-                                    onSelect: { video in
-                                        selectVideo(video, from: continueWatchingItems.map(\.video))
-                                    },
-                                    onRemove: { item in removeFromContinueWatching(item) }
-                                )
-                            }
-                            VideoGridSection(
-                                videos: regularVideos,
-                                onSelect: { selectVideo($0, from: regularVideos) },
-                                loadMore: { homeVM.loadMoreMerged() }
-                            )
-                            let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
-                            if isLoadingMore {
-                                ProgressView().frame(maxWidth: .infinity).padding()
-                            }
-                        }
-                    }
-                    .refreshable {
-                        homeVM.load()
-                        await refreshContinueWatching()
-                    }
-                    #if os(iOS)
-                    .simultaneousGesture(sectionSwipe)
-                    #endif
+        let settings = store.settings
+        let filterPolicy = ContentFilterPolicy(settings: settings)
+        let regularVideos = filterPolicy.filter(
+            homeVM.homeRegularVideos.filter {
+                !settings.hideMostRelevantSection || !$0.isMostRelevant
+            })
+        let shortsVideos =
+            InterfaceClutterPolicy.showsHomeShortsShelf(settings: settings)
+            ? filterPolicy.filter(homeVM.homeShortsVideos)
+            : []
+        if regularVideos.isEmpty && shortsVideos.isEmpty && homeVM.isLoadingAny {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if regularVideos.isEmpty && shortsVideos.isEmpty {
+            homeFeedStatusState(settings: settings)
+        } else {
+            // ShortsRowSection is placed OUTSIDE the ScrollView so it stays
+            // pinned at the top while the video grid scrolls beneath it.
+            VStack(spacing: 0) {
+                if homeVM.error != nil {
+                    homeRefreshErrorBanner
+                }
+                if !shortsVideos.isEmpty {
+                    ShortsRowSection(
+                        videos: shortsVideos,
+                        onSelect: { selectVideo($0, from: shortsVideos) },
+                        accessibilityID: "home.shortsRow",
+                        loadMore: { homeVM.loadNextShortsPage() }
+                    )
                     #if os(tvOS)
                     .focusSection()
                     #endif
                 }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if store.settings.showContinueWatchingShelf, !continueWatchingItems.isEmpty {
+                            ContinueWatchingShelf(
+                                items: continueWatchingItems,
+                                onSelect: { video in
+                                    selectVideo(video, from: continueWatchingItems.map(\.video))
+                                },
+                                onRemove: { item in removeFromContinueWatching(item) }
+                            )
+                        }
+                        VideoGridSection(
+                            videos: regularVideos,
+                            onSelect: { selectVideo($0, from: regularVideos) },
+                            loadMore: { homeVM.loadMoreMerged() }
+                        )
+                        let isLoadingMore = homeVM.sections.contains { $0.isLoadingMore }
+                        if isLoadingMore {
+                            ProgressView().frame(maxWidth: .infinity).padding()
+                        }
+                    }
+                }
+                .refreshable {
+                    homeVM.load()
+                    await refreshContinueWatching()
+                }
+                #if os(iOS)
+                .simultaneousGesture(sectionSwipe)
+                #endif
+                #if os(tvOS)
+                .focusSection()
+                #endif
             }
         }
+    }
+
+    /// Explicit signed-in failure/empty state with Retry instead of a blank feed.
+    private func homeFeedStatusState(settings: AppSettings) -> some View {
+        VStack(spacing: 0) {
+            if settings.showContinueWatchingShelf, !continueWatchingItems.isEmpty {
+                ContinueWatchingShelf(
+                    items: continueWatchingItems,
+                    onSelect: { video in
+                        selectVideo(video, from: continueWatchingItems.map(\.video))
+                    },
+                    onRemove: { item in removeFromContinueWatching(item) }
+                )
+            }
+            VStack(spacing: 14) {
+                Image(systemName: homeVM.error != nil ? AppSymbol.warning : AppSymbol.tvPlay)
+                    .font(.system(size: 54))
+                    .foregroundStyle(.secondary)
+                Text(homeVM.error != nil ? "Couldn't load your feed" : "Nothing here yet")
+                    .font(.title3.weight(.semibold))
+                Text(
+                    homeVM.error != nil
+                        ? "Check your connection and try again."
+                        : "Pull to refresh or tap below to try again."
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                Button(homeVM.error != nil ? "Retry" : "Refresh") {
+                    homeVM.load()
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier(
+                    homeVM.error != nil
+                        ? AccessibilityID.Home.feedErrorRetryButton : AccessibilityID.Home.feedRefreshButton)
+            }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier(
+                homeVM.error != nil ? AccessibilityID.Home.feedErrorState : AccessibilityID.Home.feedEmptyState
+            )
+            .contentShape(Rectangle())
+            #if os(iOS)
+            .simultaneousGesture(sectionSwipe)
+            #endif
+        }
+    }
+
+    /// Inline non-blocking error banner shown above preserved feed content when a
+    /// refresh fails.
+    private var homeRefreshErrorBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: AppSymbol.warning)
+                .foregroundStyle(.orange)
+            Text("Couldn't refresh your feed.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button("Retry") { homeVM.load() }
+                .font(.caption.weight(.semibold))
+                .accessibilityIdentifier(AccessibilityID.Home.refreshRetryButton)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial)
+        .accessibilityIdentifier(AccessibilityID.Home.refreshErrorBanner)
     }
 
     // MARK: - Section feed  (non-Home chips)

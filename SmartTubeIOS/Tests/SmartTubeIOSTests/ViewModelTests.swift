@@ -46,6 +46,12 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     var channelVideosResult: VideoGroup = VideoGroup(title: "ChVideos", videos: [])
     /// Thrown only by `fetchChannelVideos`, so a test can fail the Videos tab while Home succeeds.
     var channelVideosError: Error?
+    var channelShortsResult: VideoGroup = VideoGroup(title: "Shorts", videos: [])
+    var channelShortsError: Error?
+    var channelLiveResult: VideoGroup = VideoGroup(title: "Live", videos: [])
+    var channelLiveError: Error?
+    var channelPlaylistsResult: (playlists: [PlaylistInfo], nextPageToken: String?) = ([], nil)
+    var channelPlaylistsError: Error?
     var searchResult: VideoGroup = VideoGroup(title: "Search", videos: [])
     var searchAllResult: SearchResultsPage?
     var searchAllHandler: ((String, String?, SearchFilter) -> SearchResultsPage)?
@@ -53,6 +59,14 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     var suggestionsResult: [String] = []
     var playlistVideosResult: VideoGroup = VideoGroup(title: "Playlist", videos: [])
     var errorToThrow: Error? = nil
+
+    // MARK: Comments configurable state
+    var fetchCommentsHandler: ((String, CommentSort?) throws -> CommentsPage)?
+    var fetchMoreCommentsHandler: ((String) throws -> CommentsPage)?
+    var postedComments: [(videoId: String, text: String)] = []
+    var postedReplies: [(videoId: String, parentCommentId: String, text: String)] = []
+    var likedCommentCalls: [(videoId: String, commentId: String, liked: Bool)] = []
+    var dislikedCommentCalls: [(videoId: String, commentId: String, disliked: Bool)] = []
 
     // MARK: - Protocol conformance
 
@@ -160,6 +174,30 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
         return channelVideosResult
     }
 
+    // swiftlint:disable:next async_without_await
+    func fetchChannelShorts(channelId: String, continuationToken: String?) async throws -> VideoGroup {
+        calls.append(Call(method: "fetchChannelShorts", args: [channelId, continuationToken ?? "nil"]))
+        if let e = channelShortsError ?? errorToThrow { throw e }
+        return channelShortsResult
+    }
+
+    // swiftlint:disable:next async_without_await
+    func fetchChannelLive(channelId: String, continuationToken: String?) async throws -> VideoGroup {
+        calls.append(Call(method: "fetchChannelLive", args: [channelId, continuationToken ?? "nil"]))
+        if let e = channelLiveError ?? errorToThrow { throw e }
+        return channelLiveResult
+    }
+
+    // swiftlint:disable async_without_await
+    func fetchChannelPlaylists(
+        channelId: String, continuationToken: String?
+    ) async throws -> (playlists: [PlaylistInfo], nextPageToken: String?) {
+        calls.append(Call(method: "fetchChannelPlaylists", args: [channelId, continuationToken ?? "nil"]))
+        if let e = channelPlaylistsError ?? errorToThrow { throw e }
+        return channelPlaylistsResult
+    }
+    // swiftlint:enable async_without_await
+
     func search(query: String, continuationToken: String?, filter: SearchFilter) async throws -> VideoGroup {
         calls.append(Call(method: "search", args: [query, continuationToken ?? "nil"]))
         if let e = errorToThrow { throw e }
@@ -209,6 +247,59 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
 
     func removeFromPlaylist(playlistId: String, setVideoId: String) async throws {
         calls.append(Call(method: "removeFromPlaylist", args: [playlistId, setVideoId]))
+        if let e = errorToThrow { throw e }
+    }
+
+    // swiftlint:disable:next async_without_await
+    func movePlaylistVideo(playlistId: String, setVideoId: String, predecessorSetVideoId: String) async throws {
+        calls.append(Call(method: "movePlaylistVideo", args: [playlistId, setVideoId, predecessorSetVideoId]))
+        if let e = errorToThrow { throw e }
+    }
+
+    // swiftlint:disable:next async_without_await
+    func fetchCommentsPage(videoId: String, sort: CommentSort?) async throws -> CommentsPage {
+        calls.append(Call(method: "fetchCommentsPage", args: [videoId, sort?.rawValue ?? "nil"]))
+        if let handler = fetchCommentsHandler { return try handler(videoId, sort) }
+        if let e = errorToThrow { throw e }
+        return CommentsPage(comments: [], nextPageToken: nil)
+    }
+
+    // swiftlint:disable:next async_without_await
+    func fetchCommentsPage(continuationToken: String) async throws -> CommentsPage {
+        calls.append(Call(method: "fetchCommentsPageMore", args: [continuationToken]))
+        if let handler = fetchMoreCommentsHandler { return try handler(continuationToken) }
+        if let e = errorToThrow { throw e }
+        return CommentsPage(comments: [], nextPageToken: nil)
+    }
+
+    // swiftlint:disable:next async_without_await
+    func postComment(videoId: String, text: String) async throws {
+        calls.append(Call(method: "postComment", args: [videoId, text]))
+        postedComments.append((videoId, text))
+        if let e = errorToThrow { throw e }
+    }
+
+    // swiftlint:disable async_without_await
+    func postReply(
+        videoId: String, parentCommentId: String, text: String, replyParams: String?
+    ) async throws {
+        calls.append(Call(method: "postReply", args: [videoId, parentCommentId, text]))
+        postedReplies.append((videoId, parentCommentId, text))
+        if let e = errorToThrow { throw e }
+    }
+    // swiftlint:enable async_without_await
+
+    // swiftlint:disable:next async_without_await
+    func setCommentLiked(videoId: String, commentId: String, liked: Bool) async throws {
+        calls.append(Call(method: "setCommentLiked", args: [videoId, commentId, "\(liked)"]))
+        likedCommentCalls.append((videoId, commentId, liked))
+        if let e = errorToThrow { throw e }
+    }
+
+    // swiftlint:disable:next async_without_await
+    func setCommentDisliked(videoId: String, commentId: String, disliked: Bool) async throws {
+        calls.append(Call(method: "setCommentDisliked", args: [videoId, commentId, "\(disliked)"]))
+        dislikedCommentCalls.append((videoId, commentId, disliked))
         if let e = errorToThrow { throw e }
     }
 

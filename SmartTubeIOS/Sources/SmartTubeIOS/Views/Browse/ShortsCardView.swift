@@ -136,54 +136,20 @@ struct ShortsCardView: View {
             }
             if authService.isSignedIn {
                 Button(role: .destructive) {
-                    Task {
-                        if let token = video.notInterestedToken {
-                            try? await api.sendFeedback(token: token)
-                        } else {
-                            try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "NOT_INTERESTED")
-                        }
-                        NotificationCenter.default.post(
-                            name: .hideVideoFromFeed,
-                            object: nil,
-                            userInfo: ["videoId": video.id]
-                        )
-                    }
+                    hideVideoFromFeed(video, token: video.notInterestedToken, iconType: "NOT_INTERESTED")
                 } label: {
-                    Label("Not Interested", systemImage: "hand.raised")
+                    Label("Not Interested", systemImage: AppSymbol.handRaised)
                 }
                 Button(role: .destructive) {
-                    Task {
-                        if let token = video.dontLikeToken {
-                            try? await api.sendFeedback(token: token)
-                        } else {
-                            try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "DISLIKE")
-                        }
-                        NotificationCenter.default.post(
-                            name: .hideVideoFromFeed,
-                            object: nil,
-                            userInfo: ["videoId": video.id]
-                        )
-                    }
+                    hideVideoFromFeed(video, token: video.dontLikeToken, iconType: "DISLIKE")
                 } label: {
-                    Label("Don't Like This Video", systemImage: "hand.thumbsdown")
+                    Label("Don't Like This Video", systemImage: AppSymbol.thumbsDown)
                 }
                 if let channelId = video.channelId, !channelId.isEmpty {
                     Button(role: .destructive) {
-                        Task {
-                            if let token = video.hideChannelToken {
-                                try? await api.sendFeedback(token: token)
-                            } else {
-                                try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "BLOCK_CHANNEL")
-                            }
-                            store.settings.blockedChannels[channelId] = video.channelTitle
-                            NotificationCenter.default.post(
-                                name: .hideChannelFromFeed,
-                                object: nil,
-                                userInfo: ["channelId": channelId]
-                            )
-                        }
+                        hideChannelFromFeed(video, channelId: channelId)
                     } label: {
-                        Label("Don't Recommend Channel", systemImage: "person.slash")
+                        Label("Don't Recommend Channel", systemImage: AppSymbol.personSlash)
                     }
                 }
             }
@@ -202,6 +168,42 @@ struct ShortsCardView: View {
         }
         .alert(item: $watchLaterAlert) { item in
             Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+        }
+    }
+
+    /// Persists and hides immediately; feedback is sent best-effort afterwards so
+    /// offline/failed requests don't delay the Short disappearing from the row.
+    @MainActor
+    private func hideVideoFromFeed(_ video: Video, token: String?, iconType: String) {
+        HiddenVideoStore.shared.hide(video.id)
+        NotificationCenter.default.post(
+            name: .hideVideoFromFeed,
+            object: nil,
+            userInfo: ["videoId": video.id]
+        )
+        Task {
+            if let token {
+                try? await api.sendFeedback(token: token)
+            } else {
+                try? await api.sendFeedbackForVideo(videoId: video.id, iconType: iconType)
+            }
+        }
+    }
+
+    @MainActor
+    private func hideChannelFromFeed(_ video: Video, channelId: String) {
+        store.settings.blockedChannels[channelId] = video.channelTitle
+        NotificationCenter.default.post(
+            name: .hideChannelFromFeed,
+            object: nil,
+            userInfo: ["channelId": channelId]
+        )
+        Task {
+            if let token = video.hideChannelToken {
+                try? await api.sendFeedback(token: token)
+            } else {
+                try? await api.sendFeedbackForVideo(videoId: video.id, iconType: "BLOCK_CHANNEL")
+            }
         }
     }
 }

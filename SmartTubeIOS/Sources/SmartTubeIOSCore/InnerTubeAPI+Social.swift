@@ -1054,12 +1054,37 @@ extension InnerTubeAPI {
             // Toolbar like/not-liked state is a separate entity keyed by
             // properties.toolbarStateKey; counts + replyCount live on cep.toolbar.
             var toolbarStates: [String: [String: Any]] = [:]
+            var surfaceStates: [String: [String: Any]] = [:]
             for mutation in mutations {
-                guard let payload = mutation["payload"] as? [String: Any],
-                    let state = payload["engagementToolbarStateEntityPayload"] as? [String: Any],
+                guard let payload = mutation["payload"] as? [String: Any] else { continue }
+                if let state = payload["engagementToolbarStateEntityPayload"] as? [String: Any],
                     let key = state["key"] as? String
-                else { continue }
-                toolbarStates[key] = state
+                {
+                    toolbarStates[key] = state
+                }
+                if let surface = payload["commentSurfaceEntityPayload"] as? [String: Any] {
+                    if let commentId = surface["commentId"] as? String, !commentId.isEmpty {
+                        surfaceStates[commentId] = surface
+                    }
+                    if let commentKey = surface["commentKey"] as? String, !commentKey.isEmpty {
+                        surfaceStates["key:\(commentKey)"] = surface
+                    }
+                }
+            }
+
+            func boolFlag(_ sources: [[String: Any]?], keys: [String]) -> Bool {
+                for source in sources {
+                    guard let source else { continue }
+                    for key in keys {
+                        if let value = source[key] as? Bool { return value }
+                        if let number = source[key] as? NSNumber { return number.boolValue }
+                        if let string = source[key] as? String {
+                            let lower = string.lowercased()
+                            if lower == "true" || lower == "1" || lower == "yes" { return true }
+                        }
+                    }
+                }
+                return false
             }
 
             for mutation in mutations {
@@ -1089,6 +1114,18 @@ extension InnerTubeAPI {
                 let likeCount = toolbarLikeCount ?? (legacyToolbarState?["likeCountNotliked"] as? String) ?? ""
                 let replyCount = (toolbar?["replyCount"] as? String).flatMap { extractNumber($0) }
                 let replyLevel = properties?["replyLevel"] as? Int ?? 0
+
+                // Defensive flag parsing across all plausible entity payload locations.
+                let commentKey = properties?["commentKey"] as? String ?? cep["commentKey"] as? String
+                let surface = surfaceStates[id] ?? commentKey.flatMap { surfaceStates["key:\($0)"] }
+                let flagSources: [[String: Any]?] = [properties, cep, author, toolbar, surface]
+                let isPinned = boolFlag(flagSources, keys: ["isPinned", "pinned"])
+                let isHearted = boolFlag(
+                    flagSources, keys: ["isHearted", "hearted", "hasCreatorHeart", "creatorHeart"])
+                let isCreator = boolFlag(
+                    flagSources, keys: ["isCreator", "isChannelOwner", "authorIsChannelOwner"])
+                let isOwn = boolFlag(flagSources, keys: ["isOwn", "isCurrentUser", "isMine"])
+
                 comments.append(
                     Comment(
                         id: id,
@@ -1102,7 +1139,11 @@ extension InnerTubeAPI {
                         replyCount: replyCount,
                         replyLevel: replyLevel,
                         replyToken: replyLevel == 0 ? replyTokens[id] : nil,
-                        replyParams: replyParams[id]
+                        replyParams: replyParams[id],
+                        isPinned: isPinned,
+                        isHearted: isHearted,
+                        isCreator: isCreator,
+                        isOwn: isOwn
                     ))
             }
             if !comments.isEmpty {
@@ -1131,6 +1172,30 @@ extension InnerTubeAPI {
                     let publishedTime = (cr["publishedTimeText"] as? [String: Any]).flatMap { extractText($0) } ?? ""
                     let isLiked = cr["isLiked"] as? Bool ?? false
                     let isDisliked = (cr["voteStatus"] as? String) == "DISLIKE"
+                    func legacyFlag(_ keys: [String]) -> Bool {
+                        for key in keys {
+                            if let value = cr[key] as? Bool { return value }
+                            if let number = cr[key] as? NSNumber { return number.boolValue }
+                            if let string = cr[key] as? String {
+                                let lower = string.lowercased()
+                                if lower == "true" || lower == "1" || lower == "yes" { return true }
+                            }
+                        }
+                        return false
+                    }
+                    let pinnedText: String? = {
+                        if let text = cr["pinnedText"] as? String { return text }
+                        if let dict = cr["pinnedText"] as? [String: Any] { return extractText(dict) }
+                        return nil
+                    }()
+                    let isPinned =
+                        legacyFlag(["isPinned", "pinned"])
+                        || !(pinnedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let isHearted = legacyFlag(
+                        ["isHearted", "hearted", "hasCreatorHeart", "creatorHeart"])
+                    let isCreator = legacyFlag(
+                        ["isCreator", "isChannelOwner", "authorIsChannelOwner"])
+                    let isOwn = legacyFlag(["isOwn", "isCurrentUser", "isMine"])
                     comments.append(
                         Comment(
                             id: id,
@@ -1140,7 +1205,11 @@ extension InnerTubeAPI {
                             likeCount: likeCount,
                             publishedTime: publishedTime,
                             isLiked: isLiked,
-                            isDisliked: isDisliked
+                            isDisliked: isDisliked,
+                            isPinned: isPinned,
+                            isHearted: isHearted,
+                            isCreator: isCreator,
+                            isOwn: isOwn
                         ))
                     return
                 }

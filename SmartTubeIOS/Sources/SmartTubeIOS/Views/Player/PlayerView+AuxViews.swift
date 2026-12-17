@@ -127,13 +127,49 @@ struct CommentRowView: View {
             .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 4) {
+                if comment.isPinned {
+                    HStack(spacing: 4) {
+                        Image(systemName: AppSymbol.pin)
+                            .font(.caption2)
+                        Text("Pinned")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text("Pinned comment"))
+                    .accessibilityIdentifier(AccessibilityID.Comments.pinnedBadge(comment.id))
+                }
                 HStack(spacing: 6) {
                     Text(comment.author)
                         .font(.caption)
                         .fontWeight(.semibold)
+                        .lineLimit(1)
+                    if comment.isCreator {
+                        Text("Creator")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            .accessibilityLabel(Text("Creator"))
+                            .accessibilityIdentifier(AccessibilityID.Comments.creatorBadge(comment.id))
+                    }
+                    if comment.isHearted {
+                        HStack(spacing: 3) {
+                            Image(systemName: AppSymbol.heart)
+                                .font(.caption2)
+                            Text("Hearted")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(Color.pink)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(Text("Hearted by creator"))
+                        .accessibilityIdentifier(AccessibilityID.Comments.heartedBadge(comment.id))
+                    }
                     Text(comment.publishedTime)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 Text(timestampLinkedAttributedString(comment.text))
                     .font(.callout)

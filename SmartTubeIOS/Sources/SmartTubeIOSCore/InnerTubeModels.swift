@@ -109,6 +109,14 @@ public struct Comment: Sendable, Identifiable {
     /// Server-supplied `createReplyParams` for posting a reply (signed-in responses
     /// only). Nil for anonymous fetches; posting then uses locally built params.
     public let replyParams: String?
+    /// True when the comment is pinned on the video.
+    public var isPinned: Bool
+    /// True when the creator hearted this comment.
+    public var isHearted: Bool
+    /// True when the author is the channel owner/creator.
+    public var isCreator: Bool
+    /// True when the comment belongs to the signed-in account (own comment).
+    public var isOwn: Bool
 
     public init(
         id: String,
@@ -122,7 +130,11 @@ public struct Comment: Sendable, Identifiable {
         replyCount: Int? = nil,
         replyLevel: Int = 0,
         replyToken: String? = nil,
-        replyParams: String? = nil
+        replyParams: String? = nil,
+        isPinned: Bool = false,
+        isHearted: Bool = false,
+        isCreator: Bool = false,
+        isOwn: Bool = false
     ) {
         self.id = id
         self.author = author
@@ -136,6 +148,10 @@ public struct Comment: Sendable, Identifiable {
         self.replyLevel = replyLevel
         self.replyToken = replyToken
         self.replyParams = replyParams
+        self.isPinned = isPinned
+        self.isHearted = isHearted
+        self.isCreator = isCreator
+        self.isOwn = isOwn
     }
 }
 

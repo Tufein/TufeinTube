@@ -263,14 +263,24 @@ public final class ChannelViewModel {
     public private(set) var isLoadingShortsTab: Bool = false
     public private(set) var isLoadingLive: Bool = false
     public private(set) var isLoadingPlaylists: Bool = false
+    public private(set) var isLoadingMorePlaylists: Bool = false
     public private(set) var hasLoadedShortsTab: Bool = false
     public private(set) var hasLoadedLive: Bool = false
     public private(set) var hasLoadedPlaylists: Bool = false
+    /// True when the latest Shorts/Live/Playlists tab fetch failed with no
+    /// loaded content to show, so the view can surface an explicit retry state.
+    public private(set) var shortsLoadFailed: Bool = false
+    public private(set) var liveLoadFailed: Bool = false
+    public private(set) var playlistsLoadFailed: Bool = false
+    public private(set) var playlistsLoadMoreFailed: Bool = false
     public var error: Error?
 
     private let api: any InnerTubeAPIProtocol
     private var nextPageToken: String?
+    private var playlistsNextPageToken: String?
     private var hideObserverTasks: [Task<Void, Never>] = []
+
+    public var hasMorePlaylists: Bool { playlistsNextPageToken != nil }
 
     public init(api: any InnerTubeAPIProtocol = InnerTubeAPI()) {
         self.api = api
@@ -283,9 +293,15 @@ public final class ChannelViewModel {
 
     func loadAsync(channelId: String) async {
         isLoading = true
+        error = nil
         hasLoadedShortsTab = false
         hasLoadedLive = false
         hasLoadedPlaylists = false
+        shortsLoadFailed = false
+        liveLoadFailed = false
+        playlistsLoadFailed = false
+        playlistsLoadMoreFailed = false
+        playlistsNextPageToken = nil
         liveVideos = []
         playlists = []
         defer { isLoading = false }
@@ -319,6 +335,7 @@ public final class ChannelViewModel {
     public func loadShortsTabIfNeeded(force: Bool = false) {
         guard let id = channel?.id, !isLoadingShortsTab, force || !hasLoadedShortsTab else { return }
         isLoadingShortsTab = true
+        shortsLoadFailed = false
         Task {
             defer { isLoadingShortsTab = false }
             do {
@@ -326,8 +343,10 @@ public final class ChannelViewModel {
                 var seen = Set(shorts.map(\.id))
                 shorts.append(contentsOf: group.videos.filter { seen.insert($0.id).inserted })
                 hasLoadedShortsTab = true
+                shortsLoadFailed = false
             } catch {
-                // Keep any Home-tab Shorts; the tab shows an empty/retry state.
+                // Keep any Home-tab Shorts; the tab shows an error/retry state.
+                shortsLoadFailed = true
             }
         }
     }
@@ -337,6 +356,7 @@ public final class ChannelViewModel {
     public func loadLiveTabIfNeeded(force: Bool = false) {
         guard let id = channel?.id, !isLoadingLive, force || !hasLoadedLive else { return }
         isLoadingLive = true
+        liveLoadFailed = false
         Task {
             defer { isLoadingLive = false }
             do {
@@ -345,8 +365,10 @@ public final class ChannelViewModel {
                 }
                 liveVideos = group.videos
                 hasLoadedLive = true
+                liveLoadFailed = false
             } catch {
-                // Leave hasLoadedLive false so returning to the tab can retry.
+                // Leave hasLoadedLive false so the tab can retry and surface the error state.
+                liveLoadFailed = true
             }
         }
     }
@@ -355,6 +377,8 @@ public final class ChannelViewModel {
     public func loadPlaylistsTabIfNeeded(force: Bool = false) {
         guard let id = channel?.id, !isLoadingPlaylists, force || !hasLoadedPlaylists else { return }
         isLoadingPlaylists = true
+        playlistsLoadFailed = false
+        playlistsLoadMoreFailed = false
         Task {
             defer { isLoadingPlaylists = false }
             do {
@@ -362,10 +386,39 @@ public final class ChannelViewModel {
                     try await api.fetchChannelPlaylists(channelId: id, continuationToken: nil)
                 }
                 playlists = result.playlists
+                playlistsNextPageToken = result.nextPageToken
                 hasLoadedPlaylists = true
+                playlistsLoadFailed = false
             } catch {
-                // Leave hasLoadedPlaylists false so returning to the tab can retry.
+                // Leave hasLoadedPlaylists false so the tab can retry and surface the error state.
+                playlistsLoadFailed = true
             }
+        }
+    }
+
+    /// Loads the next page of the Playlists tab when YouTube returned a continuation token.
+    public func loadMorePlaylists() {
+        Task { await loadMorePlaylistsAsync() }
+    }
+
+    func loadMorePlaylistsAsync() async {
+        guard let id = channel?.id, let token = playlistsNextPageToken, !isLoadingMorePlaylists,
+            !isLoadingPlaylists
+        else { return }
+        isLoadingMorePlaylists = true
+        playlistsLoadMoreFailed = false
+        defer { isLoadingMorePlaylists = false }
+        do {
+            let result = try await retryWithBackoff(label: "ChannelVM.playlistsMore") {
+                try await api.fetchChannelPlaylists(channelId: id, continuationToken: token)
+            }
+            var seen = Set(playlists.map(\.id))
+            playlists.append(contentsOf: result.playlists.filter { seen.insert($0.id).inserted })
+            playlistsNextPageToken = result.nextPageToken
+            playlistsLoadMoreFailed = false
+        } catch {
+            // Keep loaded playlists + token so the user can retry.
+            playlistsLoadMoreFailed = true
         }
     }
 

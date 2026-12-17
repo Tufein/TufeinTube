@@ -9,6 +9,16 @@ import SmartTubeIOSCore
 // supplied per call so each adapter can keep its own video-id resolution
 // (`(vm.playerInfo?.video ?? video).id` vs. `self.videoId`).
 
+// MARK: - Comments API gap (API-blocked)
+//
+// Verified comment endpoints in this codebase: fetching threads/replies via
+// `/next` continuations, posting top-level comments/replies via
+// `comment/create_comment(_reply)`, and like/dislike via
+// `comment/perform_comment_action`. Editing/deleting own comments and
+// pinning/unpinning comments are intentionally NOT implemented here because no
+// verified InnerTube endpoint shape for them exists yet — do not invent request
+// parameters; capture real WEB/TV traffic + fixtures first.
+
 /// Fetches and caches top-level comments for a video.
 @MainActor
 @Observable
@@ -17,6 +27,12 @@ final class CommentsController {
     private(set) var comments: [Comment] = []
     private(set) var isLoading = false
     private(set) var isLoadingMore = false
+    /// True when loading the first/refreshed page failed. Existing comments are
+    /// preserved on pagination failure; UI shows Retry using `retryLoad(videoId:)`.
+    private(set) var loadFailed = false
+    /// True when an append (`loadMore`) request failed. Loaded comments and the
+    /// pagination token are preserved so Retry can continue from the same page.
+    private(set) var loadMoreFailed = false
     /// Token for the next top-level comments page; nil when everything is loaded.
     private(set) var nextPageToken: String?
     /// Current top-level sort; `availableSorts` is populated when YouTube exposes
@@ -85,10 +101,10 @@ final class CommentsController {
         return true
     }
 
-    private let api: InnerTubeAPI
+    private let api: any InnerTubeAPIProtocol
     private let logError: (String) -> Void
 
-    init(api: InnerTubeAPI, logError: @escaping (String) -> Void = { _ in }) {
+    init(api: any InnerTubeAPIProtocol, logError: @escaping (String) -> Void = { _ in }) {
         self.api = api
         self.logError = logError
     }
@@ -173,17 +189,32 @@ final class CommentsController {
         loadInitialPage(videoId: videoId)
     }
 
+    /// Retries the failed initial load, or the failed next-page load when comments
+    /// are already on screen. Safe to call repeatedly; no-op while in flight.
+    func retryLoad(videoId: String) {
+        guard !isLoading, !isLoadingMore else { return }
+        if comments.isEmpty {
+            loadInitialPage(videoId: videoId)
+        } else {
+            loadMore(videoId: videoId)
+        }
+    }
+
     private func loadInitialPage(videoId: String) {
         isLoading = true
+        loadFailed = false
+        loadMoreFailed = false
         Task {
             do {
                 let page = try await api.fetchCommentsPage(videoId: videoId, sort: sort)
                 comments = page.comments
                 nextPageToken = page.nextPageToken
                 if !page.availableSorts.isEmpty { availableSorts = page.availableSorts }
+                loadFailed = false
                 resetReplyState()
             } catch {
                 logError("fetchCommentsPage failed: \(String(describing: error))")
+                loadFailed = true
             }
             isLoading = false
         }
@@ -300,10 +331,11 @@ final class CommentsController {
     }
 
     /// Appends the next top-level comments page. Duplicate comment IDs are skipped;
-    /// a failed request keeps the token so the user can retry.
+    /// a failed request keeps the loaded comments and token so the user can retry.
     func loadMore(videoId: String) {
         guard !isLoading, !isLoadingMore, let token = nextPageToken else { return }
         isLoadingMore = true
+        loadMoreFailed = false
         Task {
             do {
                 let page = try await api.fetchCommentsPage(continuationToken: token)
@@ -312,8 +344,10 @@ final class CommentsController {
                 // Defensive: a malformed/empty page with the same token would leave
                 // the "load more" button spinning forever; stop instead.
                 nextPageToken = (page.comments.isEmpty && page.nextPageToken == token) ? nil : page.nextPageToken
+                loadMoreFailed = false
             } catch {
                 logError("loadMoreComments failed: \(String(describing: error))")
+                loadMoreFailed = true
             }
             isLoadingMore = false
         }

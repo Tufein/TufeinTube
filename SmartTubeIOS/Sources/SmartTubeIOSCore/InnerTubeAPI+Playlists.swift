@@ -14,6 +14,11 @@ extension InnerTubeAPI {
         try parsePlaylists(from: json)
     }
 
+    /// Internal accessor so unit tests can exercise the playlist header parser without a live network.
+    func parsePlaylistDetailsForTesting(_ json: [String: Any]) -> PlaylistDetails? {
+        parsePlaylistDetails(from: json)
+    }
+
     // MARK: - Public endpoints
 
     public func fetchUserPlaylists() async throws -> [PlaylistInfo] {
@@ -57,7 +62,172 @@ extension InnerTubeAPI {
             isAuth
             ? try await postTV(endpoint: "browse", body: body)
             : try await post(endpoint: "browse", body: body)
-        return try parseVideoGroup(from: data, title: nil)
+        var group = try parseVideoGroup(from: data, title: nil)
+        group.playlistDetails = parsePlaylistDetails(from: data)
+        return group
+    }
+
+    // MARK: - Playlist header metadata parser
+
+    /// Defensively extracts optional playlist header metadata (title/description/
+    /// video count/cover/owner/views) from both the legacy `playlistHeaderRenderer`
+    /// shape and the 2026 `pageHeaderRenderer` + `pageHeaderViewModel` shape.
+    /// Returns nil when the response carries no recognizable playlist header.
+    func parsePlaylistDetails(from json: [String: Any]) -> PlaylistDetails? {
+        func cleaned(_ value: String?) -> String? {
+            guard let value else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        func textValue(_ value: Any?, depth: Int = 0) -> String? {
+            guard depth < 6, let value else { return nil }
+            if let string = value as? String { return cleaned(string) }
+            guard let dict = value as? [String: Any] else { return nil }
+            if let content = dict["content"] as? String { return cleaned(content) }
+            if let text = cleaned(extractText(dict)) { return text }
+            for key in ["text", "dynamicTextViewModel", "title"] {
+                if let nested = dict[key], let text = textValue(nested, depth: depth + 1) {
+                    return text
+                }
+            }
+            return nil
+        }
+
+        func normalizedURL(_ raw: Any?) -> URL? {
+            guard let raw = raw as? String else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return URL(string: trimmed.hasPrefix("//") ? "https:\(trimmed)" : trimmed)
+        }
+
+        func firstImageURL(in dict: [String: Any], keys: [String], depth: Int = 0) -> URL? {
+            guard depth < 8 else { return nil }
+            if let thumbs = dict["thumbnails"] as? [[String: Any]],
+                let url = normalizedURL(thumbs.last?["url"])
+            {
+                return url
+            }
+            if let sources = dict["sources"] as? [[String: Any]],
+                let url = normalizedURL(sources.last?["url"])
+            {
+                return url
+            }
+            for key in keys {
+                if let nested = dict[key] as? [String: Any],
+                    let url = firstImageURL(in: nested, keys: keys, depth: depth + 1)
+                {
+                    return url
+                }
+            }
+            return nil
+        }
+
+        func countValue(_ value: Any?) -> Int? {
+            if let int = value as? Int { return int }
+            if let text = textValue(value) { return extractNumber(text) }
+            if let array = value as? [[String: Any]] {
+                for item in array {
+                    if let count = countValue(item) { return count }
+                }
+            }
+            return nil
+        }
+
+        func parseLegacyHeader(_ renderer: [String: Any], into details: inout PlaylistDetails) {
+            if details.title == nil { details.title = textValue(renderer["title"]) }
+            if details.description == nil {
+                details.description = textValue(renderer["descriptionText"]) ?? textValue(renderer["description"])
+            }
+            if details.videoCount == nil {
+                details.videoCount =
+                    countValue(renderer["numVideosText"])
+                    ?? countValue(renderer["videoCountText"])
+                    ?? (renderer["videoCount"] as? Int)
+            }
+            if details.thumbnailURL == nil {
+                let keys = ["thumbnail", "heroImage", "backgroundImage", "contentImage", "banner", "image"]
+                details.thumbnailURL = firstImageURL(in: renderer, keys: keys)
+            }
+            if details.ownerName == nil { details.ownerName = textValue(renderer["ownerText"]) }
+            if details.viewCountText == nil { details.viewCountText = textValue(renderer["viewCountText"]) }
+            if details.videoCount == nil, let stats = renderer["stats"] as? [[String: Any]] {
+                for stat in stats {
+                    if let text = textValue(stat), text.lowercased().contains("video"),
+                        let count = extractNumber(text)
+                    {
+                        details.videoCount = count
+                        break
+                    }
+                }
+            }
+        }
+
+        func parsePageHeaderViewModel(_ viewModel: [String: Any], into details: inout PlaylistDetails) {
+            if details.title == nil { details.title = textValue(viewModel["title"]) }
+            if details.description == nil {
+                details.description =
+                    ((viewModel["description"] as? [String: Any])?["descriptionPreviewViewModel"]
+                    as? [String: Any])?["description"]
+                    .flatMap { textValue($0) }
+            }
+            let metadataContent =
+                (viewModel["metadata"] as? [String: Any])?["contentMetadataViewModel"] as? [String: Any]
+            if let rows = metadataContent?["metadataRows"] as? [[String: Any]] {
+                for row in rows {
+                    guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
+                    for part in parts {
+                        guard let raw = textValue(part["text"]) else { continue }
+                        let lower = raw.lowercased()
+                        if details.videoCount == nil, lower.contains("video"), let count = extractNumber(raw) {
+                            details.videoCount = count
+                        } else if details.viewCountText == nil, lower.contains("view"),
+                            raw.rangeOfCharacter(from: .decimalDigits) != nil
+                        {
+                            details.viewCountText = raw
+                        } else if details.ownerName == nil, lower.contains("playlist") {
+                            details.ownerName = raw
+                        }
+                    }
+                }
+            }
+            if details.thumbnailURL == nil {
+                let keys = ["heroImage", "backgroundImage", "banner", "thumbnail", "contentImage", "image"]
+                details.thumbnailURL = firstImageURL(in: viewModel, keys: keys)
+            }
+        }
+
+        var details = PlaylistDetails()
+        func walk(_ obj: Any, depth: Int = 0) {
+            guard depth < 12 else { return }
+            if let dict = obj as? [String: Any] {
+                if let renderer = dict["playlistHeaderRenderer"] as? [String: Any] {
+                    parseLegacyHeader(renderer, into: &details)
+                }
+                if let renderer = dict["playlistHeaderViewModel"] as? [String: Any] {
+                    parseLegacyHeader(renderer, into: &details)
+                }
+                if let renderer = dict["playlistMetadataRenderer"] as? [String: Any] {
+                    if details.title == nil { details.title = textValue(renderer["title"]) }
+                    if details.description == nil { details.description = textValue(renderer["description"]) }
+                }
+                if let pageHeader = dict["pageHeaderRenderer"] as? [String: Any],
+                    let content = pageHeader["content"] as? [String: Any],
+                    let viewModel = content["pageHeaderViewModel"] as? [String: Any]
+                {
+                    parsePageHeaderViewModel(viewModel, into: &details)
+                }
+                for (key, value) in dict where key == "header" || key == "metadata" {
+                    walk(value, depth: depth + 1)
+                }
+            }
+        }
+
+        walk(json)
+        let hasAnyValue =
+            details.title != nil || details.description != nil || details.videoCount != nil
+            || details.thumbnailURL != nil || details.ownerName != nil || details.viewCountText != nil
+        return hasAnyValue ? details : nil
     }
 
     // MARK: Playlist editing
@@ -164,7 +334,12 @@ extension InnerTubeAPI {
             ?? (renderer["videoCountShortText"] as? [String: Any]).flatMap { extractText($0) }.flatMap {
                 extractNumber($0)
             }
-        return PlaylistInfo(id: id, title: title, videoCount: count, thumbnailURL: thumbURL)
+        let description =
+            (renderer["descriptionText"] as? [String: Any]).flatMap { extractText($0) }
+            ?? (renderer["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedDescription = description?.isEmpty == true ? nil : description
+        return PlaylistInfo(
+            id: id, title: title, videoCount: count, thumbnailURL: thumbURL, description: normalizedDescription)
     }
 
     private func parsePlaylists(from json: [String: Any]) throws -> [PlaylistInfo] {

@@ -23,6 +23,11 @@ extension TOSPlayerViewModel {
         comments.loadMore(videoId: videoId)
     }
 
+    /// Retries the failed first page or failed pagination (preserving loaded comments).
+    func retryComments() {
+        comments.retryLoad(videoId: videoId)
+    }
+
     // MARK: Reply threads
 
     func toggleCommentReplies(for comment: Comment) {

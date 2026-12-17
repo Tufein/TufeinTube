@@ -329,4 +329,103 @@ public enum AccessibilityID {
         public static let playPauseButton = "miniPlayer.playPauseButton"
         public static let closeButton = "miniPlayer.closeButton"
     }
+    public enum Home {
+        public static let feedErrorState = "home.feedErrorState"
+        public static let feedErrorRetryButton = "home.feedErrorRetryButton"
+        public static let feedEmptyState = "home.feedEmptyState"
+        public static let feedRefreshButton = "home.feedRefreshButton"
+        public static let refreshErrorBanner = "home.refreshErrorBanner"
+        public static let refreshRetryButton = "home.refreshRetryButton"
+    }
+
+    public enum Channel {
+        public static let header = "channel.header"
+        public static let banner = "channel.banner"
+        public static let title = "channel.title"
+        public static let stats = "channel.stats"
+        public static let subscribeButton = "channel.subscribeButton"
+        public static let followButton = "channel.followButton"
+        public static let notificationsToggle = "channel.notificationsToggle"
+        public static let aboutTab = "channel.aboutTab"
+        public static let playlistsGrid = "channel.playlistsGrid"
+        public static let videoGrid = "channel.videoGrid"
+        public static let searchBar = "channel.searchBar"
+        public static let searchField = "channel.searchField"
+        public static let searchClearButton = "channel.searchClearButton"
+        public static let searchEmptyState = "channel.searchEmptyState"
+        public static let searchEmptyClearButton = "channel.searchEmptyClearButton"
+        public static let notificationMenu = "channel.notificationMenu"
+        public static let playlistsLoadingMore = "channel.playlists.loadingMore"
+        public static let playlistsLoadMoreError = "channel.playlists.loadMoreError"
+        public static let playlistsLoadMoreRetryButton = "channel.playlists.loadMoreRetryButton"
+
+        public static func emptyState(_ tab: String) -> String {
+            "channel.emptyState.\(tab)"
+        }
+
+        public static func retryButton(_ tab: String) -> String {
+            "channel.retryButton.\(tab)"
+        }
+
+        public static func aboutLink(_ index: Int) -> String {
+            "channel.aboutLink.\(index)"
+        }
+
+        public static func playlist(_ id: String) -> String {
+            "channel.playlist.\(id)"
+        }
+    }
+
+    public enum Comments {
+        public static let overlayRetryButton = "comments.overlay.retryButton"
+        public static let watchPageRetryButton = "tosWatchPage.retryComments"
+        public static let watchPageLoadMoreError = "tosWatchPage.loadMoreCommentsError"
+        public static let watchPageLoadMoreRetryButton = "tosWatchPage.retryLoadMoreComments"
+
+        public static func pinnedBadge(_ commentId: String) -> String {
+            "comment.badge.pinned.\(commentId)"
+        }
+
+        public static func creatorBadge(_ commentId: String) -> String {
+            "comment.badge.creator.\(commentId)"
+        }
+
+        public static func heartedBadge(_ commentId: String) -> String {
+            "comment.badge.hearted.\(commentId)"
+        }
+    }
+
+    public enum Playlist {
+        public static let header = "playlist.header"
+        public static let headerCover = "playlist.header.cover"
+        public static let headerTitle = "playlist.header.title"
+        public static let headerCount = "playlist.header.count"
+        public static let headerDescription = "playlist.header.description"
+        public static let reorderButton = "playlistView.reorderButton"
+        public static let reorderList = "playlistView.reorderList"
+        public static let errorState = "playlistView.errorState"
+        public static let errorRetryButton = "playlistView.errorRetryButton"
+        public static let emptyState = "playlistView.emptyState"
+        public static let emptyRefreshButton = "playlistView.emptyRefreshButton"
+        public static let feed = "playlistView.feed"
+        public static let saveQueueButton = "playlistView.saveQueueButton"
+        public static let clearQueueButton = "playlistView.clearQueueButton"
+        public static let manageMenu = "playlistView.manageMenu"
+
+        public static func videoCard(_ videoId: String) -> String {
+            "video.card.\(videoId)"
+        }
+
+        public static func reorderRow(_ videoId: String) -> String {
+            "playlist.reorderRow.\(videoId)"
+        }
+
+        public static func reorderMoveUp(_ videoId: String) -> String {
+            "playlist.reorderMoveUp.\(videoId)"
+        }
+
+        public static func reorderMoveDown(_ videoId: String) -> String {
+            "playlist.reorderMoveDown.\(videoId)"
+        }
+    }
 }

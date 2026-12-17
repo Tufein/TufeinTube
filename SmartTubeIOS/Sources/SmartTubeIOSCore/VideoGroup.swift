@@ -13,6 +13,9 @@ public struct VideoGroup: Identifiable, Sendable {
     /// `.row` renders as a horizontal scrolling shelf (home feed rows);
     /// `.grid` renders as the default adaptive vertical grid.
     public var layout: Layout
+    /// Optional playlist header metadata parsed from a playlist `/browse`
+    /// response (title/description/count/cover/owner). Nil for non-playlist groups.
+    public var playlistDetails: PlaylistDetails?
 
     public enum Action: Sendable {
         case append
@@ -32,7 +35,8 @@ public struct VideoGroup: Identifiable, Sendable {
         videos: [Video] = [],
         nextPageToken: String? = nil,
         action: Action = .replace,
-        layout: Layout = .grid
+        layout: Layout = .grid,
+        playlistDetails: PlaylistDetails? = nil
     ) {
         self.id = id
         self.title = title
@@ -40,6 +44,7 @@ public struct VideoGroup: Identifiable, Sendable {
         self.nextPageToken = nextPageToken
         self.action = action
         self.layout = layout
+        self.playlistDetails = playlistDetails
     }
 }
 
@@ -140,6 +145,21 @@ public struct SearchResult: Identifiable, Sendable {
     }
 }
 
+// MARK: - ChannelLink
+
+/// External link shown on a channel's About tab (website, social profile, …).
+public struct ChannelLink: Hashable, Codable, Sendable, Identifiable {
+    public let title: String
+    public let url: URL
+
+    public var id: String { "\(url.absoluteString)|\(title)" }
+
+    public init(title: String, url: URL) {
+        self.title = title
+        self.url = url
+    }
+}
+
 // MARK: - Channel
 
 public struct Channel: Identifiable, Hashable, Codable, Sendable {
@@ -153,6 +173,16 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
     /// Channel handle including the leading "@" (e.g. "@RickAstleyYT").
     public var handle: String?
     public var isSubscribed: Bool
+    /// Optional channel banner image (c4TabbedHeaderRenderer.banner or pageHeaderViewModel.banner).
+    public var bannerURL: URL?
+    /// External links from the About tab (`aboutChannelViewModel.links`).
+    public var links: [ChannelLink]
+    /// About-tab "Joined …" metadata.
+    public var joinedDateText: String?
+    /// About-tab lifetime channel views text (e.g. "123,456,789 views").
+    public var channelViewCountText: String?
+    /// About-tab country/region string when YouTube provides one.
+    public var country: String?
 
     public init(
         id: String,
@@ -162,7 +192,12 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
         subscriberCount: String? = nil,
         videoCount: String? = nil,
         handle: String? = nil,
-        isSubscribed: Bool = false
+        isSubscribed: Bool = false,
+        bannerURL: URL? = nil,
+        links: [ChannelLink] = [],
+        joinedDateText: String? = nil,
+        channelViewCountText: String? = nil,
+        country: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -172,6 +207,52 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
         self.videoCount = videoCount
         self.handle = handle
         self.isSubscribed = isSubscribed
+        self.bannerURL = bannerURL
+        self.links = links
+        self.joinedDateText = joinedDateText
+        self.channelViewCountText = channelViewCountText
+        self.country = country
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, description, thumbnailURL, subscriberCount, videoCount, handle, isSubscribed
+        case bannerURL, links, joinedDateText, channelViewCountText, country
+    }
+
+    /// Tolerant decoding so older persisted/synced channels missing the optional
+    /// banner/links/About keys still decode instead of resetting the whole value.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        thumbnailURL = try container.decodeIfPresent(URL.self, forKey: .thumbnailURL)
+        subscriberCount = try container.decodeIfPresent(String.self, forKey: .subscriberCount)
+        videoCount = try container.decodeIfPresent(String.self, forKey: .videoCount)
+        handle = try container.decodeIfPresent(String.self, forKey: .handle)
+        isSubscribed = try container.decodeIfPresent(Bool.self, forKey: .isSubscribed) ?? false
+        bannerURL = try container.decodeIfPresent(URL.self, forKey: .bannerURL)
+        links = try container.decodeIfPresent([ChannelLink].self, forKey: .links) ?? []
+        joinedDateText = try container.decodeIfPresent(String.self, forKey: .joinedDateText)
+        channelViewCountText = try container.decodeIfPresent(String.self, forKey: .channelViewCountText)
+        country = try container.decodeIfPresent(String.self, forKey: .country)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(description, forKey: .description)
+        try container.encodeIfPresent(thumbnailURL, forKey: .thumbnailURL)
+        try container.encodeIfPresent(subscriberCount, forKey: .subscriberCount)
+        try container.encodeIfPresent(videoCount, forKey: .videoCount)
+        try container.encodeIfPresent(handle, forKey: .handle)
+        try container.encode(isSubscribed, forKey: .isSubscribed)
+        try container.encodeIfPresent(bannerURL, forKey: .bannerURL)
+        if !links.isEmpty { try container.encode(links, forKey: .links) }
+        try container.encodeIfPresent(joinedDateText, forKey: .joinedDateText)
+        try container.encodeIfPresent(channelViewCountText, forKey: .channelViewCountText)
+        try container.encodeIfPresent(country, forKey: .country)
     }
 
     /// "4.57M subscribers · 445 videos" for channel headers and list rows.
@@ -183,6 +264,48 @@ public struct Channel: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
+// MARK: - PlaylistDetails
+
+/// Optional header metadata parsed from a playlist `/browse` response.
+/// Every field is optional because YouTube has returned several playlist header
+/// shapes over time (`playlistHeaderRenderer`, `pageHeaderRenderer`, metadata).
+public struct PlaylistDetails: Equatable, Sendable {
+    public var title: String?
+    public var description: String?
+    public var videoCount: Int?
+    public var thumbnailURL: URL?
+    public var ownerName: String?
+    public var viewCountText: String?
+
+    public init(
+        title: String? = nil,
+        description: String? = nil,
+        videoCount: Int? = nil,
+        thumbnailURL: URL? = nil,
+        ownerName: String? = nil,
+        viewCountText: String? = nil
+    ) {
+        self.title = title
+        self.description = description
+        self.videoCount = videoCount
+        self.thumbnailURL = thumbnailURL
+        self.ownerName = ownerName
+        self.viewCountText = viewCountText
+    }
+
+    /// Merges paged header metadata, preferring non-nil fields from `other`.
+    public func merging(_ other: PlaylistDetails) -> PlaylistDetails {
+        PlaylistDetails(
+            title: other.title ?? title,
+            description: other.description ?? description,
+            videoCount: other.videoCount ?? videoCount,
+            thumbnailURL: other.thumbnailURL ?? thumbnailURL,
+            ownerName: other.ownerName ?? ownerName,
+            viewCountText: other.viewCountText ?? viewCountText
+        )
+    }
+}
+
 // MARK: - PlaylistInfo
 
 public struct PlaylistInfo: Identifiable, Hashable, Codable, Sendable {
@@ -190,12 +313,20 @@ public struct PlaylistInfo: Identifiable, Hashable, Codable, Sendable {
     public var title: String
     public var videoCount: Int?
     public var thumbnailURL: URL?
+    public var description: String?
 
-    public init(id: String, title: String, videoCount: Int? = nil, thumbnailURL: URL? = nil) {
+    public init(
+        id: String,
+        title: String,
+        videoCount: Int? = nil,
+        thumbnailURL: URL? = nil,
+        description: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.videoCount = videoCount
         self.thumbnailURL = thumbnailURL
+        self.description = description
     }
 }
 

@@ -579,6 +579,23 @@ struct TOSWatchPageView: View {
                 if vm.comments.comments.isEmpty {
                     if vm.comments.isLoading {
                         ProgressView().frame(maxWidth: .infinity)
+                    } else if vm.comments.loadFailed {
+                        VStack(spacing: 8) {
+                            Text("Couldn't load comments. Check your connection and try again.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                vm.retryComments()
+                            } label: {
+                                Text("Retry")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(mint)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier(AccessibilityID.Comments.watchPageRetryButton)
+                        }
+                        .frame(maxWidth: .infinity)
                     } else {
                         Button {
                             vm.loadComments()
@@ -604,6 +621,23 @@ struct TOSWatchPageView: View {
                                 .foregroundStyle(mint)
                         }
                         .buttonStyle(.plain)
+                    }
+                    if vm.comments.loadMoreFailed {
+                        HStack(spacing: 8) {
+                            Text("Couldn't load more comments.")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .accessibilityIdentifier(AccessibilityID.Comments.watchPageLoadMoreError)
+                            Button {
+                                vm.loadMoreComments()
+                            } label: {
+                                Text("Retry")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(mint)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier(AccessibilityID.Comments.watchPageLoadMoreRetryButton)
+                        }
                     }
                     if vm.comments.nextPageToken != nil {
                         Button {

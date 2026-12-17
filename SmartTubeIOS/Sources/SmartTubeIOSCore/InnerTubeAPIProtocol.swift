@@ -66,6 +66,16 @@ public protocol InnerTubeAPIProtocol: AnyObject, Sendable {
     /// On-demand feedback when no pre-fetched token is available (TV-client home feed).
     /// `iconType` is one of `"NOT_INTERESTED"`, `"DISLIKE"`, or `"BLOCK_CHANNEL"`.
     func sendFeedbackForVideo(videoId: String, iconType: String) async throws
+
+    // MARK: Comments
+    func fetchCommentsPage(videoId: String, sort: CommentSort?) async throws -> CommentsPage
+    func fetchCommentsPage(continuationToken: String) async throws -> CommentsPage
+    func postComment(videoId: String, text: String) async throws
+    func postReply(
+        videoId: String, parentCommentId: String, text: String, replyParams: String?
+    ) async throws
+    func setCommentLiked(videoId: String, commentId: String, liked: Bool) async throws
+    func setCommentDisliked(videoId: String, commentId: String, disliked: Bool) async throws
 }
 
 // MARK: - Default-parameter convenience wrappers
@@ -134,6 +144,41 @@ public extension InnerTubeAPIProtocol {
     func deletePlaylist(playlistId: String) async throws {}
     func renamePlaylist(playlistId: String, name: String) async throws {}
     func movePlaylistVideo(playlistId: String, setVideoId: String, predecessorSetVideoId: String) async throws {}
+
+    // Default comments implementations keep lightweight test doubles compiling;
+    // `InnerTubeAPI` provides the real implementations.
+    // swiftlint:disable:next async_without_await
+    func fetchCommentsPage(videoId: String, sort: CommentSort?) async throws -> CommentsPage {
+        throw APIError.unavailable("Comments are unavailable in this client.")
+    }
+
+    // swiftlint:disable:next async_without_await
+    func fetchCommentsPage(continuationToken: String) async throws -> CommentsPage {
+        throw APIError.unavailable("Comments are unavailable in this client.")
+    }
+
+    // swiftlint:disable:next async_without_await
+    func postComment(videoId: String, text: String) async throws {
+        throw APIError.unavailable("Comments are unavailable in this client.")
+    }
+
+    // swiftlint:disable async_without_await
+    func postReply(
+        videoId: String, parentCommentId: String, text: String, replyParams: String?
+    ) async throws {
+        throw APIError.unavailable("Comments are unavailable in this client.")
+    }
+    // swiftlint:enable async_without_await
+
+    // swiftlint:disable:next async_without_await
+    func setCommentLiked(videoId: String, commentId: String, liked: Bool) async throws {
+        throw APIError.unavailable("Comments are unavailable in this client.")
+    }
+
+    // swiftlint:disable:next async_without_await
+    func setCommentDisliked(videoId: String, commentId: String, disliked: Bool) async throws {
+        throw APIError.unavailable("Comments are unavailable in this client.")
+    }
 }
 
 // MARK: - InnerTubeAPI conformance

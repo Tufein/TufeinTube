@@ -3,11 +3,28 @@ import os
 
 private let tubeLog = Logger(subsystem: appSubsystem, category: "InnerTube")
 
+// MARK: - Channel extras model
+
+/// Tolerant About-tab metadata extracted from channel responses.
+private struct ChannelAboutMetadata {
+    var description: String?
+    var links: [ChannelLink] = []
+    var joinedDateText: String?
+    var viewCountText: String?
+    var country: String?
+}
+
 // MARK: - Channel endpoints
 
 extension InnerTubeAPI {
 
     /// Testing hooks so unit tests can exercise the channel-tab parsers without network.
+    func parseChannelForTesting(
+        _ json: [String: Any], channelId: String
+    ) throws -> (channel: Channel, videos: VideoGroup) {
+        try parseChannel(from: json, channelId: channelId)
+    }
+
     func parseChannelPlaylistsForTesting(_ json: [String: Any]) -> [PlaylistInfo] {
         parseChannelPlaylists(from: json)
     }
@@ -230,10 +247,23 @@ extension InnerTubeAPI {
             header.flatMap { $0["title"] as? String }
             ?? (header?["pageTitle"] as? String)
             ?? {
-                // pageHeaderRenderer uses content.pageHeaderViewModel.title.content
-                if let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any] {
-                    return (content["title"] as? [String: Any]).flatMap { extractText($0) }
-                        ?? content["title"] as? String
+                // pageHeaderRenderer uses content.pageHeaderViewModel.title,
+                // which can be a plain string or a text/dynamicTextViewModel object.
+                guard
+                    let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"]
+                        as? [String: Any]
+                else { return nil }
+                guard let titleValue = content["title"] else { return nil }
+                if let string = titleValue as? String { return string }
+                guard let titleDict = titleValue as? [String: Any] else { return nil }
+                if let content = titleDict["content"] as? String, !content.isEmpty { return content }
+                if let text = extractText(titleDict), !text.isEmpty { return text }
+                if let dynamic = titleDict["dynamicTextViewModel"] as? [String: Any] {
+                    if let textDict = dynamic["text"] as? [String: Any] {
+                        if let content = textDict["content"] as? String, !content.isEmpty { return content }
+                        if let text = extractText(textDict), !text.isEmpty { return text }
+                    }
+                    if let content = dynamic["content"] as? String, !content.isEmpty { return content }
                 }
                 return nil
             }()
@@ -259,7 +289,10 @@ extension InnerTubeAPI {
         let metadataDict = json["metadata"] as? [String: Any]
         let channelMetadata = metadataDict?["channelMetadataRenderer"] as? [String: Any]
         let metadataDescription = channelMetadata?["description"] as? String
-        let descriptionCandidates: [String?] = [metadataDescription, headerDescription, pageHeaderDescription]
+        let aboutMetadata = extractChannelAboutMetadata(from: json)
+        let descriptionCandidates: [String?] = [
+            metadataDescription, headerDescription, pageHeaderDescription, aboutMetadata.description,
+        ]
         var description: String? = nil
         for candidate in descriptionCandidates {
             if let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
@@ -356,6 +389,7 @@ extension InnerTubeAPI {
         }()
 
         let isSubscribed = channelSubscriptionState(in: header ?? [:]) ?? false
+        let bannerURL = extractChannelBannerURL(header: header, pageHeaderViewModel: pageHeaderVM)
         let channel = Channel(
             id: resolvedChannelId,
             title: title,
@@ -364,10 +398,196 @@ extension InnerTubeAPI {
             subscriberCount: subscribers,
             videoCount: videoCount,
             handle: handle,
-            isSubscribed: isSubscribed
+            isSubscribed: isSubscribed,
+            bannerURL: bannerURL,
+            links: aboutMetadata.links,
+            joinedDateText: aboutMetadata.joinedDateText,
+            channelViewCountText: aboutMetadata.viewCountText,
+            country: aboutMetadata.country
         )
         let videoGroup = try parseVideoGroup(from: json, title: title)
         return (channel, videoGroup)
+    }
+
+    // MARK: - Channel banner & About extras
+
+    /// Defensively extracts a banner image URL from either the legacy
+    /// `c4TabbedHeaderRenderer.banner` shape or the 2026
+    /// `pageHeaderViewModel.banner.bannerViewModel.image(.imageDark).sources` shape.
+    private func extractChannelBannerURL(
+        header: [String: Any]?,
+        pageHeaderViewModel: [String: Any]?
+    ) -> URL? {
+        func normalizedURL(_ raw: Any?) -> URL? {
+            guard let raw = raw as? String else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return URL(string: trimmed.hasPrefix("//") ? "https:\(trimmed)" : trimmed)
+        }
+
+        func urlFromImageDict(_ dict: [String: Any], depth: Int = 0) -> URL? {
+            guard depth < 6 else { return nil }
+            if let thumbs = dict["thumbnails"] as? [[String: Any]],
+                let raw = thumbs.last?["url"], let url = normalizedURL(raw)
+            {
+                return url
+            }
+            if let sources = dict["sources"] as? [[String: Any]],
+                let raw = sources.last?["url"], let url = normalizedURL(raw)
+            {
+                return url
+            }
+            for key in ["image", "imageDark", "thumbnail"] {
+                if let nested = dict[key] as? [String: Any],
+                    let url = urlFromImageDict(nested, depth: depth + 1)
+                {
+                    return url
+                }
+            }
+            return nil
+        }
+
+        let bannerCandidates: [Any?] = [
+            header?["banner"], header?["bannerImage"],
+            pageHeaderViewModel?["banner"], pageHeaderViewModel?["bannerImage"],
+        ]
+        for candidate in bannerCandidates {
+            guard let dict = candidate as? [String: Any] else { continue }
+            if let url = urlFromImageDict(dict) { return url }
+            if let viewModel = dict["bannerViewModel"] as? [String: Any],
+                let url = urlFromImageDict(viewModel)
+            {
+                return url
+            }
+            if let viewModel = dict["imageBannerViewModel"] as? [String: Any],
+                let url = urlFromImageDict(viewModel)
+            {
+                return url
+            }
+        }
+        return nil
+    }
+
+    /// Defensively extracts optional About-tab metadata (links, joined date, total
+    /// views, country, description) from any known renderer position in a channel
+    /// response. Missing or malformed values are simply skipped.
+    private func extractChannelAboutMetadata(from json: [String: Any]) -> ChannelAboutMetadata {
+        var result = ChannelAboutMetadata()
+        var seenLinkURLs = Set<String>()
+
+        func cleaned(_ value: String?) -> String? {
+            guard let value else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        func normalizedURL(_ raw: String?) -> URL? {
+            guard let raw = cleaned(raw) else { return nil }
+            return URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
+        }
+
+        func textValue(_ value: Any?, depth: Int = 0) -> String? {
+            guard depth < 6, let value else { return nil }
+            if let string = value as? String { return cleaned(string) }
+            guard let dict = value as? [String: Any] else { return nil }
+            if let content = dict["content"] as? String { return cleaned(content) }
+            if let text = cleaned(extractText(dict)) { return text }
+            for key in ["text", "dynamicTextViewModel", "title"] {
+                if let nested = dict[key], let text = textValue(nested, depth: depth + 1) {
+                    return text
+                }
+            }
+            return nil
+        }
+
+        func urlFromLinkDict(_ obj: Any) -> URL? {
+            var primary: URL?
+            var fallback: URL?
+            func walk(_ value: Any, depth: Int = 0) {
+                guard depth < 20 else { return }
+                if let dict = value as? [String: Any] {
+                    if let endpoint = dict["urlEndpoint"] as? [String: Any] {
+                        if primary == nil, let url = normalizedURL(endpoint["url"] as? String) {
+                            primary = url
+                        }
+                        if fallback == nil, let url = normalizedURL(endpoint["baseUrl"] as? String) {
+                            fallback = url
+                        }
+                    }
+                    for (key, child) in dict where key != "urlEndpoint" {
+                        walk(child, depth: depth + 1)
+                    }
+                } else if let array = value as? [Any] {
+                    for item in array { walk(item, depth: depth + 1) }
+                }
+            }
+            walk(obj)
+            return primary ?? fallback
+        }
+
+        func addLink(from item: [String: Any]) {
+            let viewModel = (item["channelExternalLinkViewModel"] as? [String: Any]) ?? item
+            let title = textValue(viewModel["title"]) ?? ""
+            let linkDict = viewModel["link"] as? [String: Any]
+            var url = linkDict.flatMap { urlFromLinkDict($0) }
+            if url == nil, let direct = normalizedURL(viewModel["url"] as? String) {
+                url = direct
+            }
+            if url == nil, let linkContent = linkDict?["content"] as? String,
+                linkContent.lowercased().hasPrefix("http")
+            {
+                url = normalizedURL(linkContent)
+            }
+            guard let url else { return }
+            let key = url.absoluteString.lowercased()
+            guard seenLinkURLs.insert(key).inserted else { return }
+            let displayTitle = title.isEmpty ? (url.host ?? url.absoluteString) : title
+            result.links.append(ChannelLink(title: displayTitle, url: url))
+        }
+
+        func parseAboutRenderer(_ renderer: [String: Any]) {
+            if result.description == nil {
+                result.description = textValue(renderer["description"])
+            }
+            if result.joinedDateText == nil {
+                result.joinedDateText = textValue(renderer["joinedDateText"])
+            }
+            if result.viewCountText == nil {
+                result.viewCountText = textValue(renderer["viewCountText"])
+            }
+            if result.country == nil {
+                result.country = textValue(renderer["country"])
+            }
+            if let links = renderer["links"] as? [[String: Any]] {
+                for item in links { addLink(from: item) }
+            }
+        }
+
+        func walk(_ obj: Any, depth: Int = 0) {
+            guard depth < 50 else { return }
+            if let dict = obj as? [String: Any] {
+                if let about = dict["aboutChannelViewModel"] as? [String: Any] {
+                    parseAboutRenderer(about)
+                }
+                if let legacy = dict["channelAboutFullMetadataRenderer"] as? [String: Any] {
+                    parseAboutRenderer(legacy)
+                }
+                if let external = dict["channelExternalLinkViewModel"] as? [String: Any] {
+                    addLink(from: ["channelExternalLinkViewModel": external])
+                }
+                if let links = dict["links"] as? [[String: Any]] {
+                    for item in links where item["channelExternalLinkViewModel"] != nil {
+                        addLink(from: item)
+                    }
+                }
+                for value in dict.values { walk(value, depth: depth + 1) }
+            } else if let array = obj as? [Any] {
+                for item in array { walk(item, depth: depth + 1) }
+            }
+        }
+
+        walk(json)
+        return result
     }
 
     // MARK: – Guide channels parser (/guide endpoint)

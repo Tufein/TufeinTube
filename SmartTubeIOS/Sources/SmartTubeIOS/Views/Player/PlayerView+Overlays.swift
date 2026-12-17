@@ -321,13 +321,17 @@ extension PlayerView {
             comments: vm.comments.comments,
             isLoading: vm.comments.isLoading,
             onDismiss: { showCommentsSheet = false },
-            focusNamespace: commentsOverlayNamespace
+            focusNamespace: commentsOverlayNamespace,
+            loadFailed: vm.comments.loadFailed,
+            onRetry: { loadComments() }
         )
         #else
         CommentsOverlayView(
             comments: vm.comments.comments,
             isLoading: vm.comments.isLoading,
-            onDismiss: { showCommentsSheet = false }
+            onDismiss: { showCommentsSheet = false },
+            loadFailed: vm.comments.loadFailed,
+            onRetry: { loadComments() }
         )
         #endif
     }
