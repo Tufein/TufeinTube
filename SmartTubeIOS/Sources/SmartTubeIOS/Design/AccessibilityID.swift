@@ -166,4 +166,18 @@ public enum AccessibilityID {
         public static let clearCachesButton = "settings.diagnostics.clearCachesButton"
         public static let shareButton = "settings.diagnostics.shareButton"
     }
+
+    public enum WatchPage {
+        public static let liveBadge = "tosWatchPage.liveBadge"
+        public static let upcomingBadge = "tosWatchPage.upcomingBadge"
+        public static let liveChatSection = "tosWatchPage.liveChatSection"
+        public static let liveChatStatus = "tosWatchPage.liveChatStatus"
+        public static let liveChatMessage = "tosWatchPage.liveChatMessage"
+        public static let liveChatRefreshButton = "tosWatchPage.liveChatRefreshButton"
+        public static let liveChatRetryButton = "tosWatchPage.liveChatRetryButton"
+    }
+
+    public enum VideoCard {
+        public static let liveBadge = "video.card.liveBadge"
+    }
 }

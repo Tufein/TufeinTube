@@ -229,6 +229,11 @@ final class TOSPlayerViewModel: NSObject {
     var resolvedLikeCountText: String?
     /// Channel subscriber count from `/next` (e.g. "4.57M subscribers").
     var resolvedOwnerSubscriberCountText: String?
+    /// Defensive live/upcoming metadata from `/next` (videoPrimaryInfoRenderer /
+    /// liveBroadcastDetails / upcomingEventData). Nil until resolved or for VODs.
+    var liveStreamInfo: LiveStreamInfo?
+    /// Read-only live chat continuation token from `/next`; nil for VODs / chat off.
+    var liveChatContinuation: String?
     /// Current subscription state for the playing video's channel (optimistic after tap).
     var channelSubscribed: Bool = false
     /// True while subscribe/unsubscribe is in flight.

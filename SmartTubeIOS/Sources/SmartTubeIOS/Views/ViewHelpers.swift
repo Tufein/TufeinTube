@@ -173,4 +173,7 @@ enum AppSymbol {
     static let stackLayers = "square.stack"
     static let tvMediabox = "tv.and.mediabox"
     static let tvPlay = "play.tv"
+    static let liveChat = "text.bubble"
+    static let refresh = "arrow.clockwise"
+    static let calendar = "calendar"
 }

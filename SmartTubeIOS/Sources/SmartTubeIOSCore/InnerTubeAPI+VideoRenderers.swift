@@ -18,6 +18,14 @@ private struct LockupMetadataPart: Sendable {
     let allowBareViewCount: Bool
 }
 
+/// Result of `parsePublishedMetadata(in:)` — a tiny struct instead of a 3-tuple
+/// so SwiftLint's large_tuple rule stays clean.
+private struct PublishedMetadata {
+    let publishedAt: Date?
+    let publishedTimeText: String?
+    let isUpcoming: Bool
+}
+
 // MARK: - Video renderer parsers
 
 extension InnerTubeAPI {
@@ -295,9 +303,11 @@ extension InnerTubeAPI {
                             if renderer != nil {
                                 shelfRendererIndex += 1
                             }
-                            let horizontalItems = (renderer?["content"] as? [String: Any])?["horizontalListRenderer"] as? [String: Any]
+                            let horizontalItems =
+                                (renderer?["content"] as? [String: Any])?["horizontalListRenderer"] as? [String: Any]
                             let items = horizontalItems?["items"] as? [[String: Any]]
-                            let isMostRelevant = shelfRendererIndex == 1
+                            let isMostRelevant =
+                                shelfRendererIndex == 1
                                 && items?.count != 3
                                 && items?.allSatisfy { $0["tileRenderer"] is [String: Any] } == true
                             let firstVideoIndex = videos.count
@@ -802,7 +812,8 @@ extension InnerTubeAPI {
         let publishedTimeText = parsedTileMeta.publishedTimeText
         let isUpcoming = parsedTileMeta.isUpcoming
         tubeLog.notice(
-            "tileRenderer id=\(videoId, privacy: .public) views=\(viewCount ?? -1, privacy: .public) publishedTimeText='\(publishedTimeText ?? "nil", privacy: .public)'")
+            "tileRenderer id=\(videoId, privacy: .public) views=\(viewCount ?? -1, privacy: .public) publishedTimeText='\(publishedTimeText ?? "nil", privacy: .public)'"
+        )
 
         // Members-only: drop tiles for membership-gated content before they enter the feed.
         // YouTube surfaces these in home/subs/history but they are unplayable without a channel
@@ -827,7 +838,8 @@ extension InnerTubeAPI {
                         let text = (lineItem["text"] as? [String: Any]).flatMap { extractText($0) }
                         // Some tile responses encode the line item as a badge instead of text.
                         // Its label is a plain string, which extractText does not handle.
-                        let badgeLabel = ((lineItem["badge"] as? [String: Any])?["metadataBadgeRenderer"]
+                        let badgeLabel =
+                            ((lineItem["badge"] as? [String: Any])?["metadataBadgeRenderer"]
                             as? [String: Any])?["label"] as? String
                         guard let str = text ?? badgeLabel else { continue }
                         if str.lowercased().contains("members only") { return true }
@@ -972,7 +984,8 @@ extension InnerTubeAPI {
                 let accLower = (acc ?? "").lowercased()
                 let leadingIcon = (part["leadingIcon"] as? [String: Any])?["name"] as? String ?? ""
                 let allowBare =
-                    rowIndex > 0 || accLower.contains("view") || accLower.contains("watch") || leadingIcon.contains("PLAY")
+                    rowIndex > 0 || accLower.contains("view") || accLower.contains("watch")
+                    || leadingIcon.contains("PLAY")
                 // Resolve the channel browseId here while the JSON shape is at hand, so
                 // LockupMetadataPart itself can stay Sendable-only ([String], not [String: Any]).
                 var channelIdFromCommandRuns: String? = nil
@@ -1048,9 +1061,11 @@ extension InnerTubeAPI {
         let channelAvatarURL: URL? = {
             let imageDict = lockupMeta?["image"] as? [String: Any]
             let decorated = imageDict?["decoratedAvatarViewModel"] as? [String: Any]
-            let avatarDict = (decorated?["avatar"] as? [String: Any]) ?? (imageDict?["avatarViewModel"] as? [String: Any])
+            let avatarDict =
+                (decorated?["avatar"] as? [String: Any]) ?? (imageDict?["avatarViewModel"] as? [String: Any])
             let avatarVM = (avatarDict?["avatarViewModel"] as? [String: Any]) ?? avatarDict
-            let sources = ((avatarVM?["image"] as? [String: Any])?["sources"] as? [[String: Any]])
+            let sources =
+                ((avatarVM?["image"] as? [String: Any])?["sources"] as? [[String: Any]])
                 ?? ((avatarVM?["image"] as? [String: Any])?["thumbnails"] as? [[String: Any]])
             guard let raw = sources?.last?["url"] as? String else { return nil }
             return URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
@@ -1182,6 +1197,94 @@ extension InnerTubeAPI {
         )
     }
 
+    // MARK: – Shared live/upcoming renderer helpers
+
+    /// Detects a live badge from either the modern metadata badge
+    /// (`BADGE_STYLE_TYPE_LIVE_NOW`) or a legacy `thumbnailOverlayTimeStatusRenderer`
+    /// with style `LIVE`. Tolerant of missing/renamed fields.
+    private func isLiveRenderer(overlays: [[String: Any]]?, badges: [[String: Any]]?) -> Bool {
+        if let overlays,
+            overlays.contains(where: {
+                ($0["thumbnailOverlayTimeStatusRenderer"] as? [String: Any])?["style"] as? String == "LIVE"
+            })
+        {
+            return true
+        }
+        guard let badges else { return false }
+        return badges.contains { badge in
+            guard let meta = badge["metadataBadgeRenderer"] as? [String: Any] else { return false }
+            let style = (meta["style"] as? String ?? "").uppercased()
+            let label =
+                (meta["label"] as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            return style == "BADGE_STYLE_TYPE_LIVE_NOW" || label == "LIVE"
+        }
+    }
+
+    private func isUpcomingBadge(_ badges: [[String: Any]]?) -> Bool {
+        guard let badges else { return false }
+        return badges.contains { badge in
+            guard let meta = badge["metadataBadgeRenderer"] as? [String: Any] else { return false }
+            let style = (meta["style"] as? String ?? "").uppercased()
+            let label =
+                (meta["label"] as? String ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if style.contains("SCHEDULED") || style.contains("UPCOMING") || style.contains("PREMIERE") {
+                return true
+            }
+            return label.contains("upcoming") || label.contains("scheduled")
+                || label.contains("premiere") || label.contains("live soon")
+        }
+    }
+
+    private func parseUpcomingStartTime(_ raw: Any?) -> Date? {
+        guard let raw else { return nil }
+        if let string = raw as? String {
+            guard let seconds = TimeInterval(string.trimmingCharacters(in: .whitespacesAndNewlines)), seconds > 0
+            else { return nil }
+            return Date(timeIntervalSince1970: seconds)
+        }
+        if let number = raw as? NSNumber {
+            let seconds = number.doubleValue
+            return seconds > 0 ? Date(timeIntervalSince1970: seconds) : nil
+        }
+        if let value = raw as? Double, value > 0 { return Date(timeIntervalSince1970: value) }
+        return nil
+    }
+
+    /// Parses publish/upcoming metadata for WEB renderers:
+    ///  - `publishedTimeText` relative ("2 years ago") or scheduled ("Scheduled for …")
+    ///  - `upcomingEventData.{startTime, upcomingEventText}` (scheduled live/premiere)
+    ///  - badges signalling `UPCOMING`/`SCHEDULED`/`PREMIERE`
+    /// Returns the raw published text when nothing could be parsed so existing UI
+    /// fallbacks still show the API string.
+    private func parsePublishedMetadata(
+        in renderer: [String: Any]
+    ) -> PublishedMetadata {
+        let publishedText = (renderer["publishedTimeText"] as? [String: Any]).flatMap { extractText($0) }
+        var publishedAt = publishedText.flatMap { parseRelativeDate($0) }
+        var isUpcoming = isUpcomingBadge(renderer["badges"] as? [[String: Any]])
+        if publishedAt == nil, let text = publishedText, let scheduled = parseScheduledDate(text) {
+            publishedAt = scheduled
+            isUpcoming = true
+        }
+        if publishedAt == nil, let text = publishedText?.lowercased(),
+            text.contains("premiere") || text.contains("premieres"), !text.contains("premiered")
+        {
+            isUpcoming = true
+        }
+        var upcomingText: String?
+        if let upcoming = renderer["upcomingEventData"] as? [String: Any], !upcoming.isEmpty {
+            isUpcoming = true
+            if publishedAt == nil, let start = parseUpcomingStartTime(upcoming["startTime"]) {
+                publishedAt = start
+            }
+            upcomingText = (upcoming["upcomingEventText"] as? [String: Any]).flatMap { extractText($0) }
+        }
+        let finalText = (publishedText?.isEmpty == false ? publishedText : upcomingText)
+        return PublishedMetadata(publishedAt: publishedAt, publishedTimeText: finalText, isUpcoming: isUpcoming)
+    }
+
     // MARK: – WEB videoRenderer parser
     func parseVideoRenderer(_ r: [String: Any]) -> Video? {
         guard let videoId = r["videoId"] as? String else { return nil }
@@ -1210,10 +1313,12 @@ extension InnerTubeAPI {
 
         let channelAvatarURL: URL? = {
             let supported = r["channelThumbnailSupportedRenderers"] as? [String: Any]
-            let renderer = (supported?["channelThumbnailWithLinkRenderer"] as? [String: Any])
+            let renderer =
+                (supported?["channelThumbnailWithLinkRenderer"] as? [String: Any])
                 ?? (supported?["channelThumbnailRenderer"] as? [String: Any])
                 ?? (r["channelThumbnail"] as? [String: Any])
-            let thumbs = ((renderer?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])
+            let thumbs =
+                ((renderer?["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]])
                 ?? (renderer?["thumbnails"] as? [[String: Any]])
             guard let raw = thumbs?.last?["url"] as? String else { return nil }
             return URL(string: raw.hasPrefix("//") ? "https:\(raw)" : raw)
@@ -1236,10 +1341,10 @@ extension InnerTubeAPI {
             // Further fallback: direct integer field (rare, but present in some compact API responses).
             ?? r["viewCount"] as? Int
 
-        let isLive =
-            (r["badges"] as? [[String: Any]])?.contains {
-                (($0["metadataBadgeRenderer"] as? [String: Any])?["style"] as? String) == "BADGE_STYLE_TYPE_LIVE_NOW"
-            } ?? false
+        let isLive = isLiveRenderer(
+            overlays: r["thumbnailOverlays"] as? [[String: Any]],
+            badges: r["badges"] as? [[String: Any]]
+        )
 
         let isShort: Bool = {
             // Primary signal: reelWatchEndpoint in navigationEndpoint (home, search, most feeds)
@@ -1327,8 +1432,10 @@ extension InnerTubeAPI {
             return result
         }()
 
-        let publishedTimeText: String? = (r["publishedTimeText"] as? [String: Any]).flatMap { extractText($0) }
-        let publishedAt: Date? = publishedTimeText.flatMap { parseRelativeDate($0) }
+        let publishedMeta = parsePublishedMetadata(in: r)
+        let publishedTimeText = publishedMeta.publishedTimeText
+        let publishedAt = publishedMeta.publishedAt
+        let isUpcoming = isLive ? false : publishedMeta.isUpcoming
         let _ptv = publishedTimeText ?? "nil"
         tubeLog.notice("videoRenderer id=\(videoId, privacy: .public) publishedTimeText='\(_ptv, privacy: .public)'")
 
@@ -1344,6 +1451,7 @@ extension InnerTubeAPI {
             publishedAt: publishedAt,
             publishedTimeText: publishedTimeText,
             isLive: isLive,
+            isUpcoming: isUpcoming,
             isShort: isShort,
             watchProgress: watchProgress,
             badges: badges,
@@ -1358,14 +1466,14 @@ extension InnerTubeAPI {
     // ownerText/viewCountText which parseVideoRenderer expects.
     private func parsePlaylistVideoRenderer(_ r: [String: Any]) -> Video? {
         guard let videoId = r["videoId"] as? String else { return nil }
+        let overlays = r["thumbnailOverlays"] as? [[String: Any]]
+        let rawBadges = r["badges"] as? [[String: Any]]
         // #63: drop members-only videos here too — this renderer serves the same
         // Home/Subscriptions/History feeds parseTileRenderer does (see this function's
         // own BUG-012 doc comment above), just for videos that arrive in the WEB-shaped
         // renderer instead of the TV tile shape. Without this, a members-only video could
         // still leak through whichever of the two shapes YouTube happened to use for it.
-        if isMembersOnlyVideo(
-            overlays: r["thumbnailOverlays"] as? [[String: Any]], badges: r["badges"] as? [[String: Any]]
-        ) {
+        if isMembersOnlyVideo(overlays: overlays, badges: rawBadges) {
             tubeLog.notice("parsePlaylistVideoRenderer: dropping members-only video id=\(videoId, privacy: .public)")
             return nil
         }
@@ -1445,8 +1553,15 @@ extension InnerTubeAPI {
                 "playlistVideoRenderer isShort=true id=\(videoId, privacy: .public) duration=\(Int(duration ?? -1))")
         }
 
-        let publishedTimeText: String? = (r["publishedTimeText"] as? [String: Any]).flatMap { extractText($0) }
-        let publishedAt: Date? = publishedTimeText.flatMap { parseRelativeDate($0) }
+        let isLive = isLiveRenderer(overlays: overlays, badges: rawBadges)
+        let publishedMeta = parsePublishedMetadata(in: r)
+        let publishedTimeText = publishedMeta.publishedTimeText
+        let publishedAt = publishedMeta.publishedAt
+        let isUpcoming = isLive ? false : publishedMeta.isUpcoming
+        let badgeLabels =
+            rawBadges?.compactMap {
+                ($0["metadataBadgeRenderer"] as? [String: Any])?["label"] as? String
+            } ?? []
         let _ptp = publishedTimeText ?? "nil"
         tubeLog.notice(
             "playlistVideoRenderer id=\(videoId, privacy: .public) publishedTimeText='\(_ptp, privacy: .public)'")
@@ -1461,11 +1576,12 @@ extension InnerTubeAPI {
             viewCount: viewCount,
             publishedAt: publishedAt,
             publishedTimeText: publishedTimeText,
-            isLive: false,
+            isLive: isLive,
+            isUpcoming: isUpcoming,
             isShort: isShort,
             watchProgress: watchProgress,
             setVideoId: setVideoId,
-            badges: []
+            badges: badgeLabels
         )
     }
 

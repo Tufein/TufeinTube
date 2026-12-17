@@ -574,6 +574,9 @@ public struct VideoCardView: View {
                     let dur = video.formattedDuration
                     if !dur.isEmpty { durationBadge(dur) }
                 }
+                .overlay(alignment: .topLeading) {
+                    if video.isLive { liveBadge }
+                }
                 .overlay(alignment: .topTrailing) {
                     if WatchLaterMembershipStore.shared.contains(video.id) { watchLaterSavedBadge }
                 }
@@ -807,6 +810,8 @@ public struct VideoCardView: View {
         .foregroundStyle(.white)
         .shadow(color: Color.red.opacity(0.5), radius: 6, y: 2)
         .padding(8)
+        .accessibilityLabel("LIVE")
+        .accessibilityIdentifier(AccessibilityID.VideoCard.liveBadge)
     }
 
     /// #39: shown when this video was saved to Watch Later via this app. See

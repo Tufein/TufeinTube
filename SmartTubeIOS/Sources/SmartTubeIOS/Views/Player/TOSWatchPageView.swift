@@ -6,12 +6,14 @@ import UIKit
 
 // MARK: - TOSWatchPageView
 //
-// YouTube-style watch page shown below the player in iOS portrait:
-//   title · views/date · SponsorBlock badge · channel row · action pills ·
-//   description (with tappable timestamps) · chapters · comments ·
-//   "Up next" related videos.
-// Replaces the old full-screen-only player experience; landscape keeps the
-// immersive full-screen player (see TOSPlayerView.watchPageLayout).
+// YouTube-style watch page shown below the player in iOS portrait, and in
+// regular-width (iPad / wide split / regular-width landscape) contexts in a
+// two-column layout:
+//   title · live/upcoming badge · views/date · SponsorBlock badge · channel row ·
+//   action pills · description (with tappable timestamps) · chapters ·
+//   read-only live chat (live streams only) · comments · "Up next" related videos.
+// iPhone landscape keeps the immersive full-screen player (see
+// TOSPlayerView.watchPageLayout).
 //
 // Row builders and pure helpers live in the `private extension` below so the
 // type body stays within the lint thresholds.
@@ -36,6 +38,7 @@ struct TOSWatchPageView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var showFullDescription = false
     @State private var didSaveToWatchLater = false
@@ -44,18 +47,53 @@ struct TOSWatchPageView: View {
     @State private var commentDraft = ""
     @State private var replyingToCommentId: String?
     @State private var replyDraft = ""
+    @State private var liveChat = LiveChatController()
 
     private var vm: TOSPlayerViewModel? { tosState.vm }
     /// Tracks the current video across swipes: `video` is the initially presented
     /// search result, while `tosState.currentVideo` changes when the vm is replaced.
     private var currentVideo: Video { tosState.currentVideo ?? video }
 
+    // MARK: Live state
+
+    private var liveStreamInfo: LiveStreamInfo? { vm?.liveStreamInfo }
+
+    private var isLiveVideo: Bool {
+        if let info = liveStreamInfo { return info.isLive }
+        return currentVideo.isLive || vm?.isLive == true
+    }
+
+    private var isUpcomingVideo: Bool {
+        guard !isLiveVideo else { return false }
+        return liveStreamInfo?.isUpcoming ?? currentVideo.isUpcoming
+    }
+
+    private var scheduledStartDate: Date? {
+        liveStreamInfo?.startTimestamp ?? currentVideo.publishedAt
+    }
+
+    private var liveChatContinuation: String? {
+        guard let token = vm?.liveChatContinuation?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !token.isEmpty
+        else { return nil }
+        return token
+    }
+
+    private var showsLiveChat: Bool { isLiveVideo && liveChatContinuation != nil }
+
+    private var liveChatTaskID: String {
+        "\(vm?.videoId ?? currentVideo.id)|\(liveChatContinuation ?? "")|\(isLiveVideo)"
+    }
+
     private var metaViewCount: String? {
-        if let count = vm?.viewCount { return "\(Video.compactCount(count)) views" }
-        // Authoritative text from the WEB /next response (e.g. "1.8B views").
-        if let resolved = vm?.resolvedViewCountText, !resolved.isEmpty { return resolved }
-        let fallback = currentVideo.formattedViewCount
-        return fallback.isEmpty ? nil : fallback
+        WatchPageLiveText.viewerCountText(
+            count: vm?.viewCount,
+            // Authoritative text from the WEB /next response (e.g. "1.8B views",
+            // or "1,234 watching" for a live stream).
+            resolvedText: vm?.resolvedViewCountText,
+            fallbackText: currentVideo.formattedViewCount,
+            isLive: isLiveVideo
+        )
     }
 
     private var metaDateText: String? {
@@ -66,10 +104,10 @@ struct TOSWatchPageView: View {
         // Prefer the locale-aware computed label (e.g. NL "5 maanden geleden");
         // fall back to the raw API text when no date could be derived.
         if let label = Video.relativeUploadLabel(
-            publishedAt: vm?.publishedAt ?? currentVideo.publishedAt,
+            publishedAt: scheduledStartDate ?? vm?.publishedAt ?? currentVideo.publishedAt,
             publishedTimeText: publishedText,
-            isLive: currentVideo.isLive,
-            isUpcoming: currentVideo.isUpcoming
+            isLive: isLiveVideo,
+            isUpcoming: isUpcomingVideo
         ), !label.isEmpty {
             return label
         }
@@ -125,20 +163,12 @@ struct TOSWatchPageView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                titleBlock
-                channelRow
-                if store.settings.watchPageShowActions {
-                    actionRow
-                    if let vote = rydVote, vote.totalVotes > 0 {
-                        rydSummary(vote)
-                    }
+            Group {
+                if horizontalSizeClass == .regular {
+                    regularWidthLayout
+                } else {
+                    compactWidthLayout
                 }
-                if store.settings.watchPageShowDescription { descriptionBlock }
-                sponsorTimelineSection
-                if store.settings.watchPageShowChapters { chaptersSection }
-                if store.settings.watchPageShowComments { commentsSection }
-                if store.settings.watchPageShowRelated { relatedSection }
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
@@ -157,6 +187,11 @@ struct TOSWatchPageView: View {
             guard store.settings.returnYouTubeDislikeEnabled else { return }
             vm?.loadReturnYouTubeDislike()
         }
+        .task(id: liveChatTaskID) {
+            guard isLiveVideo, let continuation = liveChatContinuation else { return }
+            let videoId = vm?.videoId ?? currentVideo.id
+            await liveChat.load(videoId: videoId, continuation: continuation, api: api)
+        }
         .sheet(item: $playlistPickerMode) { mode in
             PlaylistPickerSheet(
                 mode: mode, video: currentVideo, sourcePlaylistId: currentVideo.playlistId, api: api,
@@ -165,10 +200,76 @@ struct TOSWatchPageView: View {
         }
     }
 
+    // MARK: - Layout
+
+    private var compactWidthLayout: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            primaryContent
+            if showsLiveChat { liveChatPanel }
+            if store.settings.watchPageShowComments { commentsSection }
+            if store.settings.watchPageShowRelated { relatedSection }
+        }
+    }
+
+    /// Regular-width (iPad / wide split / landscape) two-column layout: title,
+    /// actions, description, chapters and comments in the main column; live chat
+    /// and Up next in the side column. On iPhone width this branch is never used
+    /// (horizontalSizeClass == .compact), so the single-column order is unchanged.
+    private var regularWidthLayout: some View {
+        HStack(alignment: .top, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
+                primaryContent
+                if store.settings.watchPageShowComments { commentsSection }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 18) {
+                if showsLiveChat { liveChatPanel }
+                if store.settings.watchPageShowRelated { relatedSection }
+            }
+            .frame(minWidth: 280, idealWidth: 330, maxWidth: 380, alignment: .topLeading)
+        }
+    }
+
+    private var primaryContent: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            titleBlock
+            channelRow
+            if store.settings.watchPageShowActions {
+                actionRow
+                if let vote = rydVote, vote.totalVotes > 0 {
+                    rydSummary(vote)
+                }
+            }
+            if store.settings.watchPageShowDescription { descriptionBlock }
+            sponsorTimelineSection
+            if store.settings.watchPageShowChapters { chaptersSection }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var liveChatPanel: some View {
+        TOSLiveChatSection(
+            controller: liveChat,
+            mint: mint,
+            onRefresh: { refreshLiveChat() }
+        )
+    }
+
+    private func refreshLiveChat() {
+        let videoId = vm?.videoId ?? currentVideo.id
+        Task { await liveChat.refresh(videoId: videoId, api: api) }
+    }
+
     // MARK: - Title
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 5) {
+            if isLiveVideo {
+                liveBadge
+            } else if isUpcomingVideo {
+                upcomingBadge
+            }
             Text(vm?.videoTitle ?? currentVideo.title)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.primary)
@@ -190,6 +291,48 @@ struct TOSWatchPageView: View {
                 incognitoBadge
             }
         }
+    }
+
+    /// Prominent live indicator shown with the title/meta block instead of a
+    /// small duration badge. Uses "watching" wording via `metaViewCount`.
+    private var liveBadge: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(.white)
+                .frame(width: 6, height: 6)
+            Text(WatchPageLiveText.liveBadgeText)
+                .font(.caption.weight(.heavy))
+                .tracking(0.6)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Color(red: 0.93, green: 0.08, blue: 0.16), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.8))
+        .shadow(color: Color.red.opacity(0.35), radius: 5, y: 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Live now")
+        .accessibilityIdentifier(AccessibilityID.WatchPage.liveBadge)
+    }
+
+    /// Scheduled/upcoming state with the title block; the meta date line shows
+    /// the localized "Scheduled: …" label when YouTube provided a start time.
+    private var upcomingBadge: some View {
+        HStack(spacing: 5) {
+            Image(systemName: AppSymbol.calendar)
+                .font(.system(size: 10, weight: .semibold))
+            Text(WatchPageLiveText.upcomingBadgeText)
+                .font(.caption2.weight(.heavy))
+                .tracking(0.5)
+        }
+        .foregroundStyle(Color.yellow)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Color.yellow.opacity(0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.yellow.opacity(0.35), lineWidth: 0.8))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Upcoming")
+        .accessibilityIdentifier(AccessibilityID.WatchPage.upcomingBadge)
     }
 
     /// Small indicator so global/per-video incognito state is visible while watching.

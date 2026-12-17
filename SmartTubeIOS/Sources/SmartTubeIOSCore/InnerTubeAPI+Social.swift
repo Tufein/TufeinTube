@@ -221,30 +221,37 @@ extension InnerTubeAPI {
             let status = parseLikeStatus(from: tvData)
             let chapters = parseChapters(from: webData)
             let meta = parseWatchMetadata(from: webData)
+            let liveInfo = parseLiveStreamInfo(from: webData) ?? parseLiveStreamInfo(from: tvData)
+            let liveChatContinuation =
+                parseLiveChatContinuation(from: webData) ?? parseLiveChatContinuation(from: tvData)
             tubeLog.notice(
-                "fetchNextInfo (auth) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
+                "fetchNextInfo (auth) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public) live=\(liveInfo?.isLive ?? false, privacy: .public) chat=\(liveChatContinuation != nil, privacy: .public)"
             )
             return NextInfo(
                 relatedVideos: videos, likeStatus: status, chapters: chapters,
                 viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
                 publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
                 likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText,
-                isChannelSubscribed: meta.isChannelSubscribed
+                isChannelSubscribed: meta.isChannelSubscribed,
+                liveStreamInfo: liveInfo, liveChatContinuation: liveChatContinuation
             )
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
             let videos = parseRelatedVideos(from: data)
             let chapters = parseChapters(from: data)
             let meta = parseWatchMetadata(from: data)
+            let liveInfo = parseLiveStreamInfo(from: data)
+            let liveChatContinuation = parseLiveChatContinuation(from: data)
             tubeLog.notice(
-                "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public)"
+                "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public) live=\(liveInfo?.isLive ?? false, privacy: .public) chat=\(liveChatContinuation != nil, privacy: .public)"
             )
             return NextInfo(
                 relatedVideos: videos, likeStatus: .none, chapters: chapters,
                 viewCountText: meta.viewCountText, shortDescription: meta.shortDescription,
                 publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
                 likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText,
-                isChannelSubscribed: meta.isChannelSubscribed
+                isChannelSubscribed: meta.isChannelSubscribed,
+                liveStreamInfo: liveInfo, liveChatContinuation: liveChatContinuation
             )
         }
     }

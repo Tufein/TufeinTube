@@ -84,9 +84,10 @@ public struct TOSPlayerView: View {
     /// below and passes the unwrapped vm to all helper view-builders, so
     /// there is no force-unwrap anywhere in this file.
     @Environment(TOSPlayerStateStore.self) private var tosState
-    /// Drives `watchPageLayout` (watch page below the player in portrait) and is
-    /// only compiled on iOS.
+    /// Drives `watchPageLayout` (watch page below the player in portrait / regular
+    /// width split or landscape) and is only compiled on iOS.
     @Environment(\.verticalSizeClass) var verticalSizeClass
+    @Environment(\.horizontalSizeClass) var horizontalSizeClass
     #endif
 
     /// Current video for share/watch-page actions: on iOS the vm can be replaced
@@ -312,7 +313,11 @@ public struct TOSPlayerView: View {
             GeometryReader { geo in
                 let watchPageLayout: Bool = {
                     #if os(iOS)
-                    geo.size.width <= geo.size.height && verticalSizeClass != .compact
+                    // Portrait on iPhone/iPad, plus regular-width iPad landscape/split
+                    // where the watch page uses its two-column layout. iPhone landscape
+                    // (verticalSizeClass == .compact) keeps the immersive full-screen player.
+                    guard verticalSizeClass != .compact else { return false }
+                    return geo.size.width <= geo.size.height || horizontalSizeClass == .regular
                     #else
                     false
                     #endif

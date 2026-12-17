@@ -275,6 +275,8 @@ extension TOSPlayerViewModel {
         if let likeCount = info.likeCountText, !likeCount.isEmpty { resolvedLikeCountText = likeCount }
         if let subs = info.ownerSubscriberCountText, !subs.isEmpty { resolvedOwnerSubscriberCountText = subs }
         if let subscribed = info.isChannelSubscribed { channelSubscribed = subscribed }
+        if let liveInfo = info.liveStreamInfo { liveStreamInfo = liveInfo }
+        liveChatContinuation = info.liveChatContinuation
     }
 
     /// Removes the current video and any already-seen videos from a candidate list.

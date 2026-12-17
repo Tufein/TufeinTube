@@ -41,6 +41,13 @@ public struct NextInfo: Sendable, Codable {
     /// Current subscription state of the video's channel when YouTube reports it
     /// (`videoOwnerRenderer.subscriptionButton.subscribed`). Nil when unknown.
     public let isChannelSubscribed: Bool?
+    /// Defensive live/upcoming metadata parsed from `/next` primary info,
+    /// `liveBroadcastDetails`, or `upcomingEventData`. Nil when no live signal exists.
+    public let liveStreamInfo: LiveStreamInfo?
+    /// Continuation token for the read-only live-chat panel, extracted from the
+    /// `/next` live-chat panel / `liveChatRenderer` shape. Nil when chat is off or
+    /// the response has no recognisable token.
+    public let liveChatContinuation: String?
 
     public init(
         relatedVideos: [Video],
@@ -52,7 +59,9 @@ public struct NextInfo: Sendable, Codable {
         ownerAvatarURL: URL? = nil,
         likeCountText: String? = nil,
         ownerSubscriberCountText: String? = nil,
-        isChannelSubscribed: Bool? = nil
+        isChannelSubscribed: Bool? = nil,
+        liveStreamInfo: LiveStreamInfo? = nil,
+        liveChatContinuation: String? = nil
     ) {
         self.relatedVideos = relatedVideos
         self.likeStatus = likeStatus
@@ -64,6 +73,8 @@ public struct NextInfo: Sendable, Codable {
         self.likeCountText = likeCountText
         self.ownerSubscriberCountText = ownerSubscriberCountText
         self.isChannelSubscribed = isChannelSubscribed
+        self.liveStreamInfo = liveStreamInfo
+        self.liveChatContinuation = liveChatContinuation
     }
 }
 
