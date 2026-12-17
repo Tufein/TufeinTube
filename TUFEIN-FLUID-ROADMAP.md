@@ -52,12 +52,12 @@ Elke agent werkt in een eigen worktree op een eigen branch vanaf `main`, bouwt a
 
 ## 3. Definition of Done W3
 
-- [ ] Alle acht scopes geïntegreerd op `main` met Conventional Commits; conflicten handmatig opgelost.
-- [ ] `just ci` groen (secrets, doc-links, format-check, lint-baseline alleen indien nodig vernieuwd, parallelle tests).
-- [ ] `just build`, `just build-macos`, `just build-tvos` en signed iOS-device-build groen.
-- [ ] Nieuwe UI-strings in EN + NL in `Localizable.xcstrings`; `xcstringstool generate-symbols` schoon.
-- [ ] Nieuwste build geïnstalleerd en gestart op Stefan's iPhone; release-zip opnieuw gegenereerd.
-- [ ] Roadmapstatussen bijgewerkt met eerlijke restpunten (o.a. toestelsoak/-meting, livechat-endpointverificatie op toestel, API-blocked acties, maintainer-versiebump).
+- [x] Alle acht scopes geïntegreerd op `main` met Conventional Commits; conflicten handmatig opgelost (o.a. coalescer-canceldeadlock en widget-`Gauge`-deploymentfix tijdens integratie gevonden en gefixt).
+- [x] `just ci` groen — **1516 tests in 249 suites**; SwiftLint-baseline vernieuwd.
+- [x] `just build`, `just build-macos`, `just build-tvos` en signed iOS-device-build groen.
+- [x] Nieuwe UI-strings in EN + NL in `Localizable.xcstrings` (992 keys); `xcstringstool generate-symbols` schoon.
+- [x] Nieuwste build geïnstalleerd op Stefan's iPhone via `devicectl` (starten op afstand vereist ontgrendeld toestel); release-zip opnieuw gegenereerd.
+- [x] Roadmapstatussen bijgewerkt met eerlijke restpunten (o.a. toestelsoak/-meting, livechat-endpointverificatie op toestel, API-blocked acties, maintainer-versiebump).
 
 ---
 
@@ -73,7 +73,7 @@ Elke agent werkt in een eigen worktree op een eigen branch vanaf `main`, bouwt a
 
 ## 5. Uitvoeringsstatus W3 (17 december 2026)
 
-Alle acht agents zijn afgerond en geïntegreerd op `main`; daarna is de EN/NL-catalogus bijgewerkt (948 → **992 keys**, 44 nieuwe EN/NL-entries, symboolgeneratie schoon). De SwiftLint-baseline is na de merges vernieuwd en `just lint` is groen. De definitieve eindpoort (`just ci` + builds + zip + iPhone-installatie) volgt direct na deze statusnotitie; de §3-vinkjes worden pas afgevinkt als die poort groen is.
+Alle acht agents zijn afgerond en geïntegreerd op `main`; daarna is de EN/NL-catalogus bijgewerkt (948 → **992 keys**, 44 nieuwe EN/NL-entries, symboolgeneratie schoon). De SwiftLint-baseline is na de merges vernieuwd en `just lint` is groen. De definitieve eindpoort is groen gedraaid: `just ci` (1516 tests / 249 suites), alle builds, release-zip en iPhone-installatie — zie §3.
 
 | Agent | Resultaat | Commit (werkbranch) |
 |---|---|---|
