@@ -102,12 +102,13 @@ final class AudioTrackManager {
     func loadAudioTracks(from item: AVPlayerItem) {
         Task { [weak self] in
             guard let self else { return }
-            let asset = item.asset
             // Fix #126: HLS variant playlists (loaded when quality changes) expose only
             // one audio rendition. The previous guard `count > 1` silently exited,
             // leaving no audio option selected → silent video after a quality switch.
             // Use `!isEmpty` so a single-track manifest still gets its track applied.
-            let group = try? await asset.loadMediaSelectionGroup(for: .audible)
+            let assetBox = UncheckedSendableBox(value: item.asset)
+            let groupBox = await Self.loadAudibleSelectionGroup(from: assetBox)
+            let group = groupBox.value
             let groupDesc = group.map { "\($0.options.count) option(s)" } ?? "nil"
             playerLog.notice("AudioTrackManager: loadMediaSelectionGroup=\(groupDesc)")
             guard let group, !group.options.isEmpty else { return }
@@ -277,4 +278,21 @@ final class AudioTrackManager {
             )
         }
     }
+
+    // MARK: - Nonisolated loading
+
+    /// Runs AVFoundation's nonisolated async load off the main actor and returns the
+    /// non-Sendable selection group wrapped in a Sendable box.
+    private nonisolated static func loadAudibleSelectionGroup(
+        from assetBox: UncheckedSendableBox<AVAsset>
+    ) async -> UncheckedSendableBox<AVMediaSelectionGroup?> {
+        let group = try? await assetBox.value.loadMediaSelectionGroup(for: .audible)
+        return UncheckedSendableBox(value: group)
+    }
+}
+
+/// Transfers non-Sendable AVFoundation values from a nonisolated load helper to the main actor.
+/// Ownership is handed off through the box; no concurrent access occurs after unwrapping.
+private struct UncheckedSendableBox<Value>: @unchecked Sendable {
+    let value: Value
 }
