@@ -221,6 +221,57 @@ final class ThumbnailImageCache: NSObject, NSCacheDelegate, @unchecked Sendable 
 /// waiters still receive the result. The shared task removes its own entry
 /// when it completes (success or failure), so a later call always refetches
 /// rather than joining a stale result.
+/// Resume-once box bridging a waiter continuation to (a) the shared fetch
+/// result and (b) waiter cancellation. Awaiting `entry.task.value` directly
+/// does not respond when the *waiting* task is cancelled (the shared fetch
+/// must keep running for other waiters), so cancellation is raced against
+/// the result here instead.
+private final class CoalescerWaiterBox<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Error>?
+    private var cancelled = false
+    private var finished = false
+
+    func setContinuation(_ continuation: CheckedContinuation<Value, Error>) {
+        lock.lock()
+        if finished {
+            lock.unlock()
+            return
+        }
+        self.continuation = continuation
+        let wasCancelled = cancelled
+        lock.unlock()
+        if wasCancelled {
+            resume(with: .failure(CancellationError()))
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let pending = continuation
+        if pending != nil {
+            continuation = nil
+            finished = true
+        }
+        lock.unlock()
+        pending?.resume(throwing: CancellationError())
+    }
+
+    func resume(with result: Result<Value, Error>) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(with: result)
+    }
+}
+
 actor ThumbnailFetchCoalescer<Key: Hashable & Sendable, Value: Sendable> {
     private struct InFlight {
         let id: UUID
@@ -258,7 +309,21 @@ actor ThumbnailFetchCoalescer<Key: Hashable & Sendable, Value: Sendable> {
                 waiterCounts[key] = count - 1
             }
         }
-        return try await entry.task.value
+        // Race the shared result against THIS waiter's cancellation: a
+        // cancelled waiter surfaces CancellationError promptly while the
+        // shared fetch keeps running for the remaining waiters.
+        let box = CoalescerWaiterBox<Value>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Value, Error>) in
+                box.setContinuation(continuation)
+                let shared = entry.task
+                Task {
+                    box.resume(with: await shared.result)
+                }
+            }
+        } onCancel: {
+            box.cancel()
+        }
     }
 
     /// Number of shared fetches currently running (diagnostics/tests).
