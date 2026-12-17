@@ -147,6 +147,8 @@ extension AppSettings {
 
     private mutating func resetWatchPage(_ defaults: AppSettings) {
         watchPageShowActions = defaults.watchPageShowActions
+        watchPageActionOrder = defaults.watchPageActionOrder
+        watchPageHiddenActions = defaults.watchPageHiddenActions
         watchPageShowChapters = defaults.watchPageShowChapters
         watchPageShowComments = defaults.watchPageShowComments
         watchPageShowRelated = defaults.watchPageShowRelated

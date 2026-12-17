@@ -4,14 +4,17 @@ import SwiftUI
 
 // MARK: - TOSLiveChatSection
 //
-// Read-only live-chat panel for the watch page. Pure presentation over
-// LiveChatController: fetch is one-shot on first appearance and manual on
-// Refresh/Retry — there is no timer, polling loop, or message composer here.
+// Read-only live-chat panel for the watch page. Presentation over
+// LiveChatController: while visible, the controller polls continuations
+// (YT-07, driven by the parent's onAppear/onDisappear closures); Refresh/
+// Retry still fetch immediately. There is no message composer here.
 
 struct TOSLiveChatSection: View {
     let controller: LiveChatController
     let mint: Color
     let onRefresh: () -> Void
+    var onAppear: () -> Void = {}
+    var onDisappear: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -27,6 +30,8 @@ struct TOSLiveChatSection: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.WatchPage.liveChatSection)
+        .onAppear { onAppear() }
+        .onDisappear { onDisappear() }
     }
 
     private var header: some View {

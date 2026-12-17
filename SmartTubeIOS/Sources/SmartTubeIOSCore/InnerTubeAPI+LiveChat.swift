@@ -292,6 +292,49 @@ extension InnerTubeAPI {
         return nil
     }
 
+    /// Server-suggested wait before the next poll, from
+    /// `timedContinuationData.timeoutMs` (preferred) or
+    /// `nextContinuationData.timeoutMs` inside the page's `continuations`
+    /// array, or directly on the `liveChatContinuation` dict. Defensive:
+    /// accepts numbers and numeric strings; result clamped by `LiveChatPage`.
+    /// Returns `nil` when no usable value is present.
+    private func pollIntervalMs(in live: [String: Any]) -> Int? {
+        let continuations = live["continuations"] as? [[String: Any]] ?? []
+        for key in ["timedContinuationData", "nextContinuationData"] {
+            for entry in continuations {
+                if let data = entry[key] as? [String: Any],
+                    let value = parsePollTimeoutMs(data["timeoutMs"] ?? data["timeout"])
+                {
+                    return value
+                }
+            }
+            if let data = live[key] as? [String: Any],
+                let value = parsePollTimeoutMs(data["timeoutMs"] ?? data["timeout"])
+            {
+                return value
+            }
+        }
+        return nil
+    }
+
+    private func parsePollTimeoutMs(_ raw: Any?) -> Int? {
+        guard let raw else { return nil }
+        let value: Double?
+        if let string = raw as? String {
+            value = Double(string.trimmingCharacters(in: .whitespacesAndNewlines))
+        } else if let number = raw as? NSNumber {
+            value = number.doubleValue
+        } else if let double = raw as? Double {
+            value = double
+        } else if let int = raw as? Int {
+            value = Double(int)
+        } else {
+            value = nil
+        }
+        guard let value, value.isFinite, value > 0 else { return nil }
+        return LiveChatPage.clampedPollIntervalMs(Int(value.rounded()))
+    }
+
     // MARK: - Live chat page parser
 
     private func parseLiveChatPage(from json: [String: Any]) throws -> LiveChatPage {
@@ -309,10 +352,11 @@ extension InnerTubeAPI {
         let continuation =
             (live["continuations"] as? [[String: Any]]).flatMap { continuationToken(in: $0) }
             ?? findLiveChatToken(in: live, depth: 0)
+        let pollIntervalMs = pollIntervalMs(in: live)
         liveLog.debug(
-            "parseLiveChatPage messages=\(messages.count, privacy: .public) continuation=\(continuation != nil, privacy: .public)"
+            "parseLiveChatPage messages=\(messages.count, privacy: .public) continuation=\(continuation != nil, privacy: .public) pollIntervalMs=\(pollIntervalMs != nil, privacy: .public)"
         )
-        return LiveChatPage(messages: messages, continuation: continuation)
+        return LiveChatPage(messages: messages, continuation: continuation, pollIntervalMs: pollIntervalMs)
     }
 
     private func findLiveChatContinuation(

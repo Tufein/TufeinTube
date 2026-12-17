@@ -68,14 +68,30 @@ public struct LiveChatMessage: Sendable, Identifiable, Equatable {
 // MARK: - LiveChatPage
 
 /// One read-only page of live-chat messages. `continuation` is the token for the
-/// next read; this client deliberately does not auto-poll — the watch page uses
-/// manual refresh / one-shot tasks only.
+/// next read and `pollIntervalMs` is the server-suggested wait before using it
+/// (from `timedContinuationData`/`nextContinuationData`), clamped to
+/// `minPollIntervalMs...maxPollIntervalMs`. `nil` means the server did not say;
+/// callers fall back to their own default interval.
 public struct LiveChatPage: Sendable, Equatable {
     public let messages: [LiveChatMessage]
     public let continuation: String?
+    public let pollIntervalMs: Int?
 
-    public init(messages: [LiveChatMessage], continuation: String?) {
+    /// Lower/upper bounds for any server-suggested poll interval. The wide
+    /// server range (some payloads suggest near-zero or multi-minute waits)
+    /// is clamped so a hostile/buggy payload cannot spin or stall polling.
+    public static let minPollIntervalMs = 1_000
+    public static let maxPollIntervalMs = 30_000
+
+    /// Clamps an optional interval into `minPollIntervalMs...maxPollIntervalMs`,
+    /// preserving `nil` (no server suggestion).
+    public static func clampedPollIntervalMs(_ value: Int?) -> Int? {
+        value.map { min(max($0, minPollIntervalMs), maxPollIntervalMs) }
+    }
+
+    public init(messages: [LiveChatMessage], continuation: String?, pollIntervalMs: Int? = nil) {
         self.messages = messages
         self.continuation = continuation
+        self.pollIntervalMs = Self.clampedPollIntervalMs(pollIntervalMs)
     }
 }

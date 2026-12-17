@@ -139,6 +139,15 @@ public struct AppSettings: Codable {
     public var enabledSections: [BrowseSection.SectionType]
     /// When `true` (default), shows the action buttons below the player on the watch page.
     public var watchPageShowActions: Bool
+    /// User-ordered watch-page action bar (YT-04). Always a permutation of
+    /// `WatchPageAction.defaultOrder` after decoding (see `normalizedOrder`):
+    /// duplicates are dropped and any missing actions are appended in default
+    /// relative order, so older/newer persisted data can never break the row.
+    public var watchPageActionOrder: [WatchPageAction]
+    /// Actions hidden from the watch-page action bar (YT-04). Order in this list
+    /// is irrelevant; membership is what matters. The master
+    /// `watchPageShowActions` toggle still gates the whole row.
+    public var watchPageHiddenActions: [WatchPageAction]
     /// When `true` (default), shows chapters on the watch page.
     public var watchPageShowChapters: Bool
     /// When `true` (default), shows comments on the watch page.
@@ -149,6 +158,87 @@ public struct AppSettings: Codable {
     public var watchPageShowSponsorInfo: Bool
     /// When `true` (default), shows the video description block on the watch page.
     public var watchPageShowDescription: Bool
+
+    /// One action in the watch-page action bar (YT-04). Case order is the
+    /// pre-configurability left-to-right order in `TOSWatchPageView.actionRow`:
+    /// like · dislike · share · save · queue · playlist · watch-on-YouTube.
+    public enum WatchPageAction: String, Codable, CaseIterable, Sendable {
+        case like
+        case dislike
+        case share
+        case save
+        case queue
+        case playlist
+        case watchOnYouTube
+
+        /// Today's (default) action order; `allCases` in declaration order.
+        public static var defaultOrder: [WatchPageAction] { allCases }
+
+        /// Human-readable title used by Settings and accessibility labels.
+        public var title: String {
+            switch self {
+            case .like: return "Like"
+            case .dislike: return "Dislike"
+            case .share: return "Share"
+            case .save: return "Save"
+            case .queue: return "Queue"
+            case .playlist: return "Playlist"
+            case .watchOnYouTube: return "Watch on YouTube"
+            }
+        }
+
+        /// Drops duplicates, keeping the first occurrence of each action.
+        public static func deduplicated(_ actions: [WatchPageAction]) -> [WatchPageAction] {
+            var result: [WatchPageAction] = []
+            for action in actions where !result.contains(action) { result.append(action) }
+            return result
+        }
+
+        /// Normalizes a persisted/requested order into a full permutation:
+        /// duplicates dropped (first wins), then any missing known actions
+        /// appended in default relative order. Unknown IDs cannot exist in
+        /// this typed list; a persisted array containing an unknown raw value
+        /// fails decoding wholesale and falls back to `defaultOrder` via
+        /// `safeDecode` in `AppSettings.init(from:)`.
+        public static func normalizedOrder(_ order: [WatchPageAction]) -> [WatchPageAction] {
+            var result = deduplicated(order)
+            for action in allCases where !result.contains(action) { result.append(action) }
+            return result
+        }
+    }
+
+    /// Visible actions in their configured order: `watchPageActionOrder`
+    /// normalized, minus `watchPageHiddenActions`.
+    public var visibleWatchPageActions: [WatchPageAction] {
+        let hidden = Set(watchPageHiddenActions)
+        return WatchPageAction.normalizedOrder(watchPageActionOrder)
+            .filter { !hidden.contains($0) }
+    }
+
+    /// Render items for the action bar. An immediately-adjacent like→dislike
+    /// pair collapses into the original combined pill group; every other
+    /// action renders standalone at its configured position, so reordering
+    /// like and dislike apart (or hiding one) still honours the order.
+    public var watchPageActionRenderItems: [WatchPageActionRenderItem] {
+        Self.renderItems(forVisibleActions: visibleWatchPageActions)
+    }
+
+    public static func renderItems(
+        forVisibleActions visible: [WatchPageAction]
+    ) -> [WatchPageActionRenderItem] {
+        var items: [WatchPageActionRenderItem] = []
+        var index = 0
+        while index < visible.count {
+            if visible[index] == .like, index + 1 < visible.count, visible[index + 1] == .dislike {
+                items.append(.likeDislikeGroup)
+                index += 2
+            } else {
+                items.append(.action(visible[index]))
+                index += 1
+            }
+        }
+        return items
+    }
     /// When `true` (default), action buttons and chapter selections provide haptic feedback.
     public var hapticsEnabled: Bool
     /// When `true` (default), fetches community dislike estimates from Return YouTube
@@ -386,6 +476,14 @@ public struct AppSettings: Codable {
         case comfortable, compact
     }
 
+    /// One row of the watch-page action bar after ordering/visibility is
+    /// applied (YT-04). `.likeDislikeGroup` preserves today's combined
+    /// like/dislike capsule when those two are adjacent in that order.
+    public enum WatchPageActionRenderItem: Equatable, Sendable {
+        case likeDislikeGroup
+        case action(WatchPageAction)
+    }
+
     public struct CaptionStylePreference: Codable, Equatable, Sendable {
         public var size: CaptionSize
         public var backgroundOpacity: Double
@@ -479,6 +577,8 @@ public struct AppSettings: Codable {
         gridColumnsLandscape = 2
         enabledSections = BrowseSection.defaultSections.map(\.type)
         watchPageShowActions = true
+        watchPageActionOrder = WatchPageAction.defaultOrder
+        watchPageHiddenActions = []
         watchPageShowChapters = true
         watchPageShowComments = true
         watchPageShowRelated = true
@@ -611,6 +711,8 @@ extension AppSettings {
         case gridColumnsLandscape
         case enabledSections
         case watchPageShowActions
+        case watchPageActionOrder
+        case watchPageHiddenActions
         case watchPageShowChapters
         case watchPageShowComments
         case watchPageShowRelated
@@ -753,6 +855,14 @@ extension AppSettings {
             [BrowseSection.SectionType].self, forKey: .enabledSections, default: d.enabledSections)
         watchPageShowActions = c.safeDecode(
             Bool.self, forKey: .watchPageShowActions, default: d.watchPageShowActions)
+        // YT-04: absent/legacy data gets today's order; partial/duplicated
+        // persisted orders are normalized into a full permutation.
+        watchPageActionOrder = WatchPageAction.normalizedOrder(
+            c.safeDecode(
+                [WatchPageAction].self, forKey: .watchPageActionOrder, default: d.watchPageActionOrder))
+        watchPageHiddenActions = WatchPageAction.deduplicated(
+            c.safeDecode(
+                [WatchPageAction].self, forKey: .watchPageHiddenActions, default: d.watchPageHiddenActions))
         watchPageShowChapters = c.safeDecode(
             Bool.self, forKey: .watchPageShowChapters, default: d.watchPageShowChapters)
         watchPageShowComments = c.safeDecode(

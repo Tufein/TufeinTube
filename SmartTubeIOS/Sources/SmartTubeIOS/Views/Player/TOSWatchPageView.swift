@@ -197,9 +197,18 @@ struct TOSWatchPageView: View {
             vm?.loadReturnYouTubeDislike()
         }
         .task(id: liveChatTaskID) {
-            guard isLiveVideo, let continuation = liveChatContinuation else { return }
+            // YT-07: the controller owns the polling loop (initial page +
+            // continuation polling with backoff); this task only (re)starts
+            // it per video/continuation and stops it when chat goes away.
+            guard isLiveVideo, let continuation = liveChatContinuation else {
+                liveChat.stopPolling()
+                return
+            }
             let videoId = vm?.videoId ?? currentVideo.id
-            await liveChat.load(videoId: videoId, continuation: continuation, api: api)
+            liveChat.startPolling(videoId: videoId, continuation: continuation, api: api)
+        }
+        .onDisappear {
+            liveChat.stopPolling()
         }
         .sheet(item: $playlistPickerMode) { mode in
             PlaylistPickerSheet(
@@ -263,8 +272,22 @@ struct TOSWatchPageView: View {
         TOSLiveChatSection(
             controller: liveChat,
             mint: mint,
-            onRefresh: { refreshLiveChat() }
+            onRefresh: { refreshLiveChat() },
+            onAppear: { startLiveChatPolling() },
+            onDisappear: { liveChat.stopPolling() }
         )
+    }
+
+    /// (Re)starts continuation polling for the current live video; idempotent
+    /// per video in the controller, so the watch-page `.task` and the chat
+    /// section's appearance can both call it safely.
+    private func startLiveChatPolling() {
+        guard isLiveVideo, let continuation = liveChatContinuation else {
+            liveChat.stopPolling()
+            return
+        }
+        liveChat.startPolling(
+            videoId: vm?.videoId ?? currentVideo.id, continuation: continuation, api: api)
     }
 
     private func refreshLiveChat() {
@@ -435,19 +458,44 @@ struct TOSWatchPageView: View {
 
     // MARK: - Actions
 
+    /// Action bar in the user's configured order (YT-04): iterates
+    /// `watchPageActionRenderItems` (normalized order minus hidden actions;
+    /// an adjacent like→dislike pair collapses to the combined pill group).
+    /// The RYD summary stays below this row in `primaryContent`.
     private var actionRow: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                likeDislikeGroup
-                TOSShareMenu(video: currentVideo, vm: vm)
-                saveButton
-                queueMenu
-                playlistButton
-                openInYouTubeButton
+                ForEach(
+                    Array(store.settings.watchPageActionRenderItems.enumerated()), id: \.offset
+                ) { _, item in
+                    actionView(for: item)
+                }
             }
             .padding(.vertical, 1)
         }
         .scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder
+    private func actionView(for item: AppSettings.WatchPageActionRenderItem) -> some View {
+        switch item {
+        case .likeDislikeGroup:
+            likeDislikeGroup
+        case .action(.like):
+            likeButton(standalone: true)
+        case .action(.dislike):
+            dislikeButton(standalone: true)
+        case .action(.share):
+            TOSShareMenu(video: currentVideo, vm: vm)
+        case .action(.save):
+            saveButton
+        case .action(.queue):
+            queueMenu
+        case .action(.playlist):
+            playlistButton
+        case .action(.watchOnYouTube):
+            openInYouTubeButton
+        }
     }
 
     // MARK: - Description
@@ -1024,54 +1072,78 @@ private extension TOSWatchPageView {
 
     var likeDislikeGroup: some View {
         HStack(spacing: 0) {
-            Button {
-                vm?.like()
-                haptic()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: vm?.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
-                    if let count = likeCountText {
-                        Text(count)
-                            .font(.system(size: 13, weight: .semibold))
-                            .monospacedDigit()
-                    }
-                }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(vm?.likeStatus == .like ? mint : Color.primary)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("tosWatchPage.likeButton")
+            likeButton(standalone: false)
 
             Rectangle()
                 .fill(Color.white.opacity(0.16))
                 .frame(width: 0.8, height: 18)
 
-            Button {
-                vm?.dislike()
-                haptic()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: vm?.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                    if let count = dislikeCountText {
-                        Text(count)
-                            .font(.system(size: 13, weight: .semibold))
-                            .monospacedDigit()
-                    }
-                }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(vm?.likeStatus == .dislike ? mint : Color.primary)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("tosWatchPage.dislikeButton")
+            dislikeButton(standalone: false)
         }
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+    }
+
+    /// Like pill. Inside `likeDislikeGroup` it shares the group's capsule;
+    /// standalone (reordered apart from dislike, or dislike hidden) it gets
+    /// its own capsule like the other action pills.
+    @ViewBuilder
+    func likeButton(standalone: Bool) -> some View {
+        let button = Button {
+            vm?.like()
+            haptic()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: vm?.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
+                if let count = likeCountText {
+                    Text(count)
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(vm?.likeStatus == .like ? mint : Color.primary)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tosWatchPage.likeButton")
+        if standalone {
+            button.standalonePillBackground()
+        } else {
+            button
+        }
+    }
+
+    /// Dislike pill; see `likeButton(standalone:)`.
+    @ViewBuilder
+    func dislikeButton(standalone: Bool) -> some View {
+        let button = Button {
+            vm?.dislike()
+            haptic()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: vm?.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                if let count = dislikeCountText {
+                    Text(count)
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(vm?.likeStatus == .dislike ? mint : Color.primary)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tosWatchPage.dislikeButton")
+        if standalone {
+            button.standalonePillBackground()
+        } else {
+            button
+        }
     }
 
     /// RYD summary under the action pills, honouring the user's ratio style
@@ -1449,6 +1521,15 @@ private extension TOSWatchPageView {
 }
 
 // MARK: - Isolated time-dependent subviews
+
+private extension View {
+    /// Capsule material + border matching `tosActionPill`, for the standalone
+    /// like/dislike pills (YT-04) rendered outside the combined group.
+    func standalonePillBackground() -> some View {
+        background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+    }
+}
 
 fileprivate func tosActionPill(icon: String, label: String?) -> some View {
     HStack(spacing: 5) {
