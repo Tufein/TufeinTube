@@ -6,8 +6,9 @@ advertenties of tracking; de TOS-embed (WKWebView) kan wel YouTube's eigen adver
 tonen (dat wordt op toestel gemeten en de claim wordt daarop afgestemd — zie de roadmap).
 Met o.a.:
 
-> **Roadmap:** zie [`TUFEIN-FEATURE-ROADMAP.md`](TUFEIN-FEATURE-ROADMAP.md) voor de
-> featureplanning per release en [`TUFEIN-ROADMAP.md`](TUFEIN-ROADMAP.md) voor status,
+> **Roadmap:** zie [`TUFEIN-2.0-ROADMAP.md`](TUFEIN-2.0-ROADMAP.md) voor de masterplanning
+> ("Best App Ever"), [`TUFEIN-FEATURE-ROADMAP.md`](TUFEIN-FEATURE-ROADMAP.md) voor de
+> featureplanning/status per release en [`TUFEIN-ROADMAP.md`](TUFEIN-ROADMAP.md) voor
 > kwaliteitslat en risico's.
 
 > **Geen affiliatie:** TufeinTube is een onafhankelijk open-sourceproject en is **niet
@@ -24,10 +25,20 @@ Met o.a.:
 > [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) voor wat lokaal wordt opgeslagen en welke
 > netwerkverzoeken de app doet.
 
-- **SponsorBlock per categorie** instelbaar (zie onderaan), inclusief skip-melding en undo
-- **Google-login**, Picture-in-Picture, Shorts, Home/Abonnementen/Zoeken/Geschiedenis
-- **HLS/DASH-streaming** tot hoge kwaliteit via de InnerTube-API
-- DeArrow-titels, ondertitels/audiotracks
+- **SponsorBlock per categorie** instelbaar (zie onderaan), inclusief skip-melding,
+  undo en report-pariteit op TOS, AVPlayer én Shorts
+- **Meerdere Google-accounts** met accountswitcher, Brand Accounts, per-account Keychain
+  en foreground token-refresh
+- **Live-badges, scheduled staten en read-only livechat** (experimenteel met nette
+  fallback), plus end-cards en een playlist/queue-paneel op de watch page
+- **Picture-in-Picture**, Shorts (mute-persistentie, loop-toggle, pauze-controls),
+  Home/Abonnementen/Zoeken/Geschiedenis, **kanaalzoeken/ bell-menu**, **playlist
+  drag-reorder/cover/omschrijving** en comments met pinned/creator/hearted-badges
+- **Upload-meldingen** (opt-in) met permissie-UI, per-kanaal mute-overzicht en
+  BGAppRefreshTask-achtergrondplanning
+- **HLS/DASH-streaming** (AVPlayer op tvOS/macOS) en TOS-embed (standaard op iOS),
+  custom speeds/per-kanaal snelheid, slaaptimer, AirPlay-kiezer en 2-koloms iPad-watch page
+- DeArrow-titels/thumbnails, ondertitels/audiotracks (waar embed/AVPlayer het toelaat)
 
 **Nuance over downloads:** downloads zijn standaard **niet** gecompileerd.
 `ENABLE_DOWNLOADS` staat nergens aan (de downloadcode zit achter `#if ENABLE_DOWNLOADS`),
@@ -128,27 +139,27 @@ uitgangspunt.
   haptics bij Like/Dislike.
 - **Abonneren/afmelden:** in-app subscribe/afmelden op de kanaalpagina en
   watch page, met de echte abonneestatus uit YouTube en rollback bij een
-  fout. (De bel-instellingen volgen later; zie de roadmap.)
-- **Comments met paginering, replies, likes en sortering:** op de watch
-  page kun je meer reacties laden dan de eerste pagina, reply-threads
-  openen/verbergen, reacties en antwoorden liken/unliken en sorteren op
-  Top of Nieuwste (met echte like-counts).
+  fout. Kanaal- en watch-page-belmenu's persisteren een lokale mute-keuze
+  (`ChannelNotificationSeenStore`), die ook door uploadmeldingen wordt gehonoreerd.
+- **Comments met paginering, replies, likes, dislikes, sortering en plaatsen:** op de
+  watch page kun je meer reacties laden, reply-threads openen/verbergen, liken/disliken,
+  sorteren en zelf reageren; pinned/creator/hearted-badges en retry-states zijn
+  toegevoegd. Edit/delete/pin-acties wachten nog op geverifieerde InnerTube-payloads.
 - **Kanaaltabs:** Videos, Shorts, Live, Playlists en About op de
   kanaalpagina; playlistkaarten openen in de playlistweergave en About
   toont de volledige beschrijving en statistieken.
 - **Playlistbeheer:** nieuwe privéplaylist maken (met de huidige video),
-  en bestaande playlists hernoemen of verwijderen via het menu in de
-  playlist-picker; Watch Later/Liked Videos zijn beschermd. Volgorde
-  wijzigen doe je met Move Up/Move Down in je eigen playlists. Lege
-  playlists maak je met de +-knop in Library (tab Playlists); hernoemen/
-  verwijderen kan ook vanuit de playlistweergave zelf.
+  bestaande playlists hernoemen/verwijderen, multi-video add, cover/titel/omschrijving
+  tonen en volgorde wijzigen met drag-reorder (`Reorder`-modus) of Move Up/Move Down;
+  Watch Later/Liked Videos zijn beschermd. Lege playlists maak je met de +-knop in
+  Library (tab Playlists); hernoemen/verwijderen kan ook vanuit de playlistweergave.
 - **Reacties plaatsen:** top-level reacties en antwoorden plaatsen vanaf
   de watch page (met foutmelding als YouTube weigert).
 - **Speler-details:** seek-intervallen instelbaar (ook op iOS), snelheid
   per kanaal onthouden, en datumlabels in de systeemtaal (EN/NL).
-- **Nederlands + Engels:** de UI-stringcatalogus is tweetalig gevuld
-  (Nederlands automatisch vertaald; native review en datumlabels volgen).
-  De app volgt de systeemtaal.
+- **Nederlands + Engels:** de UI-stringcatalogus bevat nu **948 keys** met EN + NL
+  (inclusief alle W2-schermen; Nederlands deels automatisch vertaald — native review
+  blijft mensenwerk). De app volgt de systeemtaal en relatieve datums zijn locale-bewust.
 - **SponsorBlock-tijdlijn & About-branding:** op de watch page staat een
   gekleurde SponsorBlock-tijdlijn boven de hoofdstukken (kleur per categorie,
   tikken springt naar dat punt of naar het segment; te verbergen via
@@ -175,6 +186,19 @@ uitgangspunt.
   **Instellingen > Player > Keep Screen On While Playing** houdt het scherm
   wakker tijdens afspelen, en **Instellingen > Watch Page > Show Description**
   verbergt desgewenst het beschrijvingsblok.
+
+## W2-ronde — "Best App Ever" (17 december 2026)
+
+In deze ronde zijn o.a. toegevoegd: multi-account/switcher, achtergrond-uploadmeldingen
+met permissie- en kanaalbeheer, live-badges/read-only livechat/DVR-seek, end-cards en
+playlist/queue-paneel op de watch page, kanaalzoeken/bell/header-links, persistente
+feedfeedback, playlist drag-reorder/header, comment-badges/retry, SponsorBlock-pariteit
+(undo/report) op alle spelers, Shorts mute/loop/pauze-controls, TOS custom speeds/AirPlay/
+DeArrow, iPad 2-koloms watch page, breed toegankelijke empty/error/offline-states,
+veilige diagnostics/Service Health/performance-signposts, App Group-vrije Share/Siri-
+deeplinks en widget-snapshots. Zie `TUFEIN-2.0-ROADMAP.md` en `TUFEIN-FEATURE-ROADMAP.md`
+§11 voor de volledige status en eerlijke restpunten (TOS-embedbeperkingen, API-blocked
+acties, versiebump in Xcode UI, toestel-rooktest/soak).
 
 ## Vereisten
 

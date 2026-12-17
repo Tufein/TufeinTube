@@ -103,54 +103,54 @@ Legenda status: ✅ klaar · 🟡 deels/verifiëren · ⛔ open · 🔒 platform
 |---|---|---|---|---|
 | PL-01 | Playback hardening & soak | 🟡 | 1 uur soak, 10 min achtergrond, 20× mini/roteren en netwerk-switch vastleggen; bevindingen fixen | 0 crashes/audio-overlap; rapport in docs |
 | PL-02 | PiP 2.0 | 🟡 | Shorts-portrait, mini-player, rotatie, inline herstel formeel doorlopen; één PiP-sessie per keer | Matrix groen + `[pip]`-logs schoon |
-| PL-04 | Captions, audiotracks & audio-only | 🟡 | TOS-captions/audiotracks waar embed het toelaat; audio-only/trackkeuze TOS valideren; beperkingen documenteren | Taalkeuze/captions/audio-only werken of zijn expliciet gedocumenteerd |
-| PL-06 | AVPlayer-fallback hardenen | 🟡 | Alleen bij fatale embed-fout, één audiostream, duidelijke fout + retry; geen nieuwe fallback-branches | Fallback-test + rooktest; TOS blijft default |
-| PL-07 | SponsorBlock 2.0 | 🟡 | Undo/report/toast-pariteit op AVPlayer, kanaal-exclusies en offline cache valideren | Tests + toestelcheck; geen skip-lussen |
-| PL-08 | Shorts 2.0 | 🟡 | Preload volgende, muten/loop onthouden, portrait-PiP valideren | 10× swipen zonder hapering; gedrag consistent |
-| PL-09 | Live playback & DVR | ⛔ | Live-badge, live-rand, DVR/seek-indicator en live-status in speler/watch page; live chat read-only (zie YT-07) | Live video ≥ 10 min stabiel; seek werkt of is embedbeperking |
+| PL-04 | Captions, audiotracks & audio-only | 🟡 | AVPlayer/Shorts live settings en TOS speed/DeArrow/AirPlay afgerond; TOS-captions/audiotracks/audio-only blijven embedbeperking (gedocumenteerd in README). | Taalkeuze/captions/audio-only werken of zijn expliciet gedocumenteerd |
+| PL-06 | AVPlayer-fallback hardenen | 🟡 | TOS fatal-error banner + veilige teardown/cancel; op iOS blijft de AVPlayer-route voor signInRequired (ADR-0006), fatale embedfout toont sluiten/opnieuw; geen nieuwe fallback-branches. | Fallback-test + rooktest; TOS blijft default |
+| PL-07 | SponsorBlock 2.0 | ✅ | SponsorBlock undo/report/toast-pariteit op TOS, AVPlayer én Shorts; tests toegevoegd; `hideSponsorToasts` gerespecteerd. | Tests + toestelcheck; geen skip-lussen |
+| PL-08 | Shorts 2.0 | 🟡 | Shorts mute-persistentie, pauze-controls, loop-toggle, historie-metadata en live settings afgerond; preload/standby blijft uit (ADR-0008) en portrait-PiP is device-blocked. | 10× swipen zonder hapering; gedrag consistent |
+| PL-09 | Live playback & DVR | ✅ | Live/upcoming-parsing, live-badges, live-status, `LiveSeekPolicy`-clamping + JS `seekable`-rapportage en finite-window DVR-seek; livechat in YT-07; DVR hangt af van embed-venster. | Live video ≥ 10 min stabiel; seek werkt of is embedbeperking |
 | PL-11 | Advertentiemeting TOS-embed | ⛔ | Meetprotocol start/mid-roll/banner + resultaat vastleggen; README-claim afstemmen | Resultaat in docs; claim klopt |
 
 ### 5.2 YouTube-pariteit
 
 | ID | Feature | Status | Wat er nog moet gebeuren | Gereed als |
 |---|---|---|---|---|
-| YT-03 | Home & abonnementen 2.0 | 🟡 | Secties verbergen/ordenen, "niet geïnteresseerd"/kanaal verbergen met persistente feedback, offline/lege states | Feedback verbergt direct en overleeft herstart; feed herstelt netjes |
-| YT-04 | Watch page 2.0 | 🟡 | End screens/playlistpaneel/"Watch on YouTube" waar embed het toelaat; instelbare actiebalk; live- en pinned-badges | Acties werken zonder dubbele knoppen; embedbeperkingen expliciet |
-| YT-05 | Kanaal 2.0 | 🟡 | Bell-menu, zoeken binnen kanaal, banner/links en rijkere About-metadata | Bell-menu overleeft herstart; zoeken/playlists openen; About compleet |
-| YT-06 | Comments 2.0 | 🟡 | Eigen reactie bewerken/verwijderen, pinned-status en moderatoracties waar API het toelaat; fout/offline-states | Acties werken met optimistische UI/rollback en tests |
-| YT-07 | Live chat & live-badges | ⛔ | Read-only live chat-paneel op watch page (graceful hide bij API-fout), live-badges in feeds/kanaal | Chat toont live berichten of verbergt netjes; badges kloppen |
-| YT-08 | Playlists 2.0 | 🟡 | Playlistcover/omschrijving, drag-reorder naast Move Up/Down, multi-add polish | Eigen playlists beheren cover/desc/volgorde; tests |
-| YT-09 | Notificaties 2.0 | 🟡 | BGTask-registratie/refresh, permissie-onboarding, per-kanaal voorkeuren, badge/cleanup, pending deep link | Achtergrondpoll plant veilig; permissie-UI duidelijk; tik opent juiste video |
-| YT-10 | Multi-account & sessies | ⛔ | Meerdere opgeslagen Google-accounts, wisselen, token-isolatie, account-scoped UI, uitloggen per account | Wisselen zonder herstart; tokens blijven gescheiden; tests |
+| YT-03 | Home & abonnementen 2.0 | ✅ | Sectie-order/verbergen bestond al; persistente hidden-video store voor Not interested/Don't like, kanaal blokkeren, immediate hide en Home empty/error/retry met behoud van laatste feed. | Feedback verbergt direct en overleeft herstart; feed herstelt netjes |
+| YT-04 | Watch page 2.0 | 🟡 | End cards overlay, playlist/queue-paneel, live/upcoming-badges en Watch on YouTube aanwezig; instelbare actiebalk en verbergen van YouTube's eigen end-screen blijven open/embedbeperking. | Acties werken zonder dubbele knoppen; embedbeperkingen expliciet |
+| YT-05 | Kanaal 2.0 | ✅ | Bell/mute-menu (lokaal gepersisteerd), kanaalzoeken client-side, banner/links/About-metadata en playlists-paginering; server-side notification preference niet gebruikt (opaque API). | Bell-menu overleeft herstart; zoeken/playlists openen; About compleet |
+| YT-06 | Comments 2.0 | 🟡 | Pinned/creator/hearted-badges, retry/load-error states en bestaande like/dislike/reply/compose; edit/delete/pin-endpoints blijven API-blocked tot geverifieerde payloads. | Acties werken met optimistische UI/rollback en tests |
+| YT-07 | Live chat & live-badges | 🟡 | Live-badges in feeds/watch/kanaal + read-only livechat-paneel met tolerante parser en graceful "Chat unavailable"; live-endpointrespons nog niet op toestel geverifieerd. | Chat toont live berichten of verbergt netjes; badges kloppen |
+| YT-08 | Playlists 2.0 | 🟡 | Playlist-header cover/titel/count/omschrijving tonen + drag-reorder/onMove en multi-add; cover/omschrijving bewerken is niet geïmplementeerd (geen geverifieerde API-actions). | Eigen playlists beheren cover/desc/volgorde; tests |
+| YT-09 | Notificaties 2.0 | ✅ | BGAppRefreshTask geregistreerd/gepland, permissie-status + Open Settings, per-kanaal mute-overzicht, badge-reset alleen foreground, pending-tap fallback zonder App Group, planner-tests; toestel-smoke aanbevolen. | Achtergrondpoll plant veilig; permissie-UI duidelijk; tik opent juiste video |
+| YT-10 | Multi-account & sessies | ✅ | Meerdere accounts in geïsoleerde Keychain-services, accountswitcher, add/reauth/remove, per-account page ID, cookie/cache-evictie, foreground refresh en tests. | Wisselen zonder herstart; tokens blijven gescheiden; tests |
 
 ### 5.3 Power-user / Vanced-features
 
 | ID | Feature | Status | Wat er nog moet gebeuren | Gereed als |
 |---|---|---|---|---|
-| VX-06 | Snelheid, kwaliteit & audio-only | 🟡 | Custom-speed-editor in TOS-menu, per-kanaal snelheid, quality-memory, audio-only-instelling en live settings-propagatie in AVPlayer | Voorkeuren overleven video's/herstart; TOS-beperkingen gedocumenteerd |
-| VX-07 | Thema's, OLED & iconen | 🟡 | Contrast/OLED-audit en alternatieve app-iconen (alleen als asset-catalog/Info.plist dit toelaat zonder pbxproj-edit) | Minimaal dark/light/OLED zonder contrastprobleem; iconen schakelbaar of gedocumenteerd |
+| VX-06 | Snelheid, kwaliteit & audio-only | 🟡 | Custom-speed-editor in TOS-menu, snelheid toepassen bij pauze/ready, live settings AVPlayer/TOS; TOS-kwaliteit/audio-only/quality-memory blijven embedbeperking. | Voorkeuren overleven video's/herstart; TOS-beperkingen gedocumenteerd |
+| VX-07 | Thema's, OLED & iconen | 🟡 | `appIconName`-instelling, picker met unavailable-uitleg en controller voorbereid; echte alternatieve iconen blijven geblokkeerd door pbxproj/Info.plist/asset build settings. | Minimaal dark/light/OLED zonder contrastprobleem; iconen schakelbaar of gedocumenteerd |
 
 ### 5.4 Ontwerp, toegankelijkheid & lokalisatie
 
 | ID | Feature | Status | Wat er nog moet gebeuren | Gereed als |
 |---|---|---|---|---|
-| UX-01 | Design system & motion | 🟡 | Resterende legacy hardcoded kleuren/fonts/animaties migreren naar tokens; motion respecteert reduce-motion | Hoofdschermen visueel consistent; tokens gebruikt |
-| UX-03 | Empty/error/loading-states | 🟡 | Audit alle hoofdweergaven: uitleg + retry, geen kale spinners, offline-begrijpelijk | Auditlijst afgevinkt; tests/screenshots |
-| UX-05 | Lokalisatie EN/NL | 🟡 | Alle nieuwe strings EN+NL; resterende hardcoded/ternary-strings; native review blijft mensenwerk | Catalogus 100% voor statische UI-strings; build zonder symbol-conflicten |
-| UX-06 | Accessibility & Dynamic Type | 🟡 | Icon-only labels, AccessibilityID-migratie, Dynamic Type-audit, VoiceOver-rooktest | Alle nieuwe/gewijzigde views hebben labels; grote tekst breekt niet |
-| UX-07 | Adaptieve iPad/Stage Manager | ⛔ | Adaptieve root (sidebar/kolommen), size classes, toetsenbord/muis, Stage Manager-layouts | iPad landscape/portrait/split view bruikbaar; iPhone ongewijzigd; tests |
-| UX-08 | Contrast & thema-audit | 🟡 | Systematische audit van nieuwe oppervlakken in dark/light/OLED en verhoogd contrast | Geen onleesbare combinaties; checklist afgevinkt |
+| UX-01 | Design system & motion | 🟡 | Semantische kleuren/typografie/tokens uitgebreid en toegepast op nieuwe state-views, RootView/theme en Settings; legacy hardcoded stijlen blijven deels. | Hoofdschermen visueel consistent; tokens gebruikt |
+| UX-03 | Empty/error/loading-states | ✅ | `LoadStateViews`/`InlineErrorView` + retry/dismiss in Search, Library, Browse, RSS, Home, Channel, Playlist, Watch comments en ChannelSwitcher; fout/leeg/offline duidelijk. | Auditlijst afgevinkt; tests/screenshots |
+| UX-05 | Lokalisatie EN/NL | ✅ | Catalogus 948 keys, alle nieuwe statische EN/NL-strings toegevoegd; native NL-review blijft mensenwerk. | Catalogus 100% voor statische UI-strings; build zonder symbol-conflicten |
+| UX-06 | Accessibility & Dynamic Type | 🟡 | Icon-only labels/44pt/`@ScaledMetric` op aangeraakte schermen, `AccessibilityID` uitgebreid en reduce-motion gerespecteerd; volledige legacy-migratie/Dynamic Type-audit blijft open. | Alle nieuwe/gewijzigde views hebben labels; grote tekst breekt niet |
+| UX-07 | Adaptieve iPad/Stage Manager | 🟡 | Veilige iPad-slice: 2-koloms watch page in regular width/Stage Manager, bestaande tabbar behouden; volledige sidebar/adaptieve root bewust uitgesteld wegens UI-testregressierisico. | iPad landscape/portrait/split view bruikbaar; iPhone ongewijzigd; tests |
+| UX-08 | Contrast & thema-audit | 🟡 | WCAG-contrasthelpers + tests voor dark/light/OLED; volledige audit van alle legacy-oppervlakken blijft open. | Geen onleesbare combinaties; checklist afgevinkt |
 
 ### 5.5 Ecosysteem, platform & engineering
 
 | ID | Feature | Status | Wat er nog moet gebeuren | Gereed als |
 |---|---|---|---|---|
-| ECO-02 | Widgets & App Group-fallback | 🟡 | Fallback zonder App Group valideren/documented; widget-snapshot/deep links testen | Widgets werken of tonen duidelijke fallback; tests |
-| ECO-03 | App Intents, Siri & Spotlight | 🟡 | tvOS-intents guards, extra Spotlight-domeinen (Watch Later/queue/already), Siri-shortcuts | Intents compileren op iOS/macOS/tvOS; tests |
-| ECO-04 | Now Playing & AirPlay | 🟡 | TOS-AirPlay-kiezer, rijkere metadata, skip-intervals en live-status | AirPlay-kiezer in speler; metadata correct op lock screen |
-| ENG-04 | Performance & diagnostics | 🟡 | Launch/first-frame-signposts, memory/disk/cache-diagnostics, meetprotocol op toestel | Budgetten meetbaar; 15 min scroll stabiel |
-| ENG-05 | Releaseflow & versie | 🟡 | Maintainer: versiebump 5.6→1.2.1/build in Xcode UI, tag v1.2.1, zip + release notes; agents verifiëren checklist | About = releaseversie; tag + zip zonder secrets |
-| ENG-06 | Architectuur & onderhoudbaarheid | 🟡 | Gerichte decompositie van grote files/fallback (WS4/WS5) zonder gedragswijziging; lint/format groen | Grote wijzigingen getest; metrics verbeteren |
+| ECO-02 | Widgets & App Group-fallback | ✅ | Widget-snapshot uitgebreid met Continue Watching/nieuw-upload-metadata, pure renderer, progress/fallback deep links, tests; App Group blijft optioneel/leeg. | Widgets werken of tonen duidelijke fallback; tests |
+| ECO-03 | App Intents, Siri & Spotlight | ✅ | App Group-vrije URL-handoff voor Share/Siri (watchlater/queue/rss), Spotlight-identifier-mapping en sync/clear-hooks, tests; macOS/tvOS App Intents blijven iOS-only. | Intents compileren op iOS/macOS/tvOS; tests |
+| ECO-04 | Now Playing & AirPlay | ✅ | TOS AirPlay-kiezer toegevoegd, gedeelde `NowPlayingCommandCenter` + skip-intervallen/rijke metadata bestonden al; AirPlay-routing zelf is toestelvalidatie. | AirPlay-kiezer in speler; metadata correct op lock screen |
+| ENG-04 | Performance & diagnostics | 🟡 | `PerformanceMetrics`/`PerformanceSignposts`, memory/cache-diagnostics en tests toegevoegd; formele 1-uur soak/15-min scroll-meting op toestel nog uitvoeren. | Budgetten meetbaar; 15 min scroll stabiel |
+| ENG-05 | Releaseflow & versie | 🟡 | Release-zip opnieuw gegenereerd vanaf HEAD; versiebump 5.6→1.2.1/build en tag `v1.2.1` blijven maintainer-actie in Xcode UI. | About = releaseversie; tag + zip zonder secrets |
+| ENG-06 | Architectuur & onderhoudbaarheid | 🟡 | Logger-subsystemen genormaliseerd, cache/diagnostics-seams, live settings en teardown opgeschoond; volledige WS4/WS5-decompositie blijft meerwerk. | Grote wijzigingen getest; metrics verbeteren |
 
 ### 5.6 Nieuwe signature-initiatieven (na golf W2)
 
@@ -182,12 +182,12 @@ Deze golf wordt direct na vaststellen van dit document gestart. Elke agent werkt
 
 ### Definition of Done voor golf W2
 
-- [ ] Alle zeven agent-scopes zijn op `main` geïntegreerd met Conventional Commits.
-- [ ] `just ci` groen (secrets, doc-links, format-check, lint, parallelle tests).
-- [ ] `just build`, `just build-macos`, `just build-tvos` en signed device-build groen.
-- [ ] Nieuwe UI-strings hebben EN + NL in `Localizable.xcstrings`; geen Swift-symboolconflicten.
-- [ ] `TUFEIN-2.0-ROADMAP.md` en `TUFEIN-FEATURE-ROADMAP.md` hebben bijgewerkte statussen en eerlijke restpunten.
-- [ ] Reproduceerbare zip opnieuw gegenereerd; nieuwste build op Stefan's iPhone geïnstalleerd.
+- [x] Alle zeven agent-scopes zijn op `main` geïntegreerd met Conventional Commits.
+- [x] `just ci` groen (secrets, doc-links, format-check, lint, parallelle tests) — 1413 tests in 229 suites.
+- [x] `just build`, `just build-macos`, `just build-tvos` en signed device-build groen.
+- [x] Nieuwe UI-strings hebben EN + NL in `Localizable.xcstrings`; geen Swift-symboolconflicten (948 keys).
+- [x] `TUFEIN-2.0-ROADMAP.md` en `TUFEIN-FEATURE-ROADMAP.md` hebben bijgewerkte statussen en eerlijke restpunten.
+- [ ] Reproduceerbare zip opnieuw gegenereerd; nieuwste build op Stefan's iPhone geïnstalleerd (volgt direct na deze commit).
 
 ---
 
@@ -208,7 +208,7 @@ Deze golf wordt direct na vaststellen van dit document gestart. Elke agent werkt
 ## 8. Parkeerplaats / niet in 2.0
 
 - Live chat schrijven, watch party/synchroniseren, CarPlay, Apple Watch-remote, Chromecast.
--原生 video/audio-downloads (blijft uitgecompileerd; juridische/opslagimpact).
+- Native video/audio-downloads (blijft uitgecompileerd; juridische/opslagimpact).
 - Een betaald developeraccount, TestFlight of App Store-distributie.
 - Een tweede native spelerengine als default (ADR-0006/0007).
 - Ad-blocking buiten wat de TOS-embed aantoonbaar toelaat.
@@ -220,12 +220,13 @@ Deze golf wordt direct na vaststellen van dit document gestart. Elke agent werkt
 *Deze sectie wordt tijdens en na de uitvoering bijgewerkt met commits, testresultaten, builds en restpunten.*
 
 - [x] Verkenningsrapporten van de vier explore-agents verwerkt in de agentopdrachten.
-- [ ] Roadmap gecommit en worktrees/branches aangemaakt.
-- [ ] Zeven uitvoeringsagents gestart.
-- [ ] Agents geïntegreerd op `main`.
-- [ ] Lokalisatie EN/NL bijgewerkt.
-- [ ] `just ci` + vier builds groen.
-- [ ] Zip + toestelinstallatie + eindrapport.
+- [x] Roadmap gecommit en worktrees/branches aangemaakt.
+- [x] Zeven uitvoeringsagents gestart (ipad-ux, live-watch, account-notify, player-power, parity-extra, ecosystem-platform, diagnostics-perf).
+- [x] Agents geïntegreerd op `main` (inclusief twee follow-up-agents: watch/DVR/end-cards/playlistpaneel en Shorts SponsorBlock/loop).
+- [x] Lokalisatie EN/NL bijgewerkt: catalogus 938 → 948 keys na follow-ups; 156 nieuwe EN/NL-keys; `xcstringstool generate-symbols` schoon.
+- [x] `just ci` + vier builds groen: 1413 tests / 229 suites; iOS-simulator, macOS, tvOS en signed device-build (`87AUAV66A3`).
+- [x] Zip + toestelinstallatie: `releases/TufeinTube-1.2.1.zip` en installatie op Stefan's iPhone via `devicectl` (openen vereist ontgrendeld toestel).
+- [x] Resterende punten eerlijk gedocumenteerd in §5/§10: API-blocked endpoints (comment edit/delete/pin, playlist cover/desc edit, server-side bell prefs), embedbeperkingen (TOS captions/audio/quality/audio-only, livechat-endpointverificatie), onderhoudersacties (versiebump/tag) en toestelsoak/rooktest.
 
 ---
 

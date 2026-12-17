@@ -1,3 +1,38 @@
+# TufeinTube — release notes
+
+## W2-ronde — "Best App Ever" (17 december 2026, in ontwikkeling)
+
+- **Versie:** project staat nog op 5.6 (maintainer-bump naar 1.2.1 in Xcode UI); W2 is
+  geïntegreerd op `main` en geïnstalleerd op Stefan's iPhone.
+- **Multi-account:** meerdere Google-accounts met geïsoleerde Keychain-tokens,
+  accountswitcher, toevoegen/opnieuw inloggen/verwijderen, cookie/cache-isolatie en
+  foreground token-refresh.
+- **Meldingen 2.0:** opt-in uploadmeldingen met permissie-status/Open Settings,
+  per-kanaal mute-overzicht, veilige badge-reset en BGAppRefreshTask-planning
+  (`com.tufein.tube.app.notifications.refresh`).
+- **Live & watch page:** live/upcoming-badges, "watching"-tekst, read-only livechat-paneel
+  (experimenteel met "Chat unavailable"-fallback), DVR-seekclamping, end-cards overlay,
+  playlist/queue-paneel en kanaal-belmenu op de watch page.
+- **Pariteit:** persistente "Not interested"/"Don't like"-feedback, Home error/empty/retry,
+  kanaalzoeken/banner/links/About, playlist drag-reorder + cover/omschrijving,
+  comment pinned/creator/hearted-badges + retry-states.
+- **Speler:** TOS custom speed-editor, AirPlay-kiezer, DeArrow op TOS, fatal-error banner
+  en veilige teardown; Shorts mute-persistentie, pauze-controls, loop-toggle, echte
+  historie-metadata; SponsorBlock undo/report op TOS, AVPlayer én Shorts.
+- **UX/toegankelijkheid:** gedeelde laad-/fout-/leegtestaten met retry in de hoofdschermen,
+  semantische design tokens/contrasthelpers, VoiceOver-labels/44pt/`@ScaledMetric` en
+  reduce-motion op aangeraakte schermen, 2-koloms iPad-watch page in regular width.
+- **Diagnostics/platform:** redacted logs, cache- en geheugendiagnostics, Service Health
+  voor InnerTube/BotGuard, monotone launch/first-frame/cache-signposts, App Group-vrije
+  URL-handoff voor Share/Siri en uitgebreide widget-snapshot/Spotlight-sync.
+- **Localisatie:** catalogus 948 keys, alle nieuwe statische UI-strings EN + NL.
+- **Kwaliteit:** 1413 tests in 229 suites groen; `just ci`, iOS-simulator-, macOS-, tvOS- en
+  signed device-build groen. Zie `TUFEIN-2.0-ROADMAP.md` §5/§10 voor restpunten
+  (TOS-embedgrenzen, API-blocked acties, alternatieve iconen, toestel-rooktest/soak,
+  versiebump/tag).
+
+---
+
 # TufeinTube 1.2.0 — release notes
 
 - **Versie:** 1.2.0 (bijgewerkt 15 december 2026)

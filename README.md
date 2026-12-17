@@ -40,22 +40,43 @@ not on the App Store or TestFlight.
 ## Features
 
 ### Playback
-- TOS embed player (WKWebView) is the default on iOS, with AVPlayer as fallback;
-  adaptive HLS/DASH streaming and a manual quality picker where the stream path supports
-  it
-- Audio-only mode, Picture-in-Picture (including background/auto-PiP on supported
-  devices), mini-player with background audio, adjustable speed, seek intervals, and
-  sleep timer
+- TOS embed player (WKWebView) is the default and primary player on iOS; adaptive
+  HLS/DASH streaming with a manual quality picker remains on the tvOS / macOS AVPlayer
+  path. See **Known limitations** below for YouTube embed limits.
+- Audio-only mode (AVPlayer), Picture-in-Picture (including background/auto-PiP on
+  supported devices), mini-player with background audio, adjustable and custom speeds
+  (including per-channel speed memory), seek intervals, sleep timer with fade-out, and
+  TOS AirPlay route picker
 - Orientation lock on iPhone, captions/subtitles, multi-track audio selection, and Now
-  Playing metadata
+  Playing metadata; iPad shows a two-column watch page in regular width / Stage Manager
+- SponsorBlock undo/report parity across TOS, AVPlayer and Shorts, with hidden-toast
+  setting respected
 
 ### Content & feeds
 - Home, Subscriptions, Shorts, History, Search, Playlists, Library, and channel pages
   (Videos/Shorts/Live/Playlists/About)
 - Local subscriptions (RSS feeds without a Google account) and local watch history
 - Google OAuth sign-in via the YouTube TV device-code flow, with Brand Account switching
-- Comments with pagination, replies, likes, and sorting; like/dislike, subscribe,
-  playlists, and watch-later support
+  and multiple saved Google accounts with an in-app account switcher
+- Live badges, scheduled/upcoming states and a read-only live chat panel (experimental;
+  hides cleanly when the embed/API does not expose chat)
+- Comments with pagination, replies, likes, dislikes, sorting, composition,
+  pinned/creator/hearted badges, and retry states
+- Persistent feed feedback ("Not interested" / "Don't like" / "Don't recommend channel"),
+  channel search, banner/links/richer About metadata, notification bell menu, and
+  playlist cover/description, drag reorder and multi-add
+- Clear loading, empty, error and retry states across Home, Search, Library, Browse,
+  RSS, Channel, Playlist and Watch pages
+
+### Notifications & integrations
+- Opt-in local upload notifications for subscribed/local channels, including a
+  per-channel mute overview and background refresh scheduling (BGAppRefreshTask;
+  device smoke test still recommended)
+- Safari Web Extension, Share Extension, App Intents/Siri shortcuts, Spotlight indexing
+  and Home Screen widget snapshot (Continue Watching/new-upload metadata); Share/Siri
+  handoff uses URL-encoded routes so it works even without the optional App Group
+- Diagnostics screen with redacted logs, cache/memory summary, Service Health
+  (RYD/SponsorBlock/DeArrow/InnerTube/BotGuard) and monotonic launch/first-frame metrics
 
 ### Ad & sponsor blocking
 - **No first-party ads or tracking SDKs.** The iOS TOS embed can still show YouTube's own
@@ -74,6 +95,23 @@ not on the App Store or TestFlight.
 - **Downloads are not available in normal TufeinTube builds.** The source contains
   download code behind `#if ENABLE_DOWNLOADS`, but `ENABLE_DOWNLOADS` is not enabled in
   the project or build settings, so the Downloads UI is not compiled in.
+
+### Known limitations
+- **TOS embed limits:** YouTube's IFrame player controls quality/ABR, native
+  caption/audio-track menus, audio-only and DVR windows; TufeinTube documents these as
+  embed limitations instead of injecting unverified JS hacks. Live chat is read-only
+  and experimental (falls back to "Chat unavailable" when the shape is unrecognised).
+- **Comment moderation:** edit/delete/pin endpoints are not verified against current
+  InnerTube payloads yet; like/dislike/reply/compose and badges are supported.
+- **Alternate app icons:** the persisted setting and picker are present, but real
+  alternate icon assets/Info.plist/pbxproj build settings still require a maintainer
+  action in Xcode UI (agents must not edit `project.pbxproj`).
+- **App Group:** entitlements stay off for Personal Team signing; widgets use their
+  empty/deep-link fallback and Share/Siri use URL handoff when the shared container is
+  unavailable.
+- **Version:** `project.pbxproj` still has upstream `MARKETING_VERSION = 5.6`; bumping to
+  `1.2.1` and tagging remains a maintainer step in Xcode UI (see
+  [`docs/how-to/release.md`](docs/how-to/release.md)).
 
 ### Platforms
 

@@ -1,34 +1,22 @@
-> status: current (2026-09-11)
+> status: current (2026-12-17)
 
 # Localisation
 
-## Current State (as of May 2026)
+## Current State (as of 17 December 2026)
 
-### Languages
-| Code | Language | Coverage |
-|------|----------|----------|
-| `ar` | Arabic | 99% |
-| `de` | German | 99% |
-| `en` | English (source) | — |
-| `es` | Spanish | 99% |
-| `fr` | French | 99% |
-| `hi` | Hindi | 99% |
-| `id` | Indonesian | 99% |
-| `it` | Italian | 99% |
-| `ja` | Japanese | 99% |
-| `ko` | Korean | 99% |
-| `pt-BR` | Portuguese (Brazil) | 99% |
-| `ru` | Russian | 99% |
-| `sr` | Serbian | 99% |
-| `hr` | Croatian | 99% |
-| `tr` | Turkish | 99% |
-| `zh-Hans` | Chinese (Simplified) | 99% |
-
-**Total keys: 261.** The 3 intentionally untranslated keys are the empty key, `%lld`, and `%lld s` — these are format-specifier-only strings that need no translation.
+- **Catalog:** `SmartTubeIOS/Sources/SmartTubeIOS/Localizable.xcstrings` — **948 keys**.
+- **Engels (source) + Nederlands:** EN is de bron en `nl` is voor vrijwel alle keys
+  gevuld (W2 voegde 156 nieuwe EN/NL-keys toe; de Nederlandse teksten zijn deels
+  automatisch vertaald en verdienen nog een native review).
+- **Overige 15 talen:** oudere, gedeeltelijk gevulde vertalingen (niet bijgewerkt tijdens
+  W2); alleen EN en NL zijn momenteel volledig in scope.
+- **Let op:** `nl` ontbreekt nog in `knownRegions` van `project.pbxproj`; dat is een
+  maintainer-actie in Xcode UI (agents mogen `project.pbxproj` niet bewerken). Test een
+  Nederlandse simulatorrun voordat je NL als volledig runtime-geverifieerd beschouwt.
 
 The strings file lives at:
 ```
-SmartTube/SmartTubeIOS/Sources/SmartTubeIOS/Localizable.xcstrings
+SmartTubeIOS/Sources/SmartTubeIOS/Localizable.xcstrings
 ```
 
 ---
@@ -37,7 +25,7 @@ SmartTube/SmartTubeIOS/Sources/SmartTubeIOS/Localizable.xcstrings
 
 The automation script lives alongside the strings file:
 ```
-SmartTube/SmartTubeIOS/Sources/SmartTubeIOS/translate_strings.py
+SmartTubeIOS/Sources/SmartTubeIOS/translate_strings.py
 ```
 
 It uses Google Translate (via `deep-translator`, no API key required) and correctly protects `%@`, `%lld`, `%d`, `%.2g` format specifiers from being translated or transliterated.
@@ -56,7 +44,7 @@ The venv lives in `/tmp/` so it is wiped on reboot. Re-run the two commands abov
 ### Dry run — preview what would be translated without writing anything
 
 ```bash
-cd SmartTube/SmartTubeIOS/Sources/SmartTubeIOS
+cd SmartTubeIOS/Sources/SmartTubeIOS
 /tmp/loctranslate_venv/bin/python3 translate_strings.py --dry-run
 ```
 
@@ -67,7 +55,7 @@ cd SmartTube/SmartTubeIOS/Sources/SmartTubeIOS
 Run with no flags. The script is **additive only** — it skips any key/language pair that already has a translation.
 
 ```bash
-cd SmartTube/SmartTubeIOS/Sources/SmartTubeIOS
+cd SmartTubeIOS/Sources/SmartTubeIOS
 /tmp/loctranslate_venv/bin/python3 translate_strings.py
 ```
 
@@ -97,7 +85,7 @@ Overwrites every entry for that language, even ones that already exist.
 
 2. Add the language to `knownRegions` in the Xcode project file:
    ```
-   SmartTube/SmartTubeApp/SmartTubeApp.xcodeproj/project.pbxproj
+   SmartTubeApp/SmartTubeApp.xcodeproj/project.pbxproj
    ```
    Find the `knownRegions` block and add the new code:
    ```
@@ -112,7 +100,7 @@ Overwrites every entry for that language, even ones that already exist.
 
 3. Run the script:
    ```bash
-   cd SmartTube/SmartTubeIOS/Sources/SmartTubeIOS
+   cd SmartTubeIOS/Sources/SmartTubeIOS
    /tmp/loctranslate_venv/bin/python3 translate_strings.py
    ```
 
@@ -139,7 +127,7 @@ Xcode will extract it into `Localizable.xcstrings` with an empty `localizations`
 ## Checking coverage
 
 ```bash
-cd SmartTube/SmartTubeIOS/Sources/SmartTubeIOS
+cd SmartTubeIOS/Sources/SmartTubeIOS
 python3 - <<'EOF'
 import json
 with open('Localizable.xcstrings') as f:
