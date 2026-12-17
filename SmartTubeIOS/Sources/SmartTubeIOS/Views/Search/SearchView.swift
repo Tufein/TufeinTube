@@ -1,6 +1,36 @@
 import SmartTubeIOSCore
 import SwiftUI
 
+// MARK: - Regular-width video grid (UX-07)
+
+/// Pure layout decision for the two-column regular-width video grids in
+/// Search and Library (shared by both views; defined once here).
+///
+/// `VideoGridSection` picks its column count from the `isLandscapeLayout`
+/// environment value (window wider than tall, set by `RootView`) and the
+/// user's portrait/landscape column settings. Window aspect is the wrong
+/// signal on iPad: in portrait — or in a wide Stage Manager / split-view
+/// slice of a portrait window — the container is regular-width with room
+/// for two columns, yet the window is not landscape, so the grid fell back
+/// to the portrait column count (1 by default).
+///
+/// - Regular width (`horizontalSizeClass == .regular`): always use the
+///   landscape column count (2 by default), whatever the window aspect.
+/// - Compact width: pass the ambient landscape flag through unchanged, so
+///   iPhone layout is exactly the pre-existing behaviour (portrait window →
+///   portrait columns; landscape window → landscape columns).
+///
+/// Compact-thumbnail list mode is unaffected: `VideoGridSection` ignores
+/// the flag there and keeps its single-column list (an explicit user
+/// setting). The grid keeps its existing identity-reset behaviour on
+/// column changes (see `VideoGridSection`, issue #82), so rotation and
+/// Stage Manager resizes recreate the grid with the correct hit-testing.
+enum RegularWidthLayout {
+    static func usesLandscapeVideoGrid(isRegularWidth: Bool, isLandscapeLayout: Bool) -> Bool {
+        isRegularWidth || isLandscapeLayout
+    }
+}
+
 // MARK: - SearchView
 //
 // Search interface with live suggestions and paginated results.
@@ -10,6 +40,8 @@ public struct SearchView: View {
     @Environment(SearchViewModel.self) private var vm
     @Environment(\.innerTubeAPI) private var api
     @Environment(SettingsStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.isLandscapeLayout) private var isLandscapeLayout
     @State private var selectedVideo: Video?
     @State private var selectedPlaylist: PlaylistInfo?
     @State private var channelDestination: ChannelDestination?
@@ -230,6 +262,16 @@ public struct SearchView: View {
         !vm.results.isEmpty || !vm.channels.isEmpty || !vm.playlists.isEmpty
     }
 
+    /// UX-07: in regular width the results grid uses the landscape column
+    /// count (two columns by default) even in a portrait window; in compact
+    /// width this is the ambient flag, so iPhone layout is unchanged.
+    private var usesLandscapeVideoGrid: Bool {
+        RegularWidthLayout.usesLandscapeVideoGrid(
+            isRegularWidth: horizontalSizeClass == .regular,
+            isLandscapeLayout: isLandscapeLayout
+        )
+    }
+
     private var resultsView: some View {
         let hideShorts = store.settings.hideShorts
         let hideLiveShorts = store.settings.hideLiveShorts
@@ -280,6 +322,7 @@ public struct SearchView: View {
                         },
                         loadMore: vm.loadMore
                     )
+                    .environment(\.isLandscapeLayout, usesLandscapeVideoGrid)
                 }
                 if !displayChannels.isEmpty {
                     sectionHeader("Channels", accessibilityID: AccessibilityID.Search.channelsSection)
@@ -290,6 +333,7 @@ public struct SearchView: View {
                             SearchChannelRow(channel: channel)
                         }
                         .buttonStyle(.plain)
+                        .pointerHoverHighlight()
                         .searchAccessibilityID(AccessibilityID.Search.channel(channel.id))
                         Divider().padding(.leading, 76)
                     }
@@ -306,6 +350,7 @@ public struct SearchView: View {
                             SearchPlaylistRow(playlist: playlist)
                         }
                         .buttonStyle(.plain)
+                        .pointerHoverHighlight()
                         .searchAccessibilityID(AccessibilityID.Search.playlist(playlist.id))
                         Divider().padding(.leading, 108)
                     }

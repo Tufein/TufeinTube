@@ -15,6 +15,23 @@ extension Notification.Name {
     // hideVideoFromFeed and hideChannelFromFeed are defined in SmartTubeIOSCore/FeedFeedbackNotifications.swift
 }
 
+// MARK: - Pointer hover polish (UX-07)
+
+extension View {
+    /// Pointer hover highlight for iPad mouse/trackpad use. `.highlight` only
+    /// responds to pointer input, so touch (iPhone) is unaffected and no
+    /// layout shifts occur; compiled out on tvOS/macOS, where D-pad focus
+    /// scaling and native button hover must stay untouched.
+    @ViewBuilder
+    func pointerHoverHighlight() -> some View {
+        #if os(iOS)
+        hoverEffect(.highlight)
+        #else
+        self
+        #endif
+    }
+}
+
 // MARK: - VideoCardView
 //
 // A card showing a video thumbnail, title, channel and metadata.
@@ -253,6 +270,7 @@ public struct VideoCardView: View {
             }
         #else
         cardContent
+            .pointerHoverHighlight()
             .alert(item: $watchLaterAlert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
             }

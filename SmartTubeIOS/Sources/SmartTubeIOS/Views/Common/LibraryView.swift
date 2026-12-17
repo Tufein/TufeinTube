@@ -13,6 +13,8 @@ public struct LibraryView: View {
     @Environment(\.innerTubeAPI) private var api
     @Environment(SettingsStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.isLandscapeLayout) private var isLandscapeLayout
     @State private var selectedSection: LibrarySection = .subscriptions
     @State private var selectedVideo: Video?
     @State private var selectedPlaylist: Video?
@@ -328,6 +330,7 @@ public struct LibraryView: View {
                                 ? { video in browseVM.removeHistoryItem(videoId: video.id) }
                                 : nil
                         )
+                        .environment(\.isLandscapeLayout, usesLandscapeVideoGrid)
                         // Offset restorer — always present; no-op when restoreOffset is nil.
                         #if os(iOS) || os(tvOS)
                         ScrollOffsetRestorer(targetOffset: restoreOffset) {
@@ -420,6 +423,25 @@ public struct LibraryView: View {
 }
 
 extension LibraryView {
+    /// UX-07: in regular width the Library video grid uses the landscape
+    /// column count (two columns by default) even in a portrait window; in
+    /// compact width this is the ambient flag, so iPhone layout is unchanged.
+    ///
+    /// Deliberately the two-column *grid* variant, not a sections-list +
+    /// content split: a split would swap the whole content subtree whenever
+    /// the size class flips (rotation, Stage Manager), recreating the
+    /// `ScrollView` (breaking its scroll-restoration reader/restorer pair) and the
+    /// Liked/RSS/Downloads subviews with their internal `@State`. The grid
+    /// variant keeps one `ScrollView`, the segmented-picker selection, and
+    /// every accessibility identifier in place; `VideoGridSection` already
+    /// resets its identity when the column flag changes (issue #82).
+    private var usesLandscapeVideoGrid: Bool {
+        RegularWidthLayout.usesLandscapeVideoGrid(
+            isRegularWidth: horizontalSizeClass == .regular,
+            isLandscapeLayout: isLandscapeLayout
+        )
+    }
+
     private var currentBrowseSection: BrowseSection {
         BrowseSection(
             id: selectedSection.id,
@@ -487,6 +509,7 @@ extension LibraryView {
                 channelTitle: ""
             )
         }
+        .pointerHoverHighlight()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(AccessibilityID.Library.currentQueueRow)
@@ -573,6 +596,8 @@ private struct LikedVideosContent: View {
     let onSelect: (Video) -> Void
 
     @Environment(SettingsStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.isLandscapeLayout) private var isLandscapeLayout
     @State private var vm: PlaylistViewModel
 
     init(api: InnerTubeAPI, onSelect: @escaping (Video) -> Void) {
@@ -583,6 +608,15 @@ private struct LikedVideosContent: View {
 
     private var displayVideos: [Video] {
         vm.videos.filter { !store.settings.hideShorts || !$0.isShort }
+    }
+
+    /// UX-07: same regular-width two-column grid decision as the main
+    /// Library content (see `LibraryView.usesLandscapeVideoGrid`).
+    private var usesLandscapeVideoGrid: Bool {
+        RegularWidthLayout.usesLandscapeVideoGrid(
+            isRegularWidth: horizontalSizeClass == .regular,
+            isLandscapeLayout: isLandscapeLayout
+        )
     }
 
     var body: some View {
@@ -618,6 +652,7 @@ private struct LikedVideosContent: View {
                             }
                         }
                     )
+                    .environment(\.isLandscapeLayout, usesLandscapeVideoGrid)
                     if vm.isLoading {
                         ProgressView {
                             Text("Loading…", bundle: .module)
