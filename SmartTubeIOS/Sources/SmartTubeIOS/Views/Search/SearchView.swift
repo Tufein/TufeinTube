@@ -14,6 +14,8 @@ public struct SearchView: View {
     @State private var selectedPlaylist: PlaylistInfo?
     @State private var channelDestination: ChannelDestination?
     @State private var showFilterSheet = false
+    @State private var networkMonitor = NetworkStatusMonitor.shared
+    @State private var reconnectRetryPolicy = ReconnectRetryPolicy()
     @FocusState private var isSearchFocused: Bool
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
@@ -25,6 +27,7 @@ public struct SearchView: View {
         VStack(spacing: 0) {
             searchBar
             Divider()
+            NetworkStatusBanner(monitor: networkMonitor)
             if !vm.query.isEmpty {
                 filterChipsRow
             }
@@ -84,6 +87,32 @@ public struct SearchView: View {
         .onChange(of: vm.query) { _, _ in
             if vm.error != nil { vm.error = nil }
         }
+        .onAppear {
+            networkMonitor.start()
+        }
+        .onDisappear {
+            networkMonitor.stop()
+        }
+        .onChange(of: networkMonitor.isOnline) { wasOnline, isOnline in
+            guard !wasOnline, isOnline else { return }
+            retrySearchAfterReconnect()
+        }
+    }
+
+    /// Auto-retry the current search exactly once per offline → online
+    /// transition, and only when there is a query whose last attempt errored
+    /// (and no search is already in flight). Successful results are never
+    /// re-run just because connectivity flapped.
+    private func retrySearchAfterReconnect() {
+        let hasQuery = !vm.query.trimmingCharacters(in: .whitespaces).isEmpty
+        let canRetry = hasQuery && vm.error != nil && !vm.isLoading
+        guard
+            reconnectRetryPolicy.consume(
+                transitionID: networkMonitor.onlineTransitionCount,
+                canRetry: canRetry
+            )
+        else { return }
+        vm.retry()
     }
 
     // MARK: - Search bar

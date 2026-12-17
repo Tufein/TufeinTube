@@ -26,6 +26,8 @@ public struct LibraryView: View {
     @State private var isCreatingPlaylist = false
     @State private var createPlaylistError: String?
     @State private var showClearHistoryConfirm = false
+    @State private var networkMonitor = NetworkStatusMonitor.shared
+    @State private var reconnectRetryPolicy = ReconnectRetryPolicy()
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 56
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
@@ -233,6 +235,8 @@ public struct LibraryView: View {
                 .frame(height: 0.75)
             #endif
 
+            NetworkStatusBanner(monitor: networkMonitor)
+
             Group {
                 if selectedSection == .rss {
                     RSSFeedsView()
@@ -362,6 +366,10 @@ public struct LibraryView: View {
             browseVM.error = nil
             browseVM.reload(section: currentBrowseSection)
         }
+        .onChange(of: networkMonitor.isOnline) { wasOnline, isOnline in
+            guard !wasOnline, isOnline else { return }
+            retryMainLoadAfterReconnect()
+        }
         #if os(tvOS)
         // tvOS: player is opened via navigationDestination(item: $selectedVideo).
         // Save offset when selectedVideo is set; restore when it clears.
@@ -375,6 +383,7 @@ public struct LibraryView: View {
         }
         #endif
         .onDisappear {
+            networkMonitor.stop()
             // Snapshot scroll position whenever the Library view leaves the screen
             // (player opening, tab switch, navigation push). At onDisappear time the
             // UIScrollView is still in memory and contentOffset is accurate.
@@ -385,6 +394,7 @@ public struct LibraryView: View {
             #endif
         }
         .onAppear {
+            networkMonitor.start()
             browseVM.setSettingsProvider(store)
             guard selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked else { return }
             let target = currentBrowseSection
@@ -420,6 +430,29 @@ extension LibraryView {
     private func retryCurrentSection() {
         browseVM.error = nil
         browseVM.reload(section: currentBrowseSection)
+    }
+
+    /// Auto-retry the main browse load exactly once per offline → online
+    /// transition. RSS/Downloads/Liked render their own content (not the shared
+    /// browse load), so they are skipped. An errored/empty section reloads via
+    /// the normal retry path; with content on screen the retry preserves it
+    /// until the fetch succeeds (refresh: false).
+    private func retryMainLoadAfterReconnect() {
+        guard selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked
+        else { return }
+        let canRetry = !browseVM.isLoading && (browseVM.error != nil || browseVM.videoGroups.isEmpty)
+        guard
+            reconnectRetryPolicy.consume(
+                transitionID: networkMonitor.onlineTransitionCount,
+                canRetry: canRetry
+            )
+        else { return }
+        if browseVM.videoGroups.isEmpty {
+            retryCurrentSection()
+        } else {
+            browseVM.error = nil
+            browseVM.loadContent(for: currentBrowseSection, refresh: false)
+        }
     }
 
     @ViewBuilder private var currentQueueRow: some View {

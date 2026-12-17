@@ -15,6 +15,8 @@ public struct BrowseView: View {
     @State private var shortsPresentation: ShortsPresentation?
     @State private var channelDestination: ChannelDestination?
     @State private var showSignIn = false
+    @State private var networkMonitor = NetworkStatusMonitor.shared
+    @State private var reconnectRetryPolicy = ReconnectRetryPolicy()
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
@@ -64,9 +66,20 @@ public struct BrowseView: View {
         }
         #endif
         .sheet(isPresented: $showSignIn) { SignInView() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            NetworkStatusBanner(monitor: networkMonitor)
+        }
         .onAppear {
+            networkMonitor.start()
             vm.setSettingsProvider(settings)
             if vm.videoGroups.isEmpty && vm.error == nil { vm.loadContent() }
+        }
+        .onDisappear {
+            networkMonitor.stop()
+        }
+        .onChange(of: networkMonitor.isOnline) { wasOnline, isOnline in
+            guard !wasOnline, isOnline else { return }
+            retryFeedAfterReconnect()
         }
         .refreshable {
             vm.error = nil
@@ -77,6 +90,23 @@ public struct BrowseView: View {
     private func retryLoad() {
         vm.error = nil
         vm.loadContent(refresh: true)
+    }
+
+    /// Auto-retry the current load exactly once per offline → online transition.
+    /// Skips while a load is already in flight (no duplicate fetch) and only
+    /// recovers an errored/empty feed; a healthy loaded feed is left untouched.
+    /// With content on screen the retry runs without clearing (refresh: false)
+    /// so already-loaded videos stay visible until the fetch succeeds.
+    private func retryFeedAfterReconnect() {
+        let canRetry = !vm.isLoading && (vm.error != nil || vm.videoGroups.isEmpty)
+        guard
+            reconnectRetryPolicy.consume(
+                transitionID: networkMonitor.onlineTransitionCount,
+                canRetry: canRetry
+            )
+        else { return }
+        vm.error = nil
+        vm.loadContent(refresh: vm.videoGroups.isEmpty)
     }
 
     // MARK: - Subviews
