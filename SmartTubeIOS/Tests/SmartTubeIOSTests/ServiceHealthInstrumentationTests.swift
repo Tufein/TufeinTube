@@ -17,8 +17,8 @@ private final class InnerTubeHealthStubProtocol: URLProtocol, @unchecked Sendabl
         lock.withLock { statusCode }
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         guard let url = request.url else {
@@ -44,7 +44,7 @@ private final class InnerTubeHealthStubProtocol: URLProtocol, @unchecked Sendabl
 }
 
 @Suite("Service Health InnerTube instrumentation", .serialized)
-struct ServiceHealthInnerTubeInstrumentationTests {
+struct InnerTubeHealthServiceTests {
 
     private func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral

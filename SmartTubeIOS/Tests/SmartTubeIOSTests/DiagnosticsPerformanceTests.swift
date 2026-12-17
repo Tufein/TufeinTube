@@ -216,7 +216,7 @@ struct CacheStatsAndClearingTests {
     @Test("HLS manifest cache exposes stats and clears all entries")
     func hlsManifestCacheStatsAndClear() {
         var cache = HLSManifestCache()
-        #expect(cache.stats().count == 0)
+        #expect(cache.stats().count < 1)
 
         cache.store([1080: URL(string: "https://example.com/1080.m3u8")!], for: "v1")
         cache.store([720: URL(string: "https://example.com/720.m3u8")!], for: "v2")
@@ -229,7 +229,7 @@ struct CacheStatsAndClearingTests {
         cache.invalidate(for: "v1")
         #expect(cache.stats().count == 1)
         cache.clearAll()
-        #expect(cache.stats().count == 0)
+        #expect(cache.stats().count < 1)
         #expect(cache.variants(for: "v2") == nil)
     }
 

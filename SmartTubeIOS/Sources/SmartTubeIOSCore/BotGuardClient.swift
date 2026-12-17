@@ -102,6 +102,7 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
             )
 
             // Phase 2–5 – run entirely on jsQueue to keep all JSValue references on one thread.
+            // swiftlint:disable:next closure_parameter_position
             let (token, ttl) = try await withCheckedThrowingContinuation {
                 (cont: CheckedContinuation<(String, Int), Error>) in
                 jsQueue.async {

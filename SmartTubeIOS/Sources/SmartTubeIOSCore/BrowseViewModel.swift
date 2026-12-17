@@ -164,8 +164,8 @@ public final class BrowseViewModel {
     }
 
     public func removeVideo(id: String) {
-        for i in videoGroups.indices {
-            videoGroups[i].videos.removeAll { $0.id == id }
+        for index in videoGroups.indices {
+            videoGroups[index].videos.removeAll { $0.id == id }
         }
     }
 
@@ -206,8 +206,8 @@ public final class BrowseViewModel {
     }
 
     public func removeChannel(id: String) {
-        for i in videoGroups.indices {
-            videoGroups[i].videos.removeAll { $0.channelId == id }
+        for index in videoGroups.indices {
+            videoGroups[index].videos.removeAll { $0.channelId == id }
         }
     }
 
@@ -679,8 +679,8 @@ public final class BrowseViewModel {
     /// from loaded groups so they stay hidden across refreshes and chip switches.
     private func applyHiddenFilter() {
         guard !hiddenVideoStore.videoIDs.isEmpty else { return }
-        for i in videoGroups.indices {
-            videoGroups[i].videos = hiddenVideoStore.filter(videoGroups[i].videos)
+        for index in videoGroups.indices {
+            videoGroups[index].videos = hiddenVideoStore.filter(videoGroups[index].videos)
         }
         videoGroups.removeAll { $0.videos.isEmpty }
         recommendedShortsVideos = hiddenVideoStore.filter(recommendedShortsVideos)

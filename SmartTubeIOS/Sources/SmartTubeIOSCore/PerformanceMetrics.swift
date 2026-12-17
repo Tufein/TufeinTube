@@ -161,7 +161,7 @@ public struct PerformanceTimingStats: Sendable, Equatable {
     }
 
     public var averageMilliseconds: Double {
-        count > 0 ? totalMilliseconds / Double(count) : 0
+        totalMilliseconds / Double(Swift.max(count, 1))
     }
 }
 
