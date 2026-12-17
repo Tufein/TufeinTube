@@ -21,13 +21,29 @@ private func makePNG(width: Int, height: Int) -> Data {
     return output as Data
 }
 
-private func video(_ id: String, isShort: Bool = false, isUpcoming: Bool = false) -> Video {
+private func video(
+    _ id: String, isShort: Bool = false, isUpcoming: Bool = false, publishedAt: Date? = nil
+) -> Video {
     var v = Video(
         id: id, title: "Title \(id)", channelTitle: "Channel",
         thumbnailURL: URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"))
     v.isShort = isShort
     v.isUpcoming = isUpcoming
+    v.publishedAt = publishedAt
     return v
+}
+
+private func continueItem(
+    _ id: String,
+    fraction: Double = 0.4,
+    isShort: Bool = false,
+    isUpcoming: Bool = false
+) -> ContinueWatchingItem {
+    let video = video(
+        id, isShort: isShort, isUpcoming: isUpcoming, publishedAt: Date(timeIntervalSince1970: 1_700_000_000))
+    let now = Date(timeIntervalSince1970: 1_700_000_500)
+    return ContinueWatchingItem(
+        video: video, watchedAt: now, position: 120, watchedFraction: fraction, updatedAt: now)
 }
 
 private func tempStore() -> HomeWidgetStore {
@@ -88,7 +104,11 @@ struct HomeWidgetSnapshotTests {
         let png = makePNG(width: 64, height: 36)
         try await store.save([video("a")], fetch: { _ in png })
         let changed = try await store.save(
-            [video("a")], fetch: { _ in Issue.record("unexpected download"); return png })
+            [video("a")],
+            fetch: { _ in
+                Issue.record("unexpected download")
+                return png
+            })
         #expect(!changed)
     }
 
@@ -119,5 +139,123 @@ struct HomeWidgetSnapshotTests {
             id: "dQw4w9WgXcQ", title: "t", channelTitle: "c", duration: nil, isLive: false)
         #expect(item.watchURL.absoluteString == "smarttube://watch?v=dQw4w9WgXcQ")
         #expect(SmartTubeURLScheme.videoID(from: item.watchURL) == "dQw4w9WgXcQ")
+    }
+
+    @Test("snapshots written before Continue Watching and metadata decode with empty defaults")
+    func legacySnapshotDecodes() throws {
+        let json = #"{"items":[{"id":"old","title":"Old","channelTitle":"Channel","isLive":false}],"updatedAt":0}"#
+        let snapshot = try JSONDecoder().decode(HomeWidgetSnapshot.self, from: Data(json.utf8))
+        #expect(snapshot.items.count == 1)
+        #expect(snapshot.items[0].id == "old")
+        #expect(snapshot.items[0].duration == nil)
+        #expect(snapshot.items[0].publishedAt == nil)
+        #expect(snapshot.items[0].progress == nil)
+        #expect(snapshot.continueWatching.isEmpty)
+        #expect(snapshot.updatedAt == Date(timeIntervalSinceReferenceDate: 0))
+    }
+
+    @Test("snapshot round-trips Continue Watching, progress and new-upload metadata")
+    func enrichedSnapshotRoundTrip() throws {
+        let published = Date(timeIntervalSince1970: 1_700_000_000)
+        let home = HomeWidgetSnapshot.Item(
+            id: "a", title: "A", channelTitle: "C", duration: 120, isLive: false, publishedAt: published)
+        let resume = HomeWidgetSnapshot.Item(
+            id: "b", title: "B", channelTitle: "C2", duration: nil, isLive: false, progress: 0.35)
+        let snapshot = HomeWidgetSnapshot(
+            items: [home], continueWatching: [resume], updatedAt: Date(timeIntervalSince1970: 1_700_000_100))
+        let data = try JSONEncoder().encode(snapshot)
+        let decoded = try JSONDecoder().decode(HomeWidgetSnapshot.self, from: data)
+        #expect(decoded == snapshot)
+        #expect(decoded.items[0].publishedAt == published)
+        #expect(decoded.continueWatching[0].progress == 0.35)
+        #expect(decoded.continueWatching[0].isResumable)
+        #expect(!decoded.items[0].isResumable)
+        #expect(decoded.items[0].isNewUpload(now: published.addingTimeInterval(3600)))
+        #expect(!decoded.items[0].isNewUpload(now: published.addingTimeInterval(-3600)))
+
+        let clamped = HomeWidgetSnapshot.Item(
+            id: "c", title: "C", channelTitle: "C", duration: nil, isLive: false, progress: 2.5)
+        #expect(clamped.progress == 1)
+        #expect(!clamped.isResumable)
+    }
+
+    @Test("Continue Watching filtering skips Shorts, upcoming, invalid progress and duplicates")
+    func continueWatchingFiltering() {
+        let items = [
+            continueItem("a", fraction: 0.2),
+            continueItem("s", fraction: 0.3, isShort: true),
+            continueItem("u", fraction: 0.4, isUpcoming: true),
+            continueItem("zero", fraction: 0),
+            continueItem("done", fraction: 0.99),
+            continueItem("a", fraction: 0.5),
+            continueItem("b", fraction: 0.6),
+        ]
+        let mapped = HomeWidgetStore.widgetContinueWatching(from: items)
+        #expect(mapped.map(\.id) == ["a", "b"])
+        #expect(mapped[0].progress == 0.2)
+        #expect(mapped[0].isResumable)
+        #expect(mapped.allSatisfy { $0.publishedAt != nil })
+
+        let limited = HomeWidgetStore.widgetContinueWatching(
+            from: items + [continueItem("c"), continueItem("d")], limit: 2)
+        #expect(limited.map(\.id) == ["a", "b"])
+        #expect(HomeWidgetStore.widgetContinueWatching(from: items, limit: 0).isEmpty)
+    }
+
+    @Test("save stores Continue Watching items and their thumbnails alongside Home items")
+    func saveContinueWatching() async throws {
+        let store = tempStore()
+        defer { store.clear() }
+        let png = makePNG(width: 640, height: 360)
+        let changed = try await store.save(
+            [video("a")], continueWatching: [continueItem("b", fraction: 0.4)], fetch: { _ in png })
+        #expect(changed)
+
+        let snapshot = try #require(store.load())
+        #expect(snapshot.items.map(\.id) == ["a"])
+        #expect(snapshot.continueWatching.map(\.id) == ["b"])
+        #expect(snapshot.continueWatching[0].progress == 0.4)
+        #expect(FileManager.default.fileExists(atPath: store.thumbnailURL(for: "b").path))
+
+        let unchanged = try await store.save(
+            [video("a")], continueWatching: [continueItem("b", fraction: 0.4)],
+            fetch: { _ in
+                Issue.record("unexpected download")
+                return png
+            })
+        #expect(!unchanged)
+
+        try await store.save([video("a")], fetch: { _ in png })
+        #expect(!FileManager.default.fileExists(atPath: store.thumbnailURL(for: "b").path))
+        #expect(try #require(store.load()).continueWatching.isEmpty)
+    }
+
+    @Test("widget renderer data filters duplicates and falls back to Continue Watching and Home")
+    func rendererData() {
+        let home = HomeWidgetSnapshot.Item(
+            id: "a", title: "A", channelTitle: "C", duration: nil, isLive: false)
+        let invalid = HomeWidgetSnapshot.Item(
+            id: " ", title: "Bad", channelTitle: "C", duration: nil, isLive: false)
+        let resume = HomeWidgetSnapshot.Item(
+            id: "b", title: "B", channelTitle: "C", duration: nil, isLive: false, progress: 0.5)
+        let render = HomeWidgetRenderData(
+            snapshot: HomeWidgetSnapshot(
+                items: [home, home, invalid], continueWatching: [resume, resume], updatedAt: Date()))
+        #expect(render.homeItems.map(\.id) == ["a"])
+        #expect(render.continueWatching.map(\.id) == ["b"])
+        #expect(render.featuredItem?.id == "a")
+        #expect(render.gridItems.map(\.id) == ["a"])
+        #expect(!render.isEmpty)
+
+        let resumeOnly = HomeWidgetRenderData(
+            snapshot: HomeWidgetSnapshot(items: [], continueWatching: [resume], updatedAt: Date()))
+        #expect(resumeOnly.featuredItem?.id == "b")
+        #expect(resumeOnly.gridItems.map(\.id) == ["b"])
+
+        let empty = HomeWidgetRenderData.empty
+        #expect(empty.isEmpty)
+        #expect(empty.featuredItem == nil)
+        #expect(empty.openHomeURL == SmartTubeRoute.section(.home).url)
+        #expect(SmartTubeRoute(url: empty.openHomeURL) == .section(.home))
     }
 }

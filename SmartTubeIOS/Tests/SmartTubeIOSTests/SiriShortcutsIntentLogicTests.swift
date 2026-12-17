@@ -110,4 +110,27 @@ struct SiriShortcutsIntentLogicTests {
         #expect(host == "video")
         #expect(pathID == "dQw4w9WgXcQ")
     }
+
+    // MARK: - Action routes (Watch Later / Queue intents)
+
+    @Test("Watch Later and Queue intent routes carry the extracted video ID in the query")
+    func actionRouteDeepLinks() throws {
+        let inputURL = try #require(URL(string: "https://youtu.be/dQw4w9WgXcQ"))
+        let videoID = try #require(YouTubeLinkHandler.videoID(from: inputURL))
+
+        let watchLater = SmartTubeRoute.addToWatchLater(id: videoID)
+        #expect(watchLater.url.absoluteString == "smarttube://watchlater/add?v=dQw4w9WgXcQ")
+        #expect(SmartTubeRoute(url: watchLater.url) == watchLater)
+
+        let queue = SmartTubeRoute.addToQueue(id: videoID)
+        #expect(queue.url.absoluteString == "smarttube://queue/add?v=dQw4w9WgXcQ")
+        #expect(SmartTubeRoute(url: queue.url) == queue)
+    }
+
+    @Test("Search route percent-encodes queries with spaces and ampersands")
+    func searchRouteEncoding() throws {
+        let route = SmartTubeRoute.search(query: "lofi hip hop & chill")
+        #expect(SmartTubeRoute(url: route.url) == route)
+        #expect(route.url.absoluteString.contains("q=lofi"))
+    }
 }

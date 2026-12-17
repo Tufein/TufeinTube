@@ -1,3 +1,6 @@
+// App Intents currently ship in the iOS/iPadOS app target only. macOS and tvOS targets do
+// not compile this file (no App Intents target membership yet); the `smarttube://` routes
+// themselves are cross-platform in SmartTubeIOSCore.
 #if os(iOS)
 import AppIntents
 import UIKit
@@ -31,10 +34,7 @@ struct OpenYouTubeVideoIntent: AppIntent {
         guard let videoID = YouTubeLinkHandler.videoID(from: url) else {
             throw SmartTubeIntentError.notYouTubeURL
         }
-        guard let deepLink = URL(string: "smarttube://video/\(videoID)") else {
-            throw SmartTubeIntentError.invalidURL
-        }
-        await UIApplication.shared.open(deepLink)
+        await open(.video(id: videoID))
         return .result()
     }
 }
@@ -42,10 +42,31 @@ struct OpenYouTubeVideoIntent: AppIntent {
 // MARK: - Opening the app at a route
 
 /// Intents that open the app hand it a `smarttube://` route, so AppEntry.handleOpenURL is
-/// the single place that turns requests into navigation (same as the Share Extension).
+/// the single place that turns requests into navigation/actions (same as the Share
+/// Extension). Returns whether the system accepted the URL.
 @MainActor
-private func open(_ route: SmartTubeRoute) async {
+@discardableResult
+private func open(_ route: SmartTubeRoute) async -> Bool {
     await UIApplication.shared.open(route.url)
+}
+
+/// Primary handoff: open the action route so it works without an App Group container.
+/// Compatibility fallback: if the system refuses the URL, write the legacy App Group
+/// pending key and open the relevant section so `AppEntry` consumes it on activation.
+@MainActor
+private func openOrFallback(
+    _ route: SmartTubeRoute,
+    pendingKey: String,
+    pendingValue: String,
+    fallbackSection: SmartTubeRoute
+) async throws {
+    if await open(route) { return }
+    guard let defaults = SharedAppGroup.defaults else {
+        throw SmartTubeIntentError.sharedStorageUnavailable
+    }
+    defaults.set(pendingValue, forKey: pendingKey)
+    defaults.synchronize()
+    await open(fallbackSection)
 }
 
 // MARK: - SearchYouTubeIntent
@@ -212,9 +233,9 @@ struct OpenChannelIntent: AppIntent {
     }
 }
 
-/// Writes a pending Watch Later video ID to the App Group and opens the Watch
-/// Later section. AppEntry.consumePendingWatchLaterID() performs the authenticated
-/// add on the next active transition.
+/// Opens `smarttube://watchlater/add?v=ID`; AppEntry performs the authenticated add
+/// directly. The optional App Group pending key + Watch Later section remain a fallback
+/// only when the URL handoff cannot be opened.
 struct AddToWatchLaterIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Video to Watch Later"
     static let description = IntentDescription("Saves a YouTube video to Watch Later in SmartTube.")
@@ -232,18 +253,18 @@ struct AddToWatchLaterIntent: AppIntent {
         guard let videoID = YouTubeLinkHandler.videoID(from: url) else {
             throw SmartTubeIntentError.notYouTubeURL
         }
-        guard let defaults = SharedAppGroup.defaults else {
-            throw SmartTubeIntentError.sharedStorageUnavailable
-        }
-        defaults.set(videoID, forKey: SharedAppGroup.PendingKey.watchLaterVideoID)
-        defaults.synchronize()
-        await open(.section(.watchLater))
+        try await openOrFallback(
+            .addToWatchLater(id: videoID),
+            pendingKey: SharedAppGroup.PendingKey.watchLaterVideoID,
+            pendingValue: videoID,
+            fallbackSection: .section(.watchLater))
         return .result()
     }
 }
 
-/// Writes a pending queue video ID to the App Group and brings the app forward;
-/// AppEntry.consumePendingQueueVideoID() appends it to CurrentQueueStore.
+/// Opens `smarttube://queue/add?v=ID`; AppEntry appends it to CurrentQueueStore directly.
+/// The optional App Group pending key + Home section remain a fallback only when the URL
+/// handoff cannot be opened.
 struct AddToQueueIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Video to Queue"
     static let description = IntentDescription("Adds a YouTube video to the Current Queue in SmartTube.")
@@ -261,12 +282,11 @@ struct AddToQueueIntent: AppIntent {
         guard let videoID = YouTubeLinkHandler.videoID(from: url) else {
             throw SmartTubeIntentError.notYouTubeURL
         }
-        guard let defaults = SharedAppGroup.defaults else {
-            throw SmartTubeIntentError.sharedStorageUnavailable
-        }
-        defaults.set(videoID, forKey: SharedAppGroup.PendingKey.queueVideoID)
-        defaults.synchronize()
-        await open(.section(.home))
+        try await openOrFallback(
+            .addToQueue(id: videoID),
+            pendingKey: SharedAppGroup.PendingKey.queueVideoID,
+            pendingValue: videoID,
+            fallbackSection: .section(.home))
         return .result()
     }
 }

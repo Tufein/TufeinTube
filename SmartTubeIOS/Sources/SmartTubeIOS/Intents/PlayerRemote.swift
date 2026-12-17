@@ -104,12 +104,14 @@ public enum PlayerRemote {
     public static func addCurrentToQueue() async -> Bool {
         guard let video = currentVideo else { return false }
         await CurrentQueueStore.shared.append(video)
+        await SpotlightIndexer.shared.syncCurrentQueue()
         return true
     }
 
     /// Empties the Current Queue.
     public static func clearQueue() async {
         await CurrentQueueStore.shared.clear()
+        await SpotlightIndexer.shared.syncCurrentQueue()
     }
 }
 #endif

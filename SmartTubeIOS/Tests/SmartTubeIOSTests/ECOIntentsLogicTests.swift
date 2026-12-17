@@ -71,5 +71,41 @@ struct ECOIntentsLogicTests {
         let route = SmartTubeRoute.section(.home)
         #expect(SmartTubeRoute(url: route.url) == route)
         #expect(route.url.absoluteString == "smarttube://section/home")
+        #expect(HomeWidgetRenderData.empty.openHomeURL == route.url)
+    }
+
+    @Test("watch-later and queue action routes round-trip from intent payloads")
+    func actionRouteRoundTrip() throws {
+        for videoID in ["dQw4w9WgXcQ", "abc123"] {
+            let watchLater = SmartTubeRoute.addToWatchLater(id: videoID)
+            #expect(SmartTubeRoute(url: watchLater.url) == .addToWatchLater(id: videoID))
+            let queue = SmartTubeRoute.addToQueue(id: videoID)
+            #expect(SmartTubeRoute(url: queue.url) == .addToQueue(id: videoID))
+        }
+        let feedURL = try #require(
+            URL(string: "https://www.youtube.com/feeds/videos.xml?channel_id=UCuAXFkgsw1L7xaCfnd5JJOw"))
+        let rss = SmartTubeRoute.addRSSFeed(url: feedURL)
+        #expect(SmartTubeRoute(url: rss.url) == .addRSSFeed(url: feedURL))
+    }
+
+    @Test("Spotlight identifiers map to SmartTube routes")
+    func spotlightIdentifierRoutes() {
+        #expect(SpotlightRouteIdentifier.route(for: "video:dQw4w9WgXcQ") == .video(id: "dQw4w9WgXcQ"))
+        #expect(SpotlightRouteIdentifier.route(for: "watchlater:dQw4w9WgXcQ") == .video(id: "dQw4w9WgXcQ"))
+        #expect(SpotlightRouteIdentifier.route(for: "queue:dQw4w9WgXcQ") == .video(id: "dQw4w9WgXcQ"))
+        #expect(
+            SpotlightRouteIdentifier.route(for: "channel:UCuAXFkgsw1L7xaCfnd5JJOw")
+                == .channel(id: "UCuAXFkgsw1L7xaCfnd5JJOw"))
+        for invalid in ["", "video:", "video:abc def", "unknown:abc", "video", ":abc", "video:abc\n"] {
+            #expect(SpotlightRouteIdentifier.route(for: invalid) == nil)
+        }
+    }
+
+    @Test("every BrowseSection type round-trips through section routes")
+    func sectionRoutesRoundTrip() {
+        for type in BrowseSection.SectionType.allCases {
+            let route = SmartTubeRoute.section(type)
+            #expect(SmartTubeRoute(url: route.url) == route)
+        }
     }
 }

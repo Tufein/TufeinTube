@@ -10,7 +10,9 @@ import WidgetKit
 // (AppEntry.handleOpenURL).
 //
 // The widget only reads the snapshot the app writes into the App Group container
-// (HomeWidgetSnapshot.swift / HomeWidgetPublisher.swift); it never calls YouTube.
+// (HomeWidgetSnapshot.swift / HomeWidgetPublisher.swift); it never calls YouTube. When the
+// optional App Group container is unavailable the provider returns the empty state, whose
+// deep link opens the Home section instead of doing nothing.
 //
 // small:  1 video, the whole widget is the link
 // medium: 1 video, full width
@@ -44,6 +46,17 @@ struct HomeFeedEntry: TimelineEntry {
 
     let date: Date
     let items: [Item]
+    let openHomeURL: URL
+
+    init(
+        date: Date,
+        items: [Item],
+        openHomeURL: URL = HomeWidgetRenderData.empty.openHomeURL
+    ) {
+        self.date = date
+        self.items = items
+        self.openHomeURL = openHomeURL
+    }
 
     static let empty = HomeFeedEntry(date: Date(), items: [])
 }
@@ -56,7 +69,8 @@ struct HomeFeedProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (HomeFeedEntry) -> Void) {
-        completion(context.isPreview && loadEntry().items.isEmpty ? placeholder(in: context) : loadEntry())
+        let entry = loadEntry()
+        completion(context.isPreview && entry.items.isEmpty ? placeholder(in: context) : entry)
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<HomeFeedEntry>) -> Void) {
@@ -68,10 +82,13 @@ struct HomeFeedProvider: TimelineProvider {
 
     private func loadEntry() -> HomeFeedEntry {
         guard let store = HomeWidgetStore.shared, let snapshot = store.load() else { return .empty }
-        let items = snapshot.items.map { item in
+        let renderData = HomeWidgetRenderData(snapshot: snapshot)
+        let renderedItems = renderData.homeItems.isEmpty ? renderData.continueWatching : renderData.homeItems
+        let items = renderedItems.map { item in
             HomeFeedEntry.Item(video: item, thumbnail: UIImage(contentsOfFile: store.thumbnailURL(for: item.id).path))
         }
-        return HomeFeedEntry(date: snapshot.updatedAt, items: items)
+        return HomeFeedEntry(
+            date: snapshot.updatedAt, items: items, openHomeURL: renderData.openHomeURL)
     }
 }
 
@@ -198,12 +215,12 @@ struct HomeFeedWidgetView: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetURL(SmartTubeRoute.section(.home).url)
+        .widgetURL(entry.openHomeURL)
     }
 
     private var accessoryInlineEmptyState: some View {
         Label("Open TufeinTube", systemImage: "play.rectangle.fill")
-            .widgetURL(SmartTubeRoute.section(.home).url)
+            .widgetURL(entry.openHomeURL)
     }
 
     private var emptyState: some View {
@@ -217,7 +234,7 @@ struct HomeFeedWidgetView: View {
                 .foregroundStyle(.white.opacity(0.8))
         }
         .padding()
-        .widgetURL(SmartTubeRoute.section(.home).url)
+        .widgetURL(entry.openHomeURL)
     }
 }
 
@@ -242,7 +259,20 @@ private struct VideoTile: View {
             }
             .overlay(alignment: .bottomLeading) { caption }
             .overlay(alignment: .topTrailing) { badge }
+            .overlay(alignment: .bottom) { resumeProgress }
             .clipped()
+    }
+
+    @ViewBuilder private var resumeProgress: some View {
+        if item.video.isResumable, let progress = item.video.progress {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.25))
+                    Rectangle().fill(.red).frame(width: geometry.size.width * progress)
+                }
+            }
+            .frame(height: 3)
+        }
     }
 
     private var caption: some View {

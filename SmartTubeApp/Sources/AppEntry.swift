@@ -55,6 +55,7 @@ struct AppEntry: App {
     private static let pendingWatchLaterKey = SharedAppGroup.PendingKey.watchLaterVideoID
     private static let pendingQueueKey = SharedAppGroup.PendingKey.queueVideoID
     private static let pendingRSSFeedKey = SharedAppGroup.PendingKey.rssFeedURL
+    private static let deepLinkLog = os.Logger(subsystem: "com.void.smarttube.app", category: "DeepLink")
 
     init() {
         // #92: read the setting before configuring Firebase (and before constructing
@@ -320,6 +321,8 @@ struct AppEntry: App {
                         SpotlightIndexer.shared.syncChannels([])
                         SpotlightIndexer.shared.syncWatchLater([])
                         SpotlightIndexer.shared.syncQueue([])
+                        syncSpotlightHistory()
+                        HomeWidgetPublisher.clearSnapshot()
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .watchLaterDidChange)) { _ in
@@ -384,8 +387,7 @@ struct AppEntry: App {
         // widget and hand-built links (#84); the other routes from App Intents and Spotlight.
         // See SmartTubeRoute for the full list.
         guard let route = SmartTubeRoute(url: url) else { return }
-        os.Logger(subsystem: "com.void.smarttube.app", category: "DeepLink")
-            .notice("handleOpenURL \(url.absoluteString, privacy: .public)")
+        Self.deepLinkLog.notice("handleOpenURL \(url.absoluteString, privacy: .public)")
         switch route {
         case .video(let videoID):
             // Use video ID as placeholder title during UI testing so player.titleLabel
@@ -425,6 +427,15 @@ struct AppEntry: App {
             } else {
                 handleOpenURL(SmartTubeRoute.section(.history).url)
             }
+        case .addToWatchLater(let videoID):
+            clearPendingHandoffKey(Self.pendingWatchLaterKey)
+            performAddToWatchLater(videoID: videoID)
+        case .addToQueue(let videoID):
+            clearPendingHandoffKey(Self.pendingQueueKey)
+            performAddToQueue(videoID: videoID)
+        case .addRSSFeed(let feedURL):
+            clearPendingHandoffKey(Self.pendingRSSFeedKey)
+            performAddRSSFeed(feedURL)
         }
     }
 
@@ -451,6 +462,75 @@ struct AppEntry: App {
         if let defaults = UserDefaults(suiteName: Self.appGroup) {
             defaults.removeObject(forKey: Self.pendingKey)
             defaults.synchronize()
+        }
+    }
+
+    // MARK: - Handoff actions (Share Extension / App Intents)
+
+    /// Clears a legacy App Group pending value once the equivalent URL action route is
+    /// handled, so a fallback write cannot replay the same action on the next activation.
+    @MainActor
+    private func clearPendingHandoffKey(_ key: String) {
+        guard let defaults = UserDefaults(suiteName: Self.appGroup) else { return }
+        defaults.removeObject(forKey: key)
+        defaults.synchronize()
+    }
+
+    @MainActor
+    private func performAddToWatchLater(videoID: String) {
+        let token = authService.accessToken
+        guard let token else {
+            #if os(iOS)
+            watchLaterAlert = WatchLaterAlert(
+                title: "Sign In Required",
+                message: "Please sign in to save videos to Watch Later."
+            )
+            #endif
+            return
+        }
+        Task {
+            // On cold start the authService onChange Task that calls api.setAuthToken
+            // may not have run yet. Set the token explicitly here so the API call
+            // always has credentials regardless of Task scheduling order.
+            await api.setAuthToken(token)
+            do {
+                try await api.addToWatchLater(videoId: videoID)
+                WatchLaterMembershipStore.shared.markSaved(videoID)
+                #if os(iOS)
+                watchLaterAlert = WatchLaterAlert(
+                    title: "Saved to Watch Later",
+                    message: "The video was added to your Watch Later playlist."
+                )
+                #endif
+            } catch {
+                #if os(iOS)
+                watchLaterAlert = WatchLaterAlert(
+                    title: "Could Not Save",
+                    message: error.localizedDescription
+                )
+                #endif
+                Self.deepLinkLog.error(
+                    "addToWatchLater failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    @MainActor
+    private func performAddToQueue(videoID: String) {
+        Task {
+            await CurrentQueueStore.shared.append(Video(id: videoID, title: "", channelTitle: ""))
+            #if os(iOS)
+            await SpotlightIndexer.shared.syncCurrentQueue()
+            #endif
+        }
+    }
+
+    @MainActor
+    private func performAddRSSFeed(_ feedURL: URL) {
+        Task {
+            let title = RSSFeedInfo.channelId(from: feedURL).map { "Channel \($0)" } ?? "RSS Feed"
+            let feed = RSSFeedInfo(title: title, feedURL: feedURL)
+            await RSSFeedStore.shared.addFeed(feed)
         }
     }
 
@@ -507,32 +587,7 @@ struct AppEntry: App {
 
         defaults.removeObject(forKey: Self.pendingWatchLaterKey)
         defaults.synchronize()
-        let token = authService.accessToken
-        guard token != nil else {
-            watchLaterAlert = WatchLaterAlert(
-                title: "Sign In Required",
-                message: "Please sign in to save videos to Watch Later."
-            )
-            return
-        }
-        Task {
-            // On cold start the authService onChange Task that calls api.setAuthToken
-            // may not have run yet. Set the token explicitly here so the API call
-            // always has credentials regardless of Task scheduling order.
-            await api.setAuthToken(token)
-            do {
-                try await api.addToWatchLater(videoId: videoID)
-                watchLaterAlert = WatchLaterAlert(
-                    title: "Saved to Watch Later",
-                    message: "The video was added to your Watch Later playlist."
-                )
-            } catch {
-                watchLaterAlert = WatchLaterAlert(
-                    title: "Could Not Save",
-                    message: error.localizedDescription
-                )
-            }
-        }
+        performAddToWatchLater(videoID: videoID)
     }
 
     @MainActor
@@ -544,9 +599,7 @@ struct AppEntry: App {
 
         defaults.removeObject(forKey: Self.pendingQueueKey)
         defaults.synchronize()
-        Task {
-            await CurrentQueueStore.shared.append(Video(id: videoID, title: "", channelTitle: ""))
-        }
+        performAddToQueue(videoID: videoID)
     }
     #endif
 
@@ -562,11 +615,7 @@ struct AppEntry: App {
 
         defaults.removeObject(forKey: Self.pendingRSSFeedKey)
         defaults.synchronize()
-        Task {
-            let title = RSSFeedInfo.channelId(from: feedURL).map { "Channel \($0)" } ?? "RSS Feed"
-            let feed = RSSFeedInfo(title: title, feedURL: feedURL)
-            await RSSFeedStore.shared.addFeed(feed)
-        }
+        performAddRSSFeed(feedURL)
     }
 
     /// Handles `--uitesting-deeplink-video=<id>` launch argument.

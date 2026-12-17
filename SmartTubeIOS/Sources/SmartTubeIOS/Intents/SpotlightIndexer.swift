@@ -38,15 +38,10 @@ public final class SpotlightIndexer {
 
     // MARK: Routing
 
-    /// The route for a tapped Spotlight result, from its unique identifier.
+    /// The route for a tapped Spotlight result, from its unique identifier. The pure
+    /// parsing lives in Core (`SpotlightRouteIdentifier`) and is shared with tests.
     nonisolated public static func route(forIdentifier identifier: String) -> SmartTubeRoute? {
-        let parts = identifier.split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2, !parts[1].isEmpty else { return nil }
-        switch parts[0] {
-        case "video", "watchlater", "queue": return .video(id: parts[1])
-        case "channel": return .channel(id: parts[1])
-        default: return nil
-        }
+        SpotlightRouteIdentifier.route(for: identifier)
     }
 
     // MARK: Sync

@@ -13,8 +13,10 @@ private let shareLog = Logger(subsystem: "com.void.smarttube.app.shareextension"
 // programmatic (non-user-initiated) calls are not honoured when the host is a
 // third-party app such as the YouTube app.
 //
-// The video ID is also written to the shared App Group UserDefaults as a
-// fallback so `AppEntry.consumePendingVideoID()` can pick it up.
+// Handoff uses `smarttube://` URL routes so opening/actions work even when the optional
+// App Group container is unavailable. The shared App Group UserDefaults keys are still
+// written as a fallback when the URL handoff cannot be opened, so older app builds and
+// manual-open flows keep working.
 
 final class ShareViewController: UIViewController {
 
@@ -27,6 +29,7 @@ final class ShareViewController: UIViewController {
     // Set after successful URL extraction; nil means extraction failed or pending.
     private var deeplink: URL?
     private var resolvedVideoID: String?
+    private var resolvedFeedURL: URL?
 
     // MARK: - UI
 
@@ -269,17 +272,12 @@ final class ShareViewController: UIViewController {
             logEntry("⚠️ no video ID — cannot queue")
             return
         }
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(videoID, forKey: Self.pendingWatchLaterKey)
-            defaults.synchronize()
-            logEntry("✅ Queued for Watch Later")
-            watchLaterButton.isEnabled = false
-            var cfg = watchLaterButton.configuration
-            cfg?.title = "Added to Watch Later"
-            watchLaterButton.configuration = cfg
-        } else {
-            logEntry("❌ Could not write to shared storage")
-        }
+        openHandoff(
+            route: .addToWatchLater(id: videoID),
+            fallbackKey: Self.pendingWatchLaterKey,
+            fallbackValue: videoID,
+            button: watchLaterButton,
+            successTitle: "Added to Watch Later")
     }
 
     // MARK: - Add to Queue
@@ -289,17 +287,12 @@ final class ShareViewController: UIViewController {
             logEntry("⚠️ no video ID — cannot add to queue")
             return
         }
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(videoID, forKey: Self.pendingQueueKey)
-            defaults.synchronize()
-            logEntry("✅ Added to Queue")
-            addToQueueButton.isEnabled = false
-            var cfg = addToQueueButton.configuration
-            cfg?.title = "Added to Queue"
-            addToQueueButton.configuration = cfg
-        } else {
-            logEntry("❌ Could not write to shared storage")
-        }
+        openHandoff(
+            route: .addToQueue(id: videoID),
+            fallbackKey: Self.pendingQueueKey,
+            fallbackValue: videoID,
+            button: addToQueueButton,
+            successTitle: "Added to Queue")
     }
 
     // MARK: - User action
@@ -322,17 +315,21 @@ final class ShareViewController: UIViewController {
                 } else {
                     self?.logEntry("❌ extensionContext.open returned false")
                     guard let self else { return }
-                    self.openViaResponderChain(deeplink)
+                    self.openViaResponderChain(deeplink) { [weak self] opened in
+                        if !opened { self?.storePendingVideoFallback() }
+                    }
                 }
             }
             return
         }
 
         logEntry("No extensionContext — trying responder chain")
-        openViaResponderChain(deeplink)
+        openViaResponderChain(deeplink) { [weak self] opened in
+            if !opened { self?.storePendingVideoFallback() }
+        }
     }
 
-    private func openViaResponderChain(_ deeplink: URL) {
+    private func openViaResponderChain(_ deeplink: URL, completion: ((Bool) -> Void)? = nil) {
         var responder: UIResponder? = self
         var depth = 0
         while let r = responder {
@@ -347,6 +344,7 @@ final class ShareViewController: UIViewController {
                     } else {
                         self?.logEntry("❌ UIApplication.open returned false")
                     }
+                    completion?(success)
                     self?.extensionContext?.completeRequest(returningItems: nil)
                 }
                 return
@@ -355,9 +353,86 @@ final class ShareViewController: UIViewController {
         }
 
         logEntry("❌ No UIApplication in chain (depth \(depth))")
-        logEntry("App Group written — open SmartTube manually")
-        shareLog.error("no UIApplication found after \(depth) hops — App Group fallback")
+        shareLog.error("no UIApplication found after \(depth) hops")
+        completion?(false)
         extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    // MARK: - URL-route handoff actions
+
+    /// Opens an action route in the containing app; only writes the legacy App Group
+    /// pending key if the URL cannot be opened, so the action is never applied twice.
+    private func openHandoff(
+        route: SmartTubeRoute,
+        fallbackKey: String,
+        fallbackValue: String,
+        button: UIButton,
+        successTitle: String
+    ) {
+        let routeURL = route.url
+        shareLog.notice("handoff route \(routeURL.absoluteString, privacy: .public)")
+        let finish: (Bool) -> Void = { [weak self] opened in
+            self?.finishHandoff(
+                opened: opened,
+                fallbackKey: fallbackKey,
+                fallbackValue: fallbackValue,
+                button: button,
+                successTitle: successTitle)
+        }
+        if let ctx = extensionContext {
+            ctx.open(routeURL) { [weak self] success in
+                if success {
+                    finish(true)
+                } else {
+                    self?.logEntry("❌ extensionContext.open returned false")
+                    self?.openViaResponderChain(routeURL, completion: finish)
+                }
+            }
+            return
+        }
+        openViaResponderChain(routeURL, completion: finish)
+    }
+
+    private func finishHandoff(
+        opened: Bool,
+        fallbackKey: String,
+        fallbackValue: String,
+        button: UIButton,
+        successTitle: String
+    ) {
+        if opened {
+            logEntry("✅ Opened SmartTube")
+            markSubmitted(button, title: successTitle)
+        } else if writePendingFallback(fallbackValue, key: fallbackKey) {
+            logEntry("✅ Queued — open SmartTube to apply")
+            markSubmitted(button, title: successTitle)
+        } else {
+            logEntry("❌ Could not open SmartTube")
+        }
+    }
+
+    private func markSubmitted(_ button: UIButton, title: String) {
+        button.isEnabled = false
+        var cfg = button.configuration
+        cfg?.title = title
+        button.configuration = cfg
+    }
+
+    @discardableResult
+    private func writePendingFallback(_ value: String, key: String) -> Bool {
+        guard let defaults = UserDefaults(suiteName: Self.appGroup) else { return false }
+        defaults.set(value, forKey: key)
+        defaults.synchronize()
+        return true
+    }
+
+    private func storePendingVideoFallback() {
+        guard let videoID = resolvedVideoID else { return }
+        if writePendingFallback(videoID, key: Self.pendingKey) {
+            logEntry("App Group written — open SmartTube manually")
+        } else {
+            logEntry("❌ Could not open SmartTube")
+        }
     }
 
     // MARK: - Extraction
@@ -372,7 +447,7 @@ final class ShareViewController: UIViewController {
 
         shareLog.notice("inputItems count: \(items.count, privacy: .public)")
 
-        guard let (videoID, _) = await resolveVideoID(from: items) else {
+        guard let videoID = await resolveVideoID(from: items) else {
             // Not a video URL — check if it's a YouTube RSS feed URL.
             if let rssURL = await resolveRSSFeedURL(from: items) {
                 showRSSFeedUI(url: rssURL)
@@ -390,23 +465,9 @@ final class ShareViewController: UIViewController {
 
         shareLog.notice("videoID: \(videoID, privacy: .public)")
         resolvedVideoID = videoID
-
-        // Write to App Group (reliable data-transfer fallback)
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(videoID, forKey: Self.pendingKey)
-            defaults.synchronize()
-            shareLog.notice("wrote to App Group")
-        } else {
-            shareLog.error("FAILED to open App Group \(Self.appGroup, privacy: .public)")
-        }
-
-        guard let link = URL(string: "smarttube://video/\(videoID)") else {
-            shareLog.error("failed to build deeplink — cancelling")
-            cancel()
-            return
-        }
-
-        deeplink = link
+        // Primary handoff is the `smarttube://video/<id>` URL route; the App Group pending
+        // key is only written as a fallback if opening the URL fails (see openButtonTapped).
+        deeplink = SmartTubeRoute.video(id: videoID).url
 
         // Show both action buttons — user tap required for extensionContext.open
         spinner.stopAnimating()
@@ -424,7 +485,7 @@ final class ShareViewController: UIViewController {
                 guard let url = await loadURL(from: provider, index: 0) else { continue }
                 if RSSFeedInfo.isYouTubeRSSFeed(url) { return url }
                 // Also accept channel page URLs: https://www.youtube.com/channel/CHANNEL_ID
-                if url.host == "www.youtube.com",
+                if url.host?.lowercased() == "www.youtube.com",
                     url.pathComponents.count >= 3,
                     url.pathComponents[1] == "channel",
                     let channelId = url.pathComponents.dropFirst(2).first,
@@ -448,8 +509,8 @@ final class ShareViewController: UIViewController {
         watchLaterButton.isHidden = true
         addToQueueButton.isHidden = true
         addToRSSButton.isHidden = false
-        // Store URL in deeplink for reuse in button handler.
-        deeplink = url
+        resolvedFeedURL = url
+        deeplink = nil
         buttonStack.isHidden = false
         logEntry("RSS feed detected — tap to subscribe")
         shareLog.notice("RSS feed URL: \(url.absoluteString, privacy: .public)")
@@ -458,29 +519,24 @@ final class ShareViewController: UIViewController {
     // MARK: - Add to RSS Feeds
 
     @objc private func addToRSSButtonTapped() {
-        guard let feedURL = deeplink else {
+        guard let feedURL = resolvedFeedURL else {
             logEntry("⚠️ no feed URL")
             return
         }
-        if let defaults = UserDefaults(suiteName: Self.appGroup) {
-            defaults.set(feedURL.absoluteString, forKey: Self.pendingRSSFeedKey)
-            defaults.synchronize()
-            logEntry("✅ Queued for RSS Feeds")
-            addToRSSButton.isEnabled = false
-            var cfg = addToRSSButton.configuration
-            cfg?.title = "Added to RSS Feeds"
-            addToRSSButton.configuration = cfg
-        } else {
-            logEntry("❌ Could not write to shared storage")
-        }
+        openHandoff(
+            route: .addRSSFeed(url: feedURL),
+            fallbackKey: Self.pendingRSSFeedKey,
+            fallbackValue: feedURL.absoluteString,
+            button: addToRSSButton,
+            successTitle: "Added to RSS Feeds")
     }
 
     // MARK: - URL resolution
 
     /// Extracts all candidate URLs from the NSExtensionItem list, then runs each
     /// through `URLVideoResolver` (direct parse → redirect chain → scrape).
-    /// Returns the first `(videoID, deeplink)` pair found, or `nil`.
-    private func resolveVideoID(from items: [NSExtensionItem]) async -> (String, URL)? {
+    /// Returns the first video ID found, or `nil`.
+    private func resolveVideoID(from items: [NSExtensionItem]) async -> String? {
         let resolver = URLVideoResolver()
         for (i, item) in items.enumerated() {
             let attachments = item.attachments ?? []
@@ -495,8 +551,7 @@ final class ShareViewController: UIViewController {
                     Task { @MainActor [weak self] in self?.logEntry(message) }
                 }
                 if let id = await resolver.resolve(url: url, onProgress: progress) {
-                    guard let link = URL(string: "smarttube://video/\(id)") else { continue }
-                    return (id, link)
+                    return id
                 }
             }
         }
