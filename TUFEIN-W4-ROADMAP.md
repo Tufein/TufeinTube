@@ -61,7 +61,7 @@ Elke agent: eigen worktree/branch vanaf `main`, alleen de eigen bestanden, Swift
 
 ## 5. Uitvoeringsstatus W4 (17 december 2026)
 
-Alle acht agents zijn geïntegreerd op `main`; de EN/NL-catalogus volgt direct (992 keys als basis). Bevindingen tijdens integratie: de icon-picker verwees nog naar oude `AppIcon-Dark/Light`-namen — uitgelijnd op Mono/Midnight met migratie (`0bb0802`).
+Alle acht agents zijn geïntegreerd op `main`; de EN/NL-catalogus is bijgewerkt naar **1032 keys** (40 nieuwe entries). Bevindingen tijdens integratie: de icon-picker verwees nog naar oude `AppIcon-Dark/Light`-namen — uitgelijnd op Mono/Midnight met migratie (`0bb0802`).
 
 | Agent | Resultaat | Commit |
 |---|---|---|
