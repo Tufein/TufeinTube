@@ -46,6 +46,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build.log
 
+      - name: Surface compile errors (annotations)
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            msg="$(
+              {
+                grep -n -A4 -B1 -E '(^|: )(error:|fatal error:|clang: error:)' build.log || true
+                echo "----- tail build.log -----"
+                tail -n 25 build.log || true
+              } | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN { ORS="%0A" } { print }'
+            )"
+            echo "::error title=Build failed::$msg"
+          fi
+          exit 0
+
       - name: Unit tests (informational)
         continue-on-error: true
         run: |

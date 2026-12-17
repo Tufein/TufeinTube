@@ -8,7 +8,7 @@ extension AuthService {
     /// using exponential backoff. Permanent OAuth and parsing errors are thrown
     /// immediately without retrying. Task cancellation propagates immediately.
     @discardableResult
-    func retryWithBackoff<T>(
+    func retryWithBackoff<T: Sendable>(
         maxAttempts: Int = 3,
         initialDelay: TimeInterval = 1.0,
         maxDelay: TimeInterval = 10.0,
