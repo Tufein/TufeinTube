@@ -147,6 +147,7 @@ enum AppSymbol {
     static let pipExit = "pip.exit"
     static let loop = "repeat"
     static let loopOne = "repeat.1"
+    static let playCircleFill = "play.circle.fill"
 
     // MARK: - Actions
     static let checkmark = "checkmark"

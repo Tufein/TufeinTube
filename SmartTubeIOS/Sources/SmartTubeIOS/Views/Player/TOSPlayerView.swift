@@ -258,7 +258,8 @@ public struct TOSPlayerView: View {
                 videoId: video.id, title: video.title, channelId: video.channelId, channelTitle: video.channelTitle,
                 thumbnailURL: video.thumbnailURL, startTime: 0,
                 viewCount: video.viewCount, publishedTimeText: video.publishedTimeText,
-                publishedAt: video.publishedAt, videoDescription: video.description, api: api))
+                publishedAt: video.publishedAt, videoDescription: video.description, api: api,
+                isLiveHint: video.isLive))
         #if os(iOS)
         vm.isLive = video.isLive
         #endif
@@ -470,6 +471,15 @@ public struct TOSPlayerView: View {
                             let seg = vm.recentAutoSkip
                         {
                             undoAutoSkipToast(for: seg, vm: vm)
+                        }
+
+                        // MARK: End-screen cards (YT-04) — dismissible native overlay
+                        // near the end of VOD playback. Gated to contexts with a
+                        // next-video callback (iOS via TOSPlayerStateStore).
+                        if vm.onPlayNext != nil {
+                            TOSEndCardOverlay(vm: vm) { card in
+                                vm.playEndCard(card)
+                            }
                         }
 
                         // MARK: Comments overlay (triggered from moreButton)

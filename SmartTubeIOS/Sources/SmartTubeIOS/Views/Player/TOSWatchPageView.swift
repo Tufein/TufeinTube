@@ -48,6 +48,7 @@ struct TOSWatchPageView: View {
     @State private var replyingToCommentId: String?
     @State private var replyDraft = ""
     @State private var liveChat = LiveChatController()
+    @State private var notificationsMuted = false
 
     private var vm: TOSPlayerViewModel? { tosState.vm }
     /// Tracks the current video across swipes: `video` is the initially presented
@@ -178,10 +179,18 @@ struct TOSWatchPageView: View {
         .background(pageBackground)
         .refreshable {
             await vm?.fetchRelatedVideos()
+            await vm?.fetchPlaylistUpNext(force: true)
         }
         .task(id: vm?.videoId) {
             guard store.settings.watchPageShowComments else { return }
             vm?.loadComments()
+        }
+        .task(id: notificationChannelId) {
+            if let channelId = notificationChannelId {
+                notificationsMuted = ChannelNotificationSeenStore.isMuted(channelId)
+            } else {
+                notificationsMuted = false
+            }
         }
         .task(id: "\(vm?.videoId ?? "")|\(store.settings.returnYouTubeDislikeEnabled)") {
             guard store.settings.returnYouTubeDislikeEnabled else { return }
@@ -205,6 +214,7 @@ struct TOSWatchPageView: View {
     private var compactWidthLayout: some View {
         VStack(alignment: .leading, spacing: 18) {
             primaryContent
+            playlistUpNextSection
             if showsLiveChat { liveChatPanel }
             if store.settings.watchPageShowComments { commentsSection }
             if store.settings.watchPageShowRelated { relatedSection }
@@ -224,6 +234,7 @@ struct TOSWatchPageView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 18) {
+                playlistUpNextSection
                 if showsLiveChat { liveChatPanel }
                 if store.settings.watchPageShowRelated { relatedSection }
             }
@@ -376,6 +387,10 @@ struct TOSWatchPageView: View {
             }
 
             Spacer(minLength: 0)
+
+            if let channelId = notificationChannelId {
+                notificationBellMenu(channelId: channelId)
+            }
 
             if authService.isSignedIn, let channelId = vm?.channelId, !channelId.isEmpty {
                 Button {
@@ -706,6 +721,54 @@ struct TOSWatchPageView: View {
 
 private extension TOSWatchPageView {
     // MARK: Channel helpers
+
+    /// Channel ID used by the notification bell menu (watch page + channel view
+    /// both persist via `ChannelNotificationSeenStore`).
+    var notificationChannelId: String? {
+        let id = vm?.channelId ?? currentVideo.channelId ?? ""
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Per-channel notification bell menu, matching ChannelView's all/none
+    /// options and shared persisted muted state.
+    func notificationBellMenu(channelId: String) -> some View {
+        Menu {
+            Button {
+                setNotificationsMuted(false, channelId: channelId)
+            } label: {
+                if !notificationsMuted {
+                    Label("All", systemImage: AppSymbol.checkmark)
+                } else {
+                    Text("All")
+                }
+            }
+            Button {
+                setNotificationsMuted(true, channelId: channelId)
+            } label: {
+                if notificationsMuted {
+                    Label("None", systemImage: AppSymbol.checkmark)
+                } else {
+                    Text("None")
+                }
+            }
+        } label: {
+            Image(systemName: notificationsMuted ? AppSymbol.bellSlash : AppSymbol.bell)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(notificationsMuted ? Color.secondary : Color.primary)
+                .frame(width: 32, height: 32)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+        }
+        .accessibilityLabel(Text(notificationsMuted ? "Notifications off" : "Notifications on"))
+        .accessibilityIdentifier(AccessibilityID.WatchPage.channelNotificationMenu)
+    }
+
+    func setNotificationsMuted(_ muted: Bool, channelId: String) {
+        notificationsMuted = muted
+        ChannelNotificationSeenStore.setMuted(muted, channelId: channelId)
+        haptic()
+    }
 
     /// Real channel avatar when the API supplied one, monogram fallback otherwise.
     func channelAvatar(size: CGFloat) -> some View {
@@ -1198,6 +1261,131 @@ private extension TOSWatchPageView {
             total = total * 60 + value
         }
         return Double(total)
+    }
+
+    // MARK: Playlist / queue panel (YT-04)
+
+    @ViewBuilder
+    var playlistUpNextSection: some View {
+        if let vm, let playlistId = vm.playlistId, !playlistId.isEmpty,
+            vm.isLoadingPlaylistVideos || !vm.playlistVideos.isEmpty
+        {
+            let panel = WatchPagePlaylistSelection.panel(
+                videos: vm.playlistVideos,
+                currentVideoId: vm.videoId,
+                currentIndex: vm.playlistIndex,
+                upcomingLimit: 4)
+            if !panel.isEmpty || vm.isLoadingPlaylistVideos {
+                let isQueue = WatchPagePlaylistSelection.isQueueContext(playlistId)
+                VStack(alignment: .leading, spacing: 8) {
+                    playlistSectionHeader(isQueue: isQueue, totalCount: panel.totalCount)
+                    if let current = panel.current {
+                        playlistCurrentRow(current)
+                    }
+                    if vm.isLoadingPlaylistVideos && panel.upcoming.isEmpty {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Loading playlist…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    ForEach(panel.upcoming) { entry in
+                        Button {
+                            vm.playPlaylistItem(at: entry.index)
+                        } label: {
+                            playlistUpcomingRow(entry.video)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Play \(entry.video.title)")
+                        .accessibilityIdentifier(AccessibilityID.WatchPage.playlistRow(entry.index))
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.8)
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(AccessibilityID.WatchPage.playlistPanel)
+            }
+        }
+    }
+
+    func playlistSectionHeader(isQueue: Bool, totalCount: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: isQueue ? AppSymbol.lineHorizontal3 : AppSymbol.stackLayers)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(mint)
+            Text(isQueue ? "Up next in queue" : "Up next in playlist")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 0)
+            if totalCount > 0 {
+                Text("\(totalCount) videos")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    func playlistCurrentRow(_ entry: WatchPagePlaylistEntry) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: AppSymbol.playCircleFill)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(mint)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.video.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text("Now playing")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(mint)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Now playing, \(entry.video.title)")
+        .accessibilityIdentifier(AccessibilityID.WatchPage.playlistCurrentRow)
+    }
+
+    func playlistUpcomingRow(_ video: Video) -> some View {
+        let duration = video.formattedDuration
+        return HStack(alignment: .center, spacing: 8) {
+            ThumbnailFillView(
+                primaryURL: video.thumbnailURL ?? video.highQualityThumbnailURL,
+                fallbackURLs: video.thumbnailFallbackURLs
+            )
+            .frame(width: 64, height: 36)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(Rectangle().fill(Color.white.opacity(0.06)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.8)
+            )
+            VStack(alignment: .leading, spacing: 1) {
+                Text(video.title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(video.channelTitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if !duration.isEmpty {
+                Text(duration)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     // MARK: Related row

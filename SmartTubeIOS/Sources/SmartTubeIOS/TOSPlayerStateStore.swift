@@ -202,7 +202,7 @@ public final class TOSPlayerStateStore {
             thumbnailURL: video.thumbnailURL, playlistId: video.playlistId, playlistIndex: video.playlistIndex,
             startTime: 0, isIncognito: incognito, viewCount: video.viewCount,
             publishedTimeText: video.publishedTimeText, publishedAt: video.publishedAt,
-            videoDescription: video.description, api: api)
+            videoDescription: video.description, api: api, isLiveHint: video.isLive)
         #if os(iOS)
         newVM.isLive = video.isLive
         #endif

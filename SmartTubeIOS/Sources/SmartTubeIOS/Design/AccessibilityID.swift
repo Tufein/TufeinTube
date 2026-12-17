@@ -193,6 +193,8 @@ public enum AccessibilityID {
         public static let speedEditorError = "tosPlayer.speedEditor.error"
         public static let fatalErrorBanner = "tosPlayer.fatalErrorBanner"
         public static let fatalErrorCloseButton = "tosPlayer.fatalErrorCloseButton"
+        public static let endCardsOverlay = "tosPlayer.endCardsOverlay"
+        public static let endCardsDismissButton = "tosPlayer.endCardsDismissButton"
 
         public static func speedEditorRemoveButton(_ speed: Double) -> String {
             "tosPlayer.speedEditor.remove.\(String(format: "%.2f", speed))"
@@ -228,6 +230,13 @@ public enum AccessibilityID {
         public static let liveChatMessage = "tosWatchPage.liveChatMessage"
         public static let liveChatRefreshButton = "tosWatchPage.liveChatRefreshButton"
         public static let liveChatRetryButton = "tosWatchPage.liveChatRetryButton"
+        public static let channelNotificationMenu = "tosWatchPage.channelNotificationMenu"
+        public static let playlistPanel = "tosWatchPage.playlistPanel"
+        public static let playlistCurrentRow = "tosWatchPage.playlistCurrentRow"
+
+        public static func playlistRow(_ index: Int) -> String {
+            "tosWatchPage.playlistRow.\(index)"
+        }
     }
 
     public enum VideoCard {

@@ -77,6 +77,7 @@ extension TOSPlayerViewModel {
                     "[frame] captured embed iframe frameInfo — isMainFrame=\(frameInfo.isMainFrame, privacy: .public) url=\(frameInfo.request.url?.absoluteString ?? "nil", privacy: .public)"
                 )
             }
+            applyLiveMediaState(from: json)
             isReady = true
             #if os(iOS)
             // A newly loaded embed document starts with window.__tufeinPiPHold unset
@@ -101,6 +102,8 @@ extension TOSPlayerViewModel {
             // could interrupt the stream seek in progress.
             sponsorTask = Task { await self.fetchSponsorSegments() }
             navigationTask = Task { await self.fetchRelatedVideos() }
+            playlistTask = Task { await self.fetchPlaylistUpNext() }
+            endCardsTask = Task { await self.fetchEndCards() }
             beginWatchtimeTracking()
             // Apply the user's saved playback-speed preference — parity with
             // PlaybackViewModel+Loading's `player.rate = Float(settings.playbackSpeed)`
@@ -232,6 +235,7 @@ extension TOSPlayerViewModel {
             let t = (json["t"] as? Double) ?? 0
             let s = (json["state"] as? Int) ?? 999
             currentTime = t
+            applyLiveMediaState(from: json)
             // "ready" fires on the very first poll, before video.duration has
             // necessarily loaded (the video starts muted for autoplay-policy
             // reasons, so metadata can lag a poll or two) — confirmed live:

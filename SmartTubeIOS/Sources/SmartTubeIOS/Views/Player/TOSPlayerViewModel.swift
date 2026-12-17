@@ -107,6 +107,10 @@ final class TOSPlayerViewModel: NSObject {
     var playerState: YTPlayerState = .unstarted
     var currentTime: Double = 0
     var duration: Double = 0
+    /// Live/DVR state reported by `stateDetectionJS` (PL-09). `seekTo` /
+    /// `seekRelative` consult this via `LiveSeekPolicy` so live seeks are
+    /// clamped to a finite DVR window or rejected when none exists.
+    var liveMediaState: LiveMediaState = .unknown
     var isReady: Bool = false
     /// Single in-flight history-session resolution; tick callbacks can arrive rapidly.
     var trackingSessionTask: Task<Void, Never>?
@@ -226,6 +230,9 @@ final class TOSPlayerViewModel: NSObject {
     /// Injectable queue store; defaults to the app-wide `.shared` queue. Tests use an
     /// isolated `suiteName` instance so parallel suites cannot clear each other's queue.
     let queueStore: CurrentQueueStore
+    /// Feed/`/next` live metadata hint. Keeps a live stream treated as live even
+    /// when the embed reports a zero/unknown duration before DVR metadata arrives.
+    var isLiveHint: Bool
     /// Drives watch-position checkpointing (VideoStateStore) and watch-history
     /// reporting (InnerTubeAPI) — parity with the standard PlaybackViewModel's
     /// `tracker`. See `beginWatchtimeTracking()`/`saveProgress()`
@@ -279,6 +286,15 @@ final class TOSPlayerViewModel: NSObject {
     /// when the video was opened from the CurrentQueue or a YouTube playlist.
     let playlistId: String?
     let playlistIndex: Int?
+    /// Playlist/queue items loaded for the watch-page "Up next" panel (YT-04).
+    var playlistVideos: [Video] = []
+    var isLoadingPlaylistVideos: Bool = false
+    var playlistTask: Task<Void, Never>?
+    /// End-screen cards fetched for VOD playback (YT-04). Gating lives in
+    /// `EndCardGating`; the overlay is `TOSEndCardOverlay`.
+    var endCards: [EndCard] = []
+    var endCardsDismissed: Bool = false
+    var endCardsTask: Task<Void, Never>?
     /// Video IDs already played in this session — filtered from suggestions so
     /// the same videos don't cycle back on repeated swipes.
     var seenVideoIds: Set<String> = []
@@ -420,7 +436,7 @@ final class TOSPlayerViewModel: NSObject {
         thumbnailURL: URL? = nil, playlistId: String? = nil, playlistIndex: Int? = nil, startTime: Double = 0,
         isIncognito: Bool = false, viewCount: Int? = nil, publishedTimeText: String? = nil,
         publishedAt: Date? = nil, videoDescription: String? = nil, api: InnerTubeAPI,
-        queueStore: CurrentQueueStore = .shared
+        queueStore: CurrentQueueStore = .shared, isLiveHint: Bool = false
     ) {
         self.videoId = videoId
         self.videoTitle = title
@@ -437,6 +453,8 @@ final class TOSPlayerViewModel: NSObject {
         self.isIncognito = isIncognito
         self.api = api
         self.queueStore = queueStore
+        self.isLiveHint = isLiveHint
+        self.liveMediaState = isLiveHint ? LiveMediaState(isLive: true) : .unknown
         self.tracker = WatchtimeTracker(api: api)
         self.likeDislike = LikeDislikeController(
             api: api,
@@ -685,6 +703,8 @@ final class TOSPlayerViewModel: NSObject {
         sponsorTask?.cancel()
         navigationTask?.cancel()
         rydTask?.cancel()
+        playlistTask?.cancel()
+        endCardsTask?.cancel()
         #if os(iOS)
         // Never leave the idle timer disabled after the player is torn down.
         UIApplication.shared.isIdleTimerDisabled = false
@@ -873,18 +893,40 @@ final class TOSPlayerViewModel: NSObject {
     }
 
     func seekTo(_ seconds: Double) {
-        let target = Self.clampedSeekTarget(currentTime: currentTime, delta: seconds - currentTime, duration: duration)
+        guard
+            let target = LiveSeekPolicy.resolvedAbsoluteSeek(
+                requested: seconds,
+                currentTime: currentTime,
+                duration: duration,
+                liveState: liveMediaState)
+        else {
+            tosLog.notice(
+                "[live] seekTo(\(seconds, format: .fixed(precision: 1))s) skipped — no finite DVR seekable window")
+            return
+        }
         recordSeek(to: target, from: currentTime)
         eval(
-            "seekTo(\(seconds))",
-            "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.currentTime=\(seconds);}return {found: !!v, iframes: ifr, currentTime: v ? v.currentTime : null};})();"
+            "seekTo(\(target))",
+            "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.currentTime=\(target);}return {found: !!v, iframes: ifr, currentTime: v ? v.currentTime : null};})();"
         )
     }
 
-    /// Seeks by `delta` seconds relative to `currentTime`, clamped to `[0, duration]`.
-    /// `delta` is negative for skip-back, positive for skip-forward (#140).
+    /// Seeks by `delta` seconds relative to `currentTime`, clamped to `[0, duration]`
+    /// for VOD or into the finite DVR window for live streams. `delta` is negative
+    /// for skip-back, positive for skip-forward (#140).
     func seekRelative(_ delta: Double) {
-        seekTo(Self.clampedSeekTarget(currentTime: currentTime, delta: delta, duration: duration))
+        guard
+            let target = LiveSeekPolicy.resolvedRelativeSeek(
+                currentTime: currentTime,
+                delta: delta,
+                duration: duration,
+                liveState: liveMediaState)
+        else {
+            tosLog.notice(
+                "[live] seekRelative(\(delta, format: .fixed(precision: 1))s) skipped — no finite DVR seekable window")
+            return
+        }
+        seekTo(target)
     }
 
     /// Pure clamping logic behind `seekRelative`, pulled out so it's testable without a
@@ -1183,7 +1225,7 @@ final class TOSPlayerViewModel: NSObject {
     /// JavaScript injected at document-end into the YouTube embed page.
     /// Polls the `<video>` element and relays state via window.__nativeYTCallback
     /// (saved by webkitHiderJS before window.webkit was hidden).
-    private static let stateDetectionJS: String = """
+    static let stateDetectionJS: String = """
         (function() {
             try {
                 var _cb = window.__nativeYTCallback;
@@ -1222,6 +1264,35 @@ final class TOSPlayerViewModel: NSObject {
                     var cb = window.__nativeYTCallback;
                     if (cb) cb.postMessage(JSON.stringify(obj));
                 } catch(e) {}
+            }
+
+            // Live/DVR + finite-duration probe (PL-09). JSON.stringify turns
+            // Infinity/NaN into null, so sanitise the media duration and report the
+            // finite seekable range separately; Swift applies LiveSeekPolicy to
+            // live seeks while VOD keeps its existing finite-duration seeking.
+            function mediaState(video) {
+                var rawDuration = video.duration;
+                var hasFiniteDuration =
+                    typeof rawDuration === 'number' && isFinite(rawDuration) && rawDuration > 0;
+                var isInfiniteDuration =
+                    typeof rawDuration === 'number' && rawDuration === Infinity;
+                var seekableStart = 0;
+                var seekableEnd = 0;
+                try {
+                    var seekable = video.seekable;
+                    if (seekable && seekable.length > 0) {
+                        var s0 = seekable.start(0);
+                        var s1 = seekable.end(seekable.length - 1);
+                        if (typeof s0 === 'number' && isFinite(s0) && s0 >= 0) seekableStart = s0;
+                        if (typeof s1 === 'number' && isFinite(s1) && s1 >= seekableStart) seekableEnd = s1;
+                    }
+                } catch (e) {}
+                return {
+                    duration: hasFiniteDuration ? rawDuration : 0,
+                    live: isInfiniteDuration,
+                    seekableStart: seekableStart,
+                    seekableEnd: seekableEnd
+                };
             }
 
             // Uses the original addEventListener saved by webkitHiderJS before
@@ -1383,7 +1454,11 @@ final class TOSPlayerViewModel: NSObject {
 
                 if (_prevState === -2) {
                     _prevState = s;
-                    postMsg({type: 'ready', duration: video.duration || 0,
+                    var readyMedia = mediaState(video);
+                    postMsg({type: 'ready', duration: readyMedia.duration,
+                             live: readyMedia.live,
+                             seekableStart: readyMedia.seekableStart,
+                             seekableEnd: readyMedia.seekableEnd,
                              readyState: video.readyState, buffered: video.buffered.length});
                 }
 
@@ -1500,7 +1575,11 @@ final class TOSPlayerViewModel: NSObject {
                     _lastAdvanceT = t;
                 }
 
-                postMsg({type: 'tick', t: t, state: s, duration: video.duration || 0});
+                var tickMedia = mediaState(video);
+                postMsg({type: 'tick', t: t, state: s, duration: tickMedia.duration,
+                         live: tickMedia.live,
+                         seekableStart: tickMedia.seekableStart,
+                         seekableEnd: tickMedia.seekableEnd});
 
                 if (s !== _prevState) {
                     _prevState = s;
