@@ -12,6 +12,11 @@ import SmartTubeIOSCore
 struct MiniPlayerView: View {
     @Environment(PlayerStateStore.self) private var playerState
 
+    /// Dynamic Type-adaptive glyph sizes (default values apply at the Large
+    /// content size, so the default layout is unchanged).
+    @ScaledMetric(relativeTo: .body) private var playPauseGlyphSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var closeGlyphSize: CGFloat = 13
+
     var body: some View {
         HStack(spacing: 10) {
             // Live video thumbnail (same AVPlayerLayer, transplanted here)
@@ -42,7 +47,7 @@ struct MiniPlayerView: View {
                 playerState.vm.togglePlayPause()
             } label: {
                 Image(systemName: playerState.vm.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: playPauseGlyphSize, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 38, height: 38)
                     .background(Color.white.opacity(0.10), in: Circle())
@@ -54,13 +59,16 @@ struct MiniPlayerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(playPauseAccessibilityLabel)
+            .accessibilityValue(
+                playerState.vm.isPlaying ? Text("Playing") : Text("Paused")
+            )
             .accessibilityIdentifier(AccessibilityID.MiniPlayer.playPauseButton)
 
             Button {
                 playerState.stop()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: closeGlyphSize, weight: .bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 34, height: 34)
                     .background(Color.white.opacity(0.06), in: Circle())
@@ -90,6 +98,9 @@ struct MiniPlayerView: View {
         // the enclosing HStack carries its own onTapGesture (which can cause SwiftUI
         // to group all children into a single accessibility element).
         .accessibilityElement(children: .contain)
+        // Tapping the bar expands the player; the hint makes that discoverable
+        // to VoiceOver without changing the bar's element type for XCUITest.
+        .accessibilityHint(Text("Expand player", bundle: .module))
         .accessibilityIdentifier(AccessibilityID.MiniPlayer.bar)
     }
 

@@ -50,7 +50,15 @@ struct TOSMiniPlayerView: View {
                     .foregroundStyle(.primary)
                     .frame(width: 52, height: 62)
             }
-            .accessibilityIdentifier("tosPlayer.miniPlayer.playPauseButton")
+            .accessibilityLabel(
+                tosState.vm?.playerState == .playing || tosState.vm?.playerState == .buffering
+                    ? Text("Pause") : Text("Play")
+            )
+            .accessibilityValue(
+                tosState.vm?.playerState == .playing || tosState.vm?.playerState == .buffering
+                    ? Text("Playing") : Text("Paused")
+            )
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.miniPlayerPlayPauseButton)
 
             // Thumbnail + title → tap to expand
             Button {
@@ -111,7 +119,17 @@ struct TOSMiniPlayerView: View {
                     Spacer()
                 }
             }
-            .accessibilityIdentifier("tosPlayer.miniPlayer.expandButton")
+            .accessibilityLabel("Expand player")
+            .accessibilityHint(
+                Text(
+                    [
+                        displayTitle,
+                        tosState.currentVideo?.channelTitle ?? "",
+                    ]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ", "))
+            )
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.miniPlayerExpandButton)
 
             // Dismiss
             Button {
@@ -122,7 +140,8 @@ struct TOSMiniPlayerView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 52, height: 62)
             }
-            .accessibilityIdentifier("tosPlayer.miniPlayer.closeButton")
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.miniPlayerCloseButton)
         }
         .padding(.horizontal, 6)
         .frame(height: 64)
@@ -141,7 +160,7 @@ struct TOSMiniPlayerView: View {
         // XCUITest. .contain keeps each child individually discoverable. Same
         // fix as MiniPlayerView.bar — see its comment for details.
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tosPlayer.miniPlayerBar")
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.miniPlayerBar)
     }
 
     /// Static video artwork drawn over the live web view in the mini player.

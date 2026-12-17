@@ -58,6 +58,170 @@ struct UXAccessibilityIdentifierTests {
         #expect(AccessibilityID.ChannelSwitcher.row(nil) == "channelSwitcher.row.primary")
         #expect(AccessibilityID.ChannelSwitcher.row("page-1") == "channelSwitcher.row.page-1")
     }
+
+    // MARK: - Player registry (UX-06)
+
+    /// Every constant added for the AVPlayer controls must reproduce the raw
+    /// literal it replaced byte-for-byte — XCUITest queries depend on it.
+    @Test("Player control identifiers remain byte-identical to legacy literals")
+    func playerIdentifiersPreserved() {
+        #expect(AccessibilityID.Player.backButton == "player.backButton")
+        #expect(AccessibilityID.Player.titleLabel == "player.titleLabel")
+        #expect(AccessibilityID.Player.channelName == "player.channelName")
+        #expect(AccessibilityID.Player.pipButton == "player.pipButton")
+        #expect(AccessibilityID.Player.airPlayButton == "player.airPlayButton")
+        #expect(AccessibilityID.Player.moreButton == "player.moreButton")
+        #expect(AccessibilityID.Player.prevButton == "player.prevBtn")
+        #expect(AccessibilityID.Player.prevChapterButton == "player.prevChapterBtn")
+        #expect(AccessibilityID.Player.currentTimeLabel == "player.currentTimeLabel")
+        #expect(AccessibilityID.Player.durationLabel == "player.durationLabel")
+        #expect(AccessibilityID.Player.nextChapterButton == "player.nextChapterBtn")
+        #expect(AccessibilityID.Player.landscapeLockButton == "player.landscapeLockButton")
+        #expect(AccessibilityID.Player.audioOnlyButton == "player.audioOnlyButton")
+        #expect(AccessibilityID.Player.nextButton == "player.nextBtn")
+        #expect(AccessibilityID.Player.playPauseButton == "player.playPauseButton")
+        #expect(AccessibilityID.Player.seekBackButton == "player.seekBackButton")
+        #expect(AccessibilityID.Player.seekForwardButton == "player.seekForwardButton")
+        #expect(AccessibilityID.Player.progressBar == "player.progressBar")
+        #expect(AccessibilityID.Player.retryButton == "player.retryButton")
+        #expect(AccessibilityID.Player.errorBanner == "player.errorBanner")
+        #expect(AccessibilityID.Player.ipBlockBanner == "player.ipBlockBanner")
+        #expect(AccessibilityID.Player.signInButton == "player.signInButton")
+        #expect(AccessibilityID.Player.quickAccessRow == "player.quickAccessRow")
+        #expect(AccessibilityID.Player.quickAccessSpeed == "player.quickAccess.speed")
+        #expect(AccessibilityID.Player.quickAccessQuality == "player.quickAccess.quality")
+        #expect(AccessibilityID.Player.quickAccessAudioTrack == "player.quickAccess.audioTrack")
+        #expect(AccessibilityID.Player.quickAccessSleepTimer == "player.quickAccess.sleepTimer")
+        #expect(AccessibilityID.Player.qualityPicker == "player.qualityPicker")
+        #expect(AccessibilityID.Player.speedPicker == "player.speedPicker")
+        #expect(AccessibilityID.Player.sleepTimerPicker == "player.sleepTimerPicker")
+        #expect(AccessibilityID.Player.captionPicker == "player.captionPicker")
+        #expect(AccessibilityID.Player.captionPickerOff == "player.captionPicker.off")
+        #expect(AccessibilityID.Player.audioTrackPicker == "player.audioTrackPicker")
+        #expect(AccessibilityID.Player.audioTrackPickerAuto == "player.audioTrackPicker.auto")
+        #expect(AccessibilityID.Player.captionTrack(".en") == "player.captionPicker.track..en")
+        #expect(AccessibilityID.Player.audioTrack("en") == "player.audioTrackPicker.track.en")
+    }
+
+    @Test("TOS player and mini-player identifiers remain byte-identical to legacy literals")
+    func tosPlayerIdentifiersPreserved() {
+        #expect(AccessibilityID.TOSPlayer.stateLabel == "tosPlayer.stateLabel")
+        #expect(AccessibilityID.TOSPlayer.backButton == "tosPlayer.backButton")
+        #expect(AccessibilityID.TOSPlayer.pipButton == "tosPlayer.pipButton")
+        #expect(AccessibilityID.TOSPlayer.landscapeLockButton == "tosPlayer.landscapeLockButton")
+        #expect(AccessibilityID.TOSPlayer.speedButton == "tosPlayer.speedButton")
+        #expect(AccessibilityID.TOSPlayer.moreButton == "tosPlayer.moreButton")
+        #expect(AccessibilityID.TOSPlayer.moreMenuLikeRow == "tosPlayer.moreMenu.likeRow")
+        #expect(AccessibilityID.TOSPlayer.moreMenuDislikeRow == "tosPlayer.moreMenu.dislikeRow")
+        #expect(AccessibilityID.TOSPlayer.moreMenuSleepTimerRow == "tosPlayer.moreMenu.sleepTimerRow")
+        #expect(AccessibilityID.TOSPlayer.moreMenuShareRow == "tosPlayer.moreMenu.shareRow")
+        #expect(AccessibilityID.TOSPlayer.moreMenuCommentsRow == "tosPlayer.moreMenu.commentsRow")
+        #expect(AccessibilityID.TOSPlayer.moreMenuChaptersRow == "tosPlayer.moreMenu.chaptersRow")
+        #expect(AccessibilityID.TOSPlayer.moreMenuLoopRow == "tosPlayer.moreMenu.loopRow")
+        #expect(AccessibilityID.TOSPlayer.skipToast == "tosPlayer.skipToast")
+        #expect(AccessibilityID.TOSPlayer.undoAutoSkipToast == "tosPlayer.undoAutoSkipToast")
+        #expect(AccessibilityID.TOSPlayer.reportSegmentButton == "tosPlayer.reportSegmentButton")
+        #expect(AccessibilityID.TOSPlayer.commentsOverlay == "tosPlayer.commentsOverlay")
+        #expect(AccessibilityID.TOSPlayer.chaptersOverlay == "tosPlayer.chaptersOverlay")
+        #expect(AccessibilityID.TOSPlayer.miniPlayerBar == "tosPlayer.miniPlayerBar")
+        #expect(AccessibilityID.TOSPlayer.miniPlayerPlayPauseButton == "tosPlayer.miniPlayer.playPauseButton")
+        #expect(AccessibilityID.TOSPlayer.miniPlayerExpandButton == "tosPlayer.miniPlayer.expandButton")
+        #expect(AccessibilityID.TOSPlayer.miniPlayerCloseButton == "tosPlayer.miniPlayer.closeButton")
+    }
+
+    @Test("Playlist picker identifiers remain byte-identical to legacy literals")
+    func playlistPickerIdentifiersPreserved() {
+        #expect(AccessibilityID.PlaylistPicker.newPlaylistButton == "playlistPicker.newPlaylistButton")
+        // Legacy values came from "\(identifierPrefix)NameField" /
+        // "\(identifierPrefix)ConfirmButton" with prefixes
+        // "playlistPicker.rename" and "playlistPicker.new".
+        #expect(AccessibilityID.PlaylistPicker.renameNameField == "playlistPicker.renameNameField")
+        #expect(AccessibilityID.PlaylistPicker.renameConfirmButton == "playlistPicker.renameConfirmButton")
+        #expect(AccessibilityID.PlaylistPicker.newNameField == "playlistPicker.newNameField")
+        #expect(AccessibilityID.PlaylistPicker.newConfirmButton == "playlistPicker.newConfirmButton")
+        #expect(AccessibilityID.PlaylistPicker.renaming("PL123") == "playlistPicker.renaming.PL123")
+        #expect(AccessibilityID.PlaylistPicker.menu("PL123") == "playlistPicker.menu.PL123")
+    }
+
+    @Test("Player-related registry values are unique across namespaces")
+    func playerRegistryValuesAreUnique() {
+        let ids: [String] = [
+            AccessibilityID.Player.backButton,
+            AccessibilityID.Player.titleLabel,
+            AccessibilityID.Player.channelName,
+            AccessibilityID.Player.pipButton,
+            AccessibilityID.Player.airPlayButton,
+            AccessibilityID.Player.moreButton,
+            AccessibilityID.Player.prevButton,
+            AccessibilityID.Player.prevChapterButton,
+            AccessibilityID.Player.currentTimeLabel,
+            AccessibilityID.Player.durationLabel,
+            AccessibilityID.Player.nextChapterButton,
+            AccessibilityID.Player.landscapeLockButton,
+            AccessibilityID.Player.audioOnlyButton,
+            AccessibilityID.Player.nextButton,
+            AccessibilityID.Player.playPauseButton,
+            AccessibilityID.Player.seekBackButton,
+            AccessibilityID.Player.seekForwardButton,
+            AccessibilityID.Player.progressBar,
+            AccessibilityID.Player.retryButton,
+            AccessibilityID.Player.errorBanner,
+            AccessibilityID.Player.ipBlockBanner,
+            AccessibilityID.Player.signInButton,
+            AccessibilityID.Player.quickAccessRow,
+            AccessibilityID.Player.quickAccessSpeed,
+            AccessibilityID.Player.quickAccessQuality,
+            AccessibilityID.Player.quickAccessAudioTrack,
+            AccessibilityID.Player.quickAccessSleepTimer,
+            AccessibilityID.Player.qualityPicker,
+            AccessibilityID.Player.speedPicker,
+            AccessibilityID.Player.sleepTimerPicker,
+            AccessibilityID.Player.captionPicker,
+            AccessibilityID.Player.captionPickerOff,
+            AccessibilityID.Player.audioTrackPicker,
+            AccessibilityID.Player.audioTrackPickerAuto,
+            AccessibilityID.Player.captionTrack("en"),
+            AccessibilityID.Player.audioTrack("en"),
+            AccessibilityID.Player.skipToast,
+            AccessibilityID.Player.undoAutoSkipToast,
+            AccessibilityID.Player.reportSegmentButton,
+            AccessibilityID.TOSPlayer.stateLabel,
+            AccessibilityID.TOSPlayer.backButton,
+            AccessibilityID.TOSPlayer.pipButton,
+            AccessibilityID.TOSPlayer.landscapeLockButton,
+            AccessibilityID.TOSPlayer.speedButton,
+            AccessibilityID.TOSPlayer.moreButton,
+            AccessibilityID.TOSPlayer.moreMenuLikeRow,
+            AccessibilityID.TOSPlayer.moreMenuDislikeRow,
+            AccessibilityID.TOSPlayer.moreMenuSleepTimerRow,
+            AccessibilityID.TOSPlayer.moreMenuShareRow,
+            AccessibilityID.TOSPlayer.moreMenuCommentsRow,
+            AccessibilityID.TOSPlayer.moreMenuChaptersRow,
+            AccessibilityID.TOSPlayer.moreMenuLoopRow,
+            AccessibilityID.TOSPlayer.skipToast,
+            AccessibilityID.TOSPlayer.undoAutoSkipToast,
+            AccessibilityID.TOSPlayer.reportSegmentButton,
+            AccessibilityID.TOSPlayer.commentsOverlay,
+            AccessibilityID.TOSPlayer.chaptersOverlay,
+            AccessibilityID.TOSPlayer.miniPlayerBar,
+            AccessibilityID.TOSPlayer.miniPlayerPlayPauseButton,
+            AccessibilityID.TOSPlayer.miniPlayerExpandButton,
+            AccessibilityID.TOSPlayer.miniPlayerCloseButton,
+            AccessibilityID.MiniPlayer.bar,
+            AccessibilityID.MiniPlayer.titleLabel,
+            AccessibilityID.MiniPlayer.playPauseButton,
+            AccessibilityID.MiniPlayer.closeButton,
+            AccessibilityID.PlaylistPicker.newPlaylistButton,
+            AccessibilityID.PlaylistPicker.renameNameField,
+            AccessibilityID.PlaylistPicker.renameConfirmButton,
+            AccessibilityID.PlaylistPicker.newNameField,
+            AccessibilityID.PlaylistPicker.newConfirmButton,
+            AccessibilityID.PlaylistPicker.renaming("PL123"),
+            AccessibilityID.PlaylistPicker.menu("PL123"),
+        ]
+        #expect(Set(ids).count == ids.count)
+        #expect(ids.allSatisfy { !$0.isEmpty })
+    }
 }
 
 // MARK: - Design tokens / semantic palette (UX-01 / UX-08)

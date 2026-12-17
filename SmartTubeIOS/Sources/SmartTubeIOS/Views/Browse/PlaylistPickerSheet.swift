@@ -155,13 +155,14 @@ struct PlaylistPickerSheet: View {
                         primaryTitle: String(localized: "Save", bundle: .module),
                         primaryDisabled: isSubmitting || trimmedRenameTitle.isEmpty,
                         primaryAction: { renameSelected() },
-                        identifierPrefix: "playlistPicker.rename",
+                        nameFieldIdentifier: AccessibilityID.PlaylistPicker.renameNameField,
+                        confirmIdentifier: AccessibilityID.PlaylistPicker.renameConfirmButton,
                         onCancel: {
                             renamingPlaylist = nil
                             renamePlaylistTitle = ""
                         }
                     )
-                    .accessibilityIdentifier("playlistPicker.renaming.\(renaming.id)")
+                    .accessibilityIdentifier(AccessibilityID.PlaylistPicker.renaming(renaming.id))
                 } else if isCreatingNew {
                     inlineEditor(
                         title: String(localized: "New Playlist", bundle: .module),
@@ -170,7 +171,8 @@ struct PlaylistPickerSheet: View {
                         primaryTitle: String(localized: "Create", bundle: .module),
                         primaryDisabled: isSubmitting || trimmedNewTitle.isEmpty,
                         primaryAction: { createPlaylistAndSelect() },
-                        identifierPrefix: "playlistPicker.new",
+                        nameFieldIdentifier: AccessibilityID.PlaylistPicker.newNameField,
+                        confirmIdentifier: AccessibilityID.PlaylistPicker.newConfirmButton,
                         onCancel: {
                             isCreatingNew = false
                             newPlaylistTitle = ""
@@ -185,7 +187,8 @@ struct PlaylistPickerSheet: View {
                         Label(String(localized: "New Playlist", bundle: .module), systemImage: "plus.circle")
                     }
                     .disabled(isSubmitting)
-                    .accessibilityIdentifier("playlistPicker.newPlaylistButton")
+                    .accessibilityLabel(String(localized: "New Playlist", bundle: .module))
+                    .accessibilityIdentifier(AccessibilityID.PlaylistPicker.newPlaylistButton)
                 }
             }
 
@@ -213,6 +216,15 @@ struct PlaylistPickerSheet: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(
+                                playlist.videoCount.map { "\(playlist.title), \($0) videos" }
+                                    ?? playlist.title
+                            )
+                            .accessibilityHint(
+                                mode == .copy
+                                    ? Text("Copy video to this playlist", bundle: .module)
+                                    : Text("Move video to this playlist", bundle: .module)
+                            )
                             .disabled(isSubmitting)
 
                             if !isSystemPlaylist(playlist) {
@@ -230,10 +242,15 @@ struct PlaylistPickerSheet: View {
                                 } label: {
                                     Image(systemName: "ellipsis")
                                         .font(.body)
-                                        .frame(width: 32, height: 32)
+                                        .frame(
+                                            width: DesignTokens.Layout.minTapTarget,
+                                            height: DesignTokens.Layout.minTapTarget
+                                        )
                                         .contentShape(Rectangle())
                                 }
-                                .accessibilityIdentifier("playlistPicker.menu.\(playlist.id)")
+                                .accessibilityLabel("More actions for \(playlist.title)")
+                                .accessibilityIdentifier(
+                                    AccessibilityID.PlaylistPicker.menu(playlist.id))
                             }
                         }
                     }
@@ -249,7 +266,8 @@ struct PlaylistPickerSheet: View {
         primaryTitle: String,
         primaryDisabled: Bool,
         primaryAction: @escaping () -> Void,
-        identifierPrefix: String,
+        nameFieldIdentifier: String,
+        confirmIdentifier: String,
         onCancel: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -258,11 +276,13 @@ struct PlaylistPickerSheet: View {
                 .foregroundStyle(.secondary)
             TextField(LocalizedStringKey(placeholder), text: text)
                 .disabled(isSubmitting)
-                .accessibilityIdentifier("\(identifierPrefix)NameField")
+                .accessibilityLabel(placeholder)
+                .accessibilityIdentifier(nameFieldIdentifier)
             HStack {
                 Button(primaryTitle) { primaryAction() }
                     .disabled(primaryDisabled)
-                    .accessibilityIdentifier("\(identifierPrefix)ConfirmButton")
+                    .accessibilityLabel(primaryTitle)
+                    .accessibilityIdentifier(confirmIdentifier)
                 Button(String(localized: "Cancel", bundle: .module), role: .cancel) { onCancel() }
             }
         }

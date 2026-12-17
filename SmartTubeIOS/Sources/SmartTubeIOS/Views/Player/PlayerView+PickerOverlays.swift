@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import AVKit
 import SmartTubeIOSCore
 import SwiftUI
@@ -84,6 +85,7 @@ extension PlayerView {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(vm.selectedFormat == nil ? "Selected" : "")
                         #if os(tvOS)
                         .prefersDefaultFocus(in: qualityPickerNamespace)
                         #endif
@@ -121,6 +123,8 @@ extension PlayerView {
                             // `label BEGINSWITH "720p"` working even when the button HStack
                             // contains multiple Text views (e.g. the codec short label).
                             .accessibilityLabel(fmt.qualityLabel)
+                            .accessibilityValue(
+                                vm.selectedFormat?.id == fmt.id ? "Selected" : "")
                             Divider()
                         }
                     }
@@ -134,7 +138,7 @@ extension PlayerView {
             .frame(maxWidth: moreMenuPortraitWidth)
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            .accessibilityIdentifier("player.qualityPicker")
+            .accessibilityIdentifier(AccessibilityID.Player.qualityPicker)
             .task {
                 // Fix 2A: pre-warm all quality tiers the moment the picker opens so that
                 // by the time the user taps a resolution, tracks are cached (< 100ms switch).
@@ -199,6 +203,10 @@ extension PlayerView {
                                     .padding(.vertical, 12)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel(PlaybackSpeedFormatter.label(for: speed))
+                                .accessibilityValue(
+                                    abs(vm.settings.playbackSpeed - speed) < 0.01
+                                        ? "Selected" : "")
                                 if !store.settings.isBuiltInPlaybackSpeed(speed) {
                                     Button {
                                         var updated = store.settings
@@ -211,8 +219,15 @@ extension PlayerView {
                                             .foregroundStyle(.secondary)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 12)
+                                            .frame(
+                                                minWidth: DesignTokens.Layout.minTapTarget,
+                                                minHeight: DesignTokens.Layout.minTapTarget
+                                            )
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityLabel(
+                                        "Remove \(PlaybackSpeedFormatter.label(for: speed))")
                                 }
                             }
                             Divider()
@@ -235,6 +250,8 @@ extension PlayerView {
                                 }
                             }
                             .buttonStyle(.borderless)
+                            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                            .accessibilityLabel("Add custom speed")
                         }
                         .padding(.horizontal)
                         .padding(.vertical, 10)
@@ -250,7 +267,7 @@ extension PlayerView {
             .frame(maxWidth: moreMenuPortraitWidth)
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            .accessibilityIdentifier("player.speedPicker")
+            .accessibilityIdentifier(AccessibilityID.Player.speedPicker)
             #if os(tvOS)
             .focusScope(speedPickerNamespace)
             .onExitCommand {
@@ -311,6 +328,7 @@ extension PlayerView {
                         .padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityValue(vm.sleepTimerMode == nil ? "Selected" : "")
                     #if os(tvOS)
                     .prefersDefaultFocus(in: sleepTimerNamespace)
                     .focused($sleepTimerPickerFocused)
@@ -334,6 +352,8 @@ extension PlayerView {
                         .padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityValue(
+                        vm.sleepTimerMode == .endOfVideo ? "Selected" : "")
                     Divider()
                     ForEach(PlaybackViewModel.sleepTimerOptions, id: \.self) { mins in
                         Button {
@@ -354,6 +374,8 @@ extension PlayerView {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(
+                            vm.sleepTimerMode == .minutes(mins) ? "Selected" : "")
                         Divider()
                     }
                 }
@@ -362,7 +384,7 @@ extension PlayerView {
             .frame(maxWidth: moreMenuPortraitWidth)
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            .accessibilityIdentifier("player.sleepTimerPicker")
+            .accessibilityIdentifier(AccessibilityID.Player.sleepTimerPicker)
             #if os(tvOS)
             .focusScope(sleepTimerNamespace)
             .onExitCommand {
@@ -418,7 +440,8 @@ extension PlayerView {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("player.captionPicker.off")
+                        .accessibilityValue(vm.selectedCaption == nil ? "Selected" : "")
+                        .accessibilityIdentifier(AccessibilityID.Player.captionPickerOff)
                         #if os(tvOS)
                         .prefersDefaultFocus(in: captionPickerNamespace)
                         #endif
@@ -449,7 +472,10 @@ extension PlayerView {
                                 .padding(.vertical, 12)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityIdentifier("player.captionPicker.track.\(track.id)")
+                            .accessibilityValue(
+                                vm.selectedCaption?.id == track.id ? "Selected" : ""
+                            )
+                            .accessibilityIdentifier(AccessibilityID.Player.captionTrack(track.id))
                             Divider()
                         }
                     }
@@ -462,7 +488,7 @@ extension PlayerView {
             .frame(maxWidth: moreMenuPortraitWidth)
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            .accessibilityIdentifier("player.captionPicker")
+            .accessibilityIdentifier(AccessibilityID.Player.captionPicker)
             #if os(tvOS)
             .focusScope(captionPickerNamespace)
             .onExitCommand { showCaptionPicker = false }
@@ -515,7 +541,8 @@ extension PlayerView {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("player.audioTrackPicker.auto")
+                        .accessibilityValue(vm.selectedAudioTrack == nil ? "Selected" : "")
+                        .accessibilityIdentifier(AccessibilityID.Player.audioTrackPickerAuto)
                         #if os(tvOS)
                         .prefersDefaultFocus(in: audioTrackPickerNamespace)
                         #endif
@@ -546,7 +573,10 @@ extension PlayerView {
                                 .padding(.vertical, 12)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityIdentifier("player.audioTrackPicker.track.\(track.id)")
+                            .accessibilityValue(
+                                vm.selectedAudioTrack?.id == track.id ? "Selected" : ""
+                            )
+                            .accessibilityIdentifier(AccessibilityID.Player.audioTrack(track.id))
                             Divider()
                         }
                     }
@@ -560,7 +590,7 @@ extension PlayerView {
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("player.audioTrackPicker")
+            .accessibilityIdentifier(AccessibilityID.Player.audioTrackPicker)
             #if os(tvOS)
             .focusScope(audioTrackPickerNamespace)
             .onExitCommand { showAudioTrackPicker = false }

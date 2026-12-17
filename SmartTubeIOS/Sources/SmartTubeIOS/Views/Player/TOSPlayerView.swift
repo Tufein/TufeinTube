@@ -113,6 +113,11 @@ public struct TOSPlayerView: View {
     /// Feedback alert for "Report Incorrect Segment" (#67) on either SponsorBlock toast.
     @State private var reportSegmentAlert: DownloadAlertItem?
 
+    /// Dynamic Type-adaptive glyph size for the top-bar icon buttons (UX-06).
+    /// Equals 15pt at the default (Large) content size; the pill/circle
+    /// backgrounds keep their size via the 44pt transparent hit frames.
+    @ScaledMetric(relativeTo: .body) private var topBarGlyphSize: CGFloat = 15
+
     #if os(iOS)
     // MARK: - Brightness/volume drag gesture state (#19)
     /// Screen brightness (left half) captured once at the start of a vertical drag,
@@ -535,7 +540,7 @@ public struct TOSPlayerView: View {
                 .foregroundColor(.clear)  // visually invisible; AX still reads text
                 .font(.caption2)
                 .allowsHitTesting(false)
-                .accessibilityIdentifier("tosPlayer.stateLabel")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.stateLabel)
                 .accessibilityHidden(false)
             }
             .onAppear {
@@ -758,12 +763,17 @@ public struct TOSPlayerView: View {
                     tosState.minimize()
                 } label: {
                     Image(systemName: AppSymbol.chevronLeft)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: topBarGlyphSize, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(8)
                         .background(.ultraThinMaterial, in: Circle())
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("tosPlayer.backButton")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.backButton)
                 .accessibilityLabel("Back")
 
                 Spacer()
@@ -782,21 +792,32 @@ public struct TOSPlayerView: View {
                         vm.togglePictureInPicture()
                     } label: {
                         Image(systemName: vm.isPictureInPictureActive ? AppSymbol.pipExit : AppSymbol.pipEnter)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: topBarGlyphSize, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(8)
                             .background(.ultraThinMaterial, in: Circle())
+                            .frame(
+                                width: DesignTokens.Layout.minTapTarget,
+                                height: DesignTokens.Layout.minTapTarget
+                            )
+                            .contentShape(Rectangle())
                     }
-                    .accessibilityIdentifier("tosPlayer.pipButton")
+                    .accessibilityIdentifier(AccessibilityID.TOSPlayer.pipButton)
                     .accessibilityLabel(
-                        vm.isPictureInPictureActive ? Text("Exit Picture in Picture") : Text("Picture in Picture"))
+                        vm.isPictureInPictureActive ? Text("Exit Picture in Picture") : Text("Picture in Picture")
+                    )
+                    .accessibilityValue(
+                        vm.isPictureInPictureActive ? Text("Active") : Text("Inactive"))
                 }
 
                 // AirPlay route picker (ECO-04) — reuses the shared AVRoutePickerView
                 // wrapper with a TOS-specific accessibility identifier so it cannot
                 // collide with the AVPlayer button's `player.airPlayButton` id.
                 AirPlayRoutePickerView(accessibilityIdentifier: AccessibilityID.TOSPlayer.airPlayButton)
-                    .frame(width: 36, height: 36)
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
                     .accessibilityLabel("AirPlay")
 
                 // Landscape lock — lets the user force landscape playback without
@@ -808,13 +829,19 @@ public struct TOSPlayerView: View {
                     isLandscapeLocked.toggle()
                 } label: {
                     Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: topBarGlyphSize, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(8)
                         .background(.ultraThinMaterial, in: Circle())
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("tosPlayer.landscapeLockButton")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.landscapeLockButton)
                 .accessibilityLabel(isLandscapeLocked ? Text("Unlock landscape") : Text("Lock landscape"))
+                .accessibilityValue(isLandscapeLocked ? Text("Locked") : Text("Unlocked"))
             }
             .padding(.top, 8)
             .padding(.horizontal, 16)
@@ -876,16 +903,22 @@ public struct TOSPlayerView: View {
             .accessibilityIdentifier(AccessibilityID.TOSPlayer.speedMenuCustomRow)
         } label: {
             Text(speedLabel(for: vm.settings.playbackSpeed))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: topBarGlyphSize, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
+                .frame(
+                    minWidth: DesignTokens.Layout.minTapTarget,
+                    minHeight: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .accessibilityIdentifier("tosPlayer.speedButton")
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.speedButton)
         .accessibilityLabel("Playback speed")
+        .accessibilityValue(Text(speedLabel(for: vm.settings.playbackSpeed)))
     }
 
     private func speedLabel(for speed: Double) -> String {
@@ -945,7 +978,8 @@ public struct TOSPlayerView: View {
                         vm.likeStatus == .like ? "Liked" : "Like",
                         systemImage: vm.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.likeRow")
+                .accessibilityValue(vm.likeStatus == .like ? "Liked" : "Not liked")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuLikeRow)
 
                 Button {
                     vm.dislike()
@@ -954,7 +988,8 @@ public struct TOSPlayerView: View {
                         vm.likeStatus == .dislike ? "Disliked" : "Dislike",
                         systemImage: vm.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.dislikeRow")
+                .accessibilityValue(vm.likeStatus == .dislike ? "Disliked" : "Not disliked")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuDislikeRow)
 
                 Divider()
             }
@@ -992,7 +1027,8 @@ public struct TOSPlayerView: View {
             } label: {
                 Label(sleepTimerLabel(vm: vm), systemImage: "moon.zzz")
             }
-            .accessibilityIdentifier("tosPlayer.moreMenu.sleepTimerRow")
+            .accessibilityValue(Text(sleepTimerLabel(vm: vm)))
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuSleepTimerRow)
 
             // PL-04: TOS embed cannot switch to an audio-only stream; keep the
             // limitation explicit rather than offering a dead toggle.
@@ -1006,7 +1042,7 @@ public struct TOSPlayerView: View {
                 ShareLink(item: url) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.shareRow")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuShareRow)
             }
 
             Button {
@@ -1015,7 +1051,7 @@ public struct TOSPlayerView: View {
             } label: {
                 Label("Comments", systemImage: "bubble.left.and.bubble.right")
             }
-            .accessibilityIdentifier("tosPlayer.moreMenu.commentsRow")
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuCommentsRow)
 
             if !vm.chapters.isEmpty {
                 Button {
@@ -1023,7 +1059,7 @@ public struct TOSPlayerView: View {
                 } label: {
                     Label("Chapters", systemImage: "list.bullet.rectangle")
                 }
-                .accessibilityIdentifier("tosPlayer.moreMenu.chaptersRow")
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuChaptersRow)
             }
 
             Button {
@@ -1035,17 +1071,23 @@ public struct TOSPlayerView: View {
                     Text("Loop")
                 }
             }
-            .accessibilityIdentifier("tosPlayer.moreMenu.loopRow")
+            .accessibilityValue(store.settings.loopEnabled ? "On" : "Off")
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuLoopRow)
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: topBarGlyphSize, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(8)
                 .background(.ultraThinMaterial, in: Circle())
+                .frame(
+                    width: DesignTokens.Layout.minTapTarget,
+                    height: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .accessibilityIdentifier("tosPlayer.moreButton")
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreButton)
         .accessibilityLabel("More")
     }
 
@@ -1065,7 +1107,7 @@ public struct TOSPlayerView: View {
             comments: vm.comments.comments,
             isLoading: vm.comments.isLoading,
             onDismiss: { showCommentsSheet = false },
-            accessibilityId: "tosPlayer.commentsOverlay"
+            accessibilityId: AccessibilityID.TOSPlayer.commentsOverlay
         )
     }
 
@@ -1084,7 +1126,7 @@ public struct TOSPlayerView: View {
                 showChaptersSheet = false
             },
             onDismiss: { showChaptersSheet = false },
-            accessibilityId: "tosPlayer.chaptersOverlay"
+            accessibilityId: AccessibilityID.TOSPlayer.chaptersOverlay
         )
     }
 
@@ -1107,12 +1149,14 @@ public struct TOSPlayerView: View {
                         .background(.ultraThinMaterial, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .accessibilityLabel(Text(skipLabel(for: segment.category)))
                 Spacer(minLength: 0)
             }
             .padding(.leading, 16)
             .padding(.bottom, 16)
         }
-        .accessibilityIdentifier("tosPlayer.skipToast")
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.skipToast)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .animation(.easeInOut(duration: 0.2), value: vm.currentToastSegment?.start)
     }
@@ -1136,12 +1180,15 @@ public struct TOSPlayerView: View {
                         .background(.ultraThinMaterial, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .accessibilityLabel(
+                    Text("\(skippedLabel(for: segment.category)) — Undo"))
                 Spacer(minLength: 0)
             }
             .padding(.leading, 16)
             .padding(.bottom, 16)
         }
-        .accessibilityIdentifier("tosPlayer.undoAutoSkipToast")
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.undoAutoSkipToast)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .animation(.easeInOut(duration: 0.2), value: vm.recentAutoSkip?.start)
     }
@@ -1156,10 +1203,15 @@ public struct TOSPlayerView: View {
                 .foregroundStyle(.white)
                 .padding(8)
                 .background(.ultraThinMaterial, in: Circle())
+                .frame(
+                    width: DesignTokens.Layout.minTapTarget,
+                    height: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Report Incorrect Segment", bundle: .module))
-        .accessibilityIdentifier("tosPlayer.reportSegmentButton")
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.reportSegmentButton)
     }
 
     /// #67: submits a downvote to SponsorBlock for this segment and shows a brief

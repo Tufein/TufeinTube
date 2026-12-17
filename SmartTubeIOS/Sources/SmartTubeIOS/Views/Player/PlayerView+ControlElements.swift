@@ -16,7 +16,7 @@ private let controlsLog = CrashlyticsLogger(category: "Player")
 // Extracted from PlayerView.body to reduce the compiled function size and
 // the Swift generic type tree depth in __swift5_typeref.
 
-struct PlayerControlsOverlay: View {
+struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
     let size: CGSize
     let safeAreaInsets: EdgeInsets
     let video: Video
@@ -44,6 +44,11 @@ struct PlayerControlsOverlay: View {
     #endif
     @Environment(SettingsStore.self) var store
     @Environment(\.dismiss) var dismiss
+    /// Dynamic Type-adaptive glyph size for the small top/bottom bar icons.
+    /// Equals 18pt at the default (Large) content size, so the default layout
+    /// is unchanged; the centre play/seek glyphs keep fixed sizes because
+    /// scaling them could overflow the immersive overlay at AX sizes.
+    @ScaledMetric(relativeTo: .body) private var barIconGlyphSize: CGFloat = 18
     var body: some View {
         VStack {
             // Top bar: back + title
@@ -53,7 +58,7 @@ struct PlayerControlsOverlay: View {
                     highlighted: highlightedControl == .back,
                     scale: 1.5,
                     shadowRadius: 12,
-                    identifier: "player.backButton",
+                    identifier: AccessibilityID.Player.backButton,
                     width: 64,
                     height: 64
                 ) {
@@ -61,6 +66,7 @@ struct PlayerControlsOverlay: View {
                         .font(.title2)
                         .foregroundStyle(.white)
                 }
+                .accessibilityLabel("Back")
                 #else
                 Button {
                     #if os(iOS)
@@ -76,15 +82,21 @@ struct PlayerControlsOverlay: View {
                         .padding(12)
                         .background(.black.opacity(0.4))
                         .clipShape(Circle())
+                        .frame(
+                            minWidth: DesignTokens.Layout.minTapTarget,
+                            minHeight: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("player.backButton")
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier(AccessibilityID.Player.backButton)
                 #endif
                 VStack(alignment: .leading, spacing: 2) {
                     Text(vm.playerInfo?.video.title ?? video.title)
                         .font(.headline)
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .accessibilityIdentifier("player.titleLabel")
+                        .accessibilityIdentifier(AccessibilityID.Player.titleLabel)
                     let channelId = vm.playerInfo?.video.channelId ?? video.channelId
                     let channelTitle = vm.playerInfo?.video.channelTitle ?? video.channelTitle
                     #if os(tvOS)
@@ -92,7 +104,7 @@ struct PlayerControlsOverlay: View {
                         highlighted: highlightedControl == .channel,
                         scale: 1.5,
                         shadowRadius: 12,
-                        identifier: "player.channelName",
+                        identifier: AccessibilityID.Player.channelName,
                         enabled: channelId?.isEmpty == false
                     ) {
                         Text(channelTitle)
@@ -100,6 +112,7 @@ struct PlayerControlsOverlay: View {
                             .foregroundStyle(.white.opacity(0.8))
                             .lineLimit(1)
                     }
+                    .accessibilityLabel(channelTitle)
                     #else
                     Button {
                         guard let cid = channelId, !cid.isEmpty else { return }
@@ -124,7 +137,9 @@ struct PlayerControlsOverlay: View {
                             .lineLimit(1)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("player.channelName")
+                    .accessibilityLabel(channelTitle)
+                    .accessibilityHint("Open channel")
+                    .accessibilityIdentifier(AccessibilityID.Player.channelName)
                     .disabled(channelId == nil || channelId?.isEmpty == true)
                     #endif
                 }
@@ -140,20 +155,33 @@ struct PlayerControlsOverlay: View {
                         }
                     } label: {
                         Image(systemName: isPiPActive ? "pip.exit" : "pip.enter")
-                            .font(.system(size: 18 * controlScale))
+                            .font(.system(size: barIconGlyphSize * controlScale))
                             .foregroundStyle(.white)
                             .padding(8)
                             .background(.black.opacity(0.4))
                             .clipShape(Circle())
+                            .frame(
+                                minWidth: DesignTokens.Layout.minTapTarget,
+                                minHeight: DesignTokens.Layout.minTapTarget
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("player.pipButton")
+                    .accessibilityLabel(
+                        isPiPActive
+                            ? Text("Exit Picture in Picture") : Text("Enter Picture in Picture")
+                    )
+                    .accessibilityValue(isPiPActive ? Text("Active") : Text("Inactive"))
+                    .accessibilityIdentifier(AccessibilityID.Player.pipButton)
                 }
                 // AirPlay route picker — 44 pt hit target so it is reliable on Lock Screen
                 // return / one-handed use and stays visible alongside PiP/more controls.
                 AirPlayRoutePickerView()
-                    .frame(width: 44, height: 44)
-                    .accessibilityIdentifier("player.airPlayButton")
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
+                    .accessibilityIdentifier(AccessibilityID.Player.airPlayButton)
                     .accessibilityLabel("AirPlay")
                 #endif
                 // Share / Download menu
@@ -162,14 +190,15 @@ struct PlayerControlsOverlay: View {
                     highlighted: highlightedControl == .more,
                     scale: 1.5,
                     shadowRadius: 12,
-                    identifier: "player.moreButton",
+                    identifier: AccessibilityID.Player.moreButton,
                     width: 64,
                     height: 64
                 ) {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 18 * controlScale))
+                        .font(.system(size: barIconGlyphSize * controlScale))
                         .foregroundStyle(.white)
                 }
+                .accessibilityLabel("More")
                 #else
                 Button {
                     controlsLog.notice(
@@ -177,13 +206,19 @@ struct PlayerControlsOverlay: View {
                     showMoreMenu = true
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 18 * controlScale))
+                        .font(.system(size: barIconGlyphSize * controlScale))
                         .foregroundStyle(.white)
                         .padding(8)
                         .background(.black.opacity(0.4))
                         .clipShape(Circle())
+                        .frame(
+                            minWidth: DesignTokens.Layout.minTapTarget,
+                            minHeight: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("player.moreButton")
+                .accessibilityLabel("More")
+                .accessibilityIdentifier(AccessibilityID.Player.moreButton)
                 .buttonStyle(.plain)
                 #endif
             }
@@ -248,31 +283,38 @@ struct PlayerControlsOverlay: View {
                         highlighted: highlightedControl == .prevVideo,
                         scale: 1.55,
                         shadowRadius: 14,
-                        identifier: "player.prevBtn",
+                        identifier: AccessibilityID.Player.prevButton,
                         enabled: vm.hasPrevious && !vm.isLoading,
                         width: 64,
                         height: 64
                     ) {
                         Image(systemName: AppSymbol.previousTrack)
-                            .font(.system(size: 18 * controlScale))
+                            .font(.system(size: barIconGlyphSize * controlScale))
                             .foregroundStyle(vm.hasPrevious && !vm.isLoading ? .white : .white.opacity(0.3))
                     }
+                    .accessibilityLabel("Previous video")
                     #else
                     Button {
                         vm.playPrevious()
                     } label: {
                         Image(systemName: AppSymbol.previousTrack)
-                            .font(.system(size: 18 * controlScale))
+                            .font(.system(size: barIconGlyphSize * controlScale))
                             .foregroundStyle(vm.hasPrevious && !vm.isLoading ? .white : .white.opacity(0.3))
                             #if os(iOS)
                         .padding(8)
                         .background(.black.opacity(0.4))
                         .clipShape(Circle())
+                        .frame(
+                            minWidth: DesignTokens.Layout.minTapTarget,
+                            minHeight: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                             #endif
                     }
                     .buttonStyle(.plain)
                     .disabled(!vm.hasPrevious || vm.isLoading)
-                    .accessibilityIdentifier("player.prevBtn")
+                    .accessibilityLabel("Previous video")
+                    .accessibilityIdentifier(AccessibilityID.Player.prevButton)
                     #endif
 
                     // Previous chapter button — only present when the video has chapters
@@ -282,37 +324,57 @@ struct PlayerControlsOverlay: View {
                             highlighted: highlightedControl == .prevChapter,
                             scale: 1.55,
                             shadowRadius: 14,
-                            identifier: "player.prevChapterBtn",
+                            identifier: AccessibilityID.Player.prevChapterButton,
                             enabled: vm.hasPreviousChapter && !vm.isLoading,
                             width: 64,
                             height: 64
                         ) {
                             Image(systemName: AppSymbol.previousChapter)
-                                .font(.system(size: 18 * controlScale))
+                                .font(.system(size: barIconGlyphSize * controlScale))
                                 .foregroundStyle(vm.hasPreviousChapter && !vm.isLoading ? .white : .white.opacity(0.3))
                         }
+                        .accessibilityLabel("Previous chapter")
+                        .accessibilityValue(
+                            Text(
+                                vm.chapters
+                                    .last(where: {
+                                        $0.startTime < (vm.currentChapter?.startTime ?? vm.currentTime)
+                                    })?.title ?? ""))
                         #else
                         Button {
                             vm.skipToPreviousChapter()
                         } label: {
                             Image(systemName: AppSymbol.previousChapter)
-                                .font(.system(size: 18 * controlScale))
+                                .font(.system(size: barIconGlyphSize * controlScale))
                                 .foregroundStyle(vm.hasPreviousChapter && !vm.isLoading ? .white : .white.opacity(0.3))
+                                .frame(
+                                    minWidth: DesignTokens.Layout.minTapTarget,
+                                    minHeight: DesignTokens.Layout.minTapTarget
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(!vm.hasPreviousChapter || vm.isLoading)
-                        .accessibilityIdentifier("player.prevChapterBtn")
+                        .accessibilityLabel("Previous chapter")
+                        .accessibilityValue(
+                            Text(
+                                vm.chapters
+                                    .last(where: {
+                                        $0.startTime < (vm.currentChapter?.startTime ?? vm.currentTime)
+                                    })?.title ?? "")
+                        )
+                        .accessibilityIdentifier(AccessibilityID.Player.prevChapterButton)
                         #endif
                     }
 
                     #if !os(tvOS)
                     Text(formatDuration(vm.currentTime))
                         .padding(.leading, 6)
-                        .accessibilityIdentifier("player.currentTimeLabel")
+                        .accessibilityIdentifier(AccessibilityID.Player.currentTimeLabel)
                     Spacer()
                     Text(formatDuration(vm.duration))
                         .padding(.trailing, 6)
-                        .accessibilityIdentifier("player.durationLabel")
+                        .accessibilityIdentifier(AccessibilityID.Player.durationLabel)
                     #else
                     Spacer()
                     #endif
@@ -324,26 +386,46 @@ struct PlayerControlsOverlay: View {
                             highlighted: highlightedControl == .nextChapter,
                             scale: 1.55,
                             shadowRadius: 14,
-                            identifier: "player.nextChapterBtn",
+                            identifier: AccessibilityID.Player.nextChapterButton,
                             enabled: vm.hasNextChapter && !vm.isLoading,
                             width: 64,
                             height: 64
                         ) {
                             Image(systemName: AppSymbol.nextChapter)
-                                .font(.system(size: 18 * controlScale))
+                                .font(.system(size: barIconGlyphSize * controlScale))
                                 .foregroundStyle(vm.hasNextChapter && !vm.isLoading ? .white : .white.opacity(0.3))
                         }
+                        .accessibilityLabel("Next chapter")
+                        .accessibilityValue(
+                            Text(
+                                vm.chapters
+                                    .first(where: {
+                                        $0.startTime > (vm.currentChapter?.startTime ?? vm.currentTime)
+                                    })?.title ?? ""))
                         #else
                         Button {
                             vm.skipToNextChapter()
                         } label: {
                             Image(systemName: AppSymbol.nextChapter)
-                                .font(.system(size: 18 * controlScale))
+                                .font(.system(size: barIconGlyphSize * controlScale))
                                 .foregroundStyle(vm.hasNextChapter && !vm.isLoading ? .white : .white.opacity(0.3))
+                                .frame(
+                                    minWidth: DesignTokens.Layout.minTapTarget,
+                                    minHeight: DesignTokens.Layout.minTapTarget
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(!vm.hasNextChapter || vm.isLoading)
-                        .accessibilityIdentifier("player.nextChapterBtn")
+                        .accessibilityLabel("Next chapter")
+                        .accessibilityValue(
+                            Text(
+                                vm.chapters
+                                    .first(where: {
+                                        $0.startTime > (vm.currentChapter?.startTime ?? vm.currentTime)
+                                    })?.title ?? "")
+                        )
+                        .accessibilityIdentifier(AccessibilityID.Player.nextChapterButton)
                         #endif
                     }
 
@@ -353,14 +435,26 @@ struct PlayerControlsOverlay: View {
                         isLandscapeLocked.toggle()
                     } label: {
                         Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
-                            .font(.system(size: 18 * controlScale))
+                            .font(.system(size: barIconGlyphSize * controlScale))
                             .foregroundStyle(.white)
                             .padding(8)
                             .background(.black.opacity(0.4))
                             .clipShape(Circle())
+                            .frame(
+                                minWidth: DesignTokens.Layout.minTapTarget,
+                                minHeight: DesignTokens.Layout.minTapTarget
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("player.landscapeLockButton")
+                    .accessibilityLabel(
+                        isLandscapeLocked
+                            ? Text("Unlock landscape") : Text("Lock landscape")
+                    )
+                    .accessibilityValue(
+                        isLandscapeLocked ? Text("Locked") : Text("Unlocked")
+                    )
+                    .accessibilityIdentifier(AccessibilityID.Player.landscapeLockButton)
 
                     // Audio-only button
                     Button {
@@ -368,14 +462,23 @@ struct PlayerControlsOverlay: View {
                         store.settings.audioOnlyMode = vm.isAudioOnlyMode
                     } label: {
                         Image(systemName: store.settings.audioOnlyMode ? "video" : AppSymbol.audioOnly)
-                            .font(.system(size: 18 * controlScale))
+                            .font(.system(size: barIconGlyphSize * controlScale))
                             .foregroundStyle(store.settings.audioOnlyMode ? Color.accentColor : .white)
                             .padding(8)
                             .background(.black.opacity(0.4))
                             .clipShape(Circle())
+                            .frame(
+                                minWidth: DesignTokens.Layout.minTapTarget,
+                                minHeight: DesignTokens.Layout.minTapTarget
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("player.audioOnlyButton")
+                    .accessibilityLabel("Audio only")
+                    .accessibilityValue(
+                        store.settings.audioOnlyMode ? Text("On") : Text("Off")
+                    )
+                    .accessibilityIdentifier(AccessibilityID.Player.audioOnlyButton)
                     #endif
 
                     // Next video button
@@ -384,31 +487,38 @@ struct PlayerControlsOverlay: View {
                         highlighted: highlightedControl == .nextVideo,
                         scale: 1.55,
                         shadowRadius: 14,
-                        identifier: "player.nextBtn",
+                        identifier: AccessibilityID.Player.nextButton,
                         enabled: vm.hasNext,
                         width: 64,
                         height: 64
                     ) {
                         Image(systemName: AppSymbol.nextTrack)
-                            .font(.system(size: 18 * controlScale))
+                            .font(.system(size: barIconGlyphSize * controlScale))
                             .foregroundStyle(vm.hasNext ? .white : .white.opacity(0.3))
                     }
+                    .accessibilityLabel("Next video")
                     #else
                     Button {
                         vm.playNext()
                     } label: {
                         Image(systemName: AppSymbol.nextTrack)
-                            .font(.system(size: 18 * controlScale))
+                            .font(.system(size: barIconGlyphSize * controlScale))
                             .foregroundStyle(vm.hasNext ? .white : .white.opacity(0.3))
                             #if os(iOS)
                         .padding(8)
                         .background(.black.opacity(0.4))
                         .clipShape(Circle())
+                        .frame(
+                            minWidth: DesignTokens.Layout.minTapTarget,
+                            minHeight: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
                             #endif
                     }
                     .buttonStyle(.plain)
                     .disabled(!vm.hasNext)
-                    .accessibilityIdentifier("player.nextBtn")
+                    .accessibilityLabel("Next video")
+                    .accessibilityIdentifier(AccessibilityID.Player.nextButton)
                     #endif
                 }
                 .font(.caption)
@@ -479,22 +589,42 @@ extension PlayerControlsOverlay {
             scale: 1.6,
             shadowOpacity: 0.65,
             shadowRadius: 8,
-            identifier: "player.playPauseButton",
+            identifier: AccessibilityID.Player.playPauseButton,
             width: 88,
             height: 88
         ) {
             playPauseIcon
         }
+        .accessibilityLabel(
+            vm.videoEnded
+                ? Text("Replay") : vm.isPlaying ? Text("Pause") : Text("Play")
+        )
+        .accessibilityValue(
+            vm.videoEnded
+                ? Text("Ended") : vm.isPlaying ? Text("Playing") : Text("Paused"))
         #else
         Button {
             vm.togglePlayPause()
         } label: {
             playPauseIcon
                 .padding(12)
+                .frame(
+                    minWidth: DesignTokens.Layout.minTapTarget,
+                    minHeight: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
-        .accessibilityIdentifier("player.playPauseButton")
+        .accessibilityLabel(
+            vm.videoEnded
+                ? Text("Replay") : vm.isPlaying ? Text("Pause") : Text("Play")
+        )
+        .accessibilityValue(
+            vm.videoEnded
+                ? Text("Ended") : vm.isPlaying ? Text("Playing") : Text("Paused")
+        )
+        .accessibilityIdentifier(AccessibilityID.Player.playPauseButton)
         #endif
     }
 
@@ -515,22 +645,40 @@ extension PlayerControlsOverlay {
             scale: 1.55,
             shadowOpacity: 0.6,
             shadowRadius: 7,
-            identifier: seconds < 0 ? "player.seekBackButton" : "player.seekForwardButton",
+            identifier: seconds < 0
+                ? AccessibilityID.Player.seekBackButton : AccessibilityID.Player.seekForwardButton,
             width: 72,
             height: 72
         ) {
             seekIcon(symbol: symbol)
         }
+        .accessibilityLabel(
+            seconds < 0
+                ? Text("Seek back \(Int(abs(seconds))) seconds")
+                : Text("Seek forward \(Int(abs(seconds))) seconds"))
         #else
         Button {
             vm.seekRelative(seconds: seconds)
         } label: {
             seekIcon(symbol: symbol)
                 .padding(12)
+                .frame(
+                    minWidth: DesignTokens.Layout.minTapTarget,
+                    minHeight: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
-        .accessibilityIdentifier(seconds < 0 ? "player.seekBackButton" : "player.seekForwardButton")
+        .accessibilityLabel(
+            seconds < 0
+                ? Text("Seek back \(Int(abs(seconds))) seconds")
+                : Text("Seek forward \(Int(abs(seconds))) seconds")
+        )
+        .accessibilityIdentifier(
+            seconds < 0
+                ? AccessibilityID.Player.seekBackButton
+                : AccessibilityID.Player.seekForwardButton)
         #endif
     }
 
@@ -646,7 +794,11 @@ extension PlayerControlsOverlay {
             #endif
         }
         .frame(height: 60)
-        .accessibilityIdentifier("player.progressBar")
+        .accessibilityLabel("Seek bar")
+        .accessibilityValue(
+            "\(formatDuration(vm.isScrubbing ? vm.scrubTime : vm.currentTime)) of \(formatDuration(vm.duration))"
+        )
+        .accessibilityIdentifier(AccessibilityID.Player.progressBar)
     }
 
     // Chapter tick marks on the progress bar — small white notches at each chapter boundary.
@@ -671,6 +823,10 @@ extension PlayerControlsOverlay {
                     guard !vm.isScrubbing else { return }
                     vm.seek(to: chapter.startTime)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(chapter.title)
+                .accessibilityValue(Text(formatDuration(chapter.startTime)))
+                .accessibilityAddTraits(.isButton)
                 .position(x: x, y: geo.size.height / 2)
             }
         }
@@ -758,6 +914,8 @@ extension PlayerView {
             }
             .buttonStyle(.borderedProminent)
             .tint(seg.category.color)
+            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+            .accessibilityLabel("Skip \(seg.category.displayName)")
             #if os(tvOS)
             // When the skip-toast button is focused, D-pad left/right must still
             // seek. Without this modifier the move event is consumed by the button
@@ -790,6 +948,8 @@ extension PlayerView {
             }
             .buttonStyle(.borderedProminent)
             .tint(seg.category.color)
+            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+            .accessibilityLabel("Skipped \(seg.category.displayName) — Undo")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Player.undoAutoSkipToast)
@@ -802,6 +962,10 @@ extension PlayerView {
             Image(systemName: AppSymbol.flag)
         }
         .buttonStyle(.bordered)
+        .frame(
+            minWidth: DesignTokens.Layout.minTapTarget,
+            minHeight: DesignTokens.Layout.minTapTarget
+        )
         .accessibilityLabel("Report Incorrect Segment")
         .accessibilityIdentifier(AccessibilityID.Player.reportSegmentButton)
     }
@@ -859,7 +1023,9 @@ extension PlayerView {
                         .background(Color.white)
                         .clipShape(Capsule())
                 }
-                .accessibilityIdentifier("player.retryButton")
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .accessibilityLabel("Try Again")
+                .accessibilityIdentifier(AccessibilityID.Player.retryButton)
             }
             if isSignInRequired {
                 SignInButtonView()
@@ -869,7 +1035,8 @@ extension PlayerView {
         .background(.black.opacity(0.75))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding()
-        .accessibilityIdentifier(isIPBlock ? "player.ipBlockBanner" : "player.errorBanner")
+        .accessibilityIdentifier(
+            isIPBlock ? AccessibilityID.Player.ipBlockBanner : AccessibilityID.Player.errorBanner)
     }
 }
 
@@ -886,14 +1053,16 @@ extension PlayerControlsOverlay {
             quickAccessButton(
                 systemImage: "speedometer",
                 label: speedLabel,
-                accessibilityId: "player.quickAccess.speed"
+                accessibilityLabel: "Playback speed, \(speedLabel)",
+                accessibilityId: AccessibilityID.Player.quickAccessSpeed
             ) { showSpeedPicker = true }
 
             if !vm.isAudioOnlyMode {
                 quickAccessButton(
                     systemImage: "film.stack",
                     label: qualityLabel,
-                    accessibilityId: "player.quickAccess.quality"
+                    accessibilityLabel: "Video quality, \(qualityLabel)",
+                    accessibilityId: AccessibilityID.Player.quickAccessQuality
                 ) { showQualityPicker = true }
                 .disabled(vm.availableFormats.isEmpty)
                 .opacity(vm.availableFormats.isEmpty ? 0.4 : 1)
@@ -903,20 +1072,22 @@ extension PlayerControlsOverlay {
                 quickAccessButton(
                     systemImage: "waveform",
                     label: audioTrackLabel,
-                    accessibilityId: "player.quickAccess.audioTrack"
+                    accessibilityLabel: "Audio track, \(audioTrackLabel)",
+                    accessibilityId: AccessibilityID.Player.quickAccessAudioTrack
                 ) { showAudioTrackPicker = true }
             }
 
             quickAccessButton(
                 systemImage: "moon.zzz",
                 label: sleepTimerLabel,
-                accessibilityId: "player.quickAccess.sleepTimer"
+                accessibilityLabel: "Sleep timer, \(sleepTimerLabel)",
+                accessibilityId: AccessibilityID.Player.quickAccessSleepTimer
             ) { showSleepTimerPicker = true }
         }
         .padding(.horizontal, 20)
         .padding(.top, 4)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("player.quickAccessRow")
+        .accessibilityIdentifier(AccessibilityID.Player.quickAccessRow)
     }
 
     // MARK: - Quick-access label helpers
@@ -944,12 +1115,14 @@ extension PlayerControlsOverlay {
     private func quickAccessButton(
         systemImage: String,
         label: String,
+        accessibilityLabel: String,
         accessibilityId: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Label(label, systemImage: systemImage)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
@@ -958,6 +1131,9 @@ extension PlayerControlsOverlay {
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        // Transparent hit-area expansion to 44pt; the visible pill is unchanged.
+        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier(accessibilityId)
     }
 }
@@ -983,7 +1159,9 @@ private struct SignInButtonView: View {
                 .background(Color.white)
                 .clipShape(Capsule())
         }
-        .accessibilityIdentifier("player.signInButton")
+        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+        .accessibilityLabel("Sign In")
+        .accessibilityIdentifier(AccessibilityID.Player.signInButton)
         .sheet(isPresented: $showSignIn) { SignInView() }
     }
 }

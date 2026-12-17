@@ -6,7 +6,7 @@ import Foundation
 // these constants instead of raw string literals; existing raw values are kept
 // byte-for-byte identical so XCUITest queries keep working.
 
-public enum AccessibilityID {
+public enum AccessibilityID {  // swiftlint:disable:this type_body_length
 
     public enum Settings {
         public static let form = "settings.form"
@@ -182,6 +182,61 @@ public enum AccessibilityID {
         public static let skipToast = "player.skipToast"
         public static let undoAutoSkipToast = "player.undoAutoSkipToast"
         public static let reportSegmentButton = "player.reportSegmentButton"
+
+        // MARK: - Transport controls (UX-06)
+        //
+        // Values are byte-for-byte identical to the raw literals they replaced
+        // in PlayerView+ControlElements / PlayerView+PickerOverlays so existing
+        // XCUITest identifier queries keep working.
+
+        public static let backButton = "player.backButton"
+        public static let titleLabel = "player.titleLabel"
+        public static let channelName = "player.channelName"
+        public static let pipButton = "player.pipButton"
+        public static let airPlayButton = "player.airPlayButton"
+        public static let moreButton = "player.moreButton"
+        public static let prevButton = "player.prevBtn"
+        public static let prevChapterButton = "player.prevChapterBtn"
+        public static let currentTimeLabel = "player.currentTimeLabel"
+        public static let durationLabel = "player.durationLabel"
+        public static let nextChapterButton = "player.nextChapterBtn"
+        public static let landscapeLockButton = "player.landscapeLockButton"
+        public static let audioOnlyButton = "player.audioOnlyButton"
+        public static let nextButton = "player.nextBtn"
+        public static let playPauseButton = "player.playPauseButton"
+        public static let seekBackButton = "player.seekBackButton"
+        public static let seekForwardButton = "player.seekForwardButton"
+        public static let progressBar = "player.progressBar"
+        public static let retryButton = "player.retryButton"
+        public static let errorBanner = "player.errorBanner"
+        public static let ipBlockBanner = "player.ipBlockBanner"
+        public static let signInButton = "player.signInButton"
+
+        // MARK: - Quick-access row
+
+        public static let quickAccessRow = "player.quickAccessRow"
+        public static let quickAccessSpeed = "player.quickAccess.speed"
+        public static let quickAccessQuality = "player.quickAccess.quality"
+        public static let quickAccessAudioTrack = "player.quickAccess.audioTrack"
+        public static let quickAccessSleepTimer = "player.quickAccess.sleepTimer"
+
+        // MARK: - Pickers
+
+        public static let qualityPicker = "player.qualityPicker"
+        public static let speedPicker = "player.speedPicker"
+        public static let sleepTimerPicker = "player.sleepTimerPicker"
+        public static let captionPicker = "player.captionPicker"
+        public static let captionPickerOff = "player.captionPicker.off"
+        public static let audioTrackPicker = "player.audioTrackPicker"
+        public static let audioTrackPickerAuto = "player.audioTrackPicker.auto"
+
+        public static func captionTrack(_ trackID: String) -> String {
+            "player.captionPicker.track.\(trackID)"
+        }
+
+        public static func audioTrack(_ trackID: String) -> String {
+            "player.audioTrackPicker.track.\(trackID)"
+        }
     }
 
     public enum TOSPlayer {
@@ -195,6 +250,37 @@ public enum AccessibilityID {
         public static let fatalErrorCloseButton = "tosPlayer.fatalErrorCloseButton"
         public static let endCardsOverlay = "tosPlayer.endCardsOverlay"
         public static let endCardsDismissButton = "tosPlayer.endCardsDismissButton"
+
+        // MARK: - Controls / overlays (UX-06)
+        //
+        // Byte-for-byte identical to the raw literals they replaced in
+        // TOSPlayerView / TOSMiniPlayerView.
+
+        public static let stateLabel = "tosPlayer.stateLabel"
+        public static let backButton = "tosPlayer.backButton"
+        public static let pipButton = "tosPlayer.pipButton"
+        public static let landscapeLockButton = "tosPlayer.landscapeLockButton"
+        public static let speedButton = "tosPlayer.speedButton"
+        public static let moreButton = "tosPlayer.moreButton"
+        public static let moreMenuLikeRow = "tosPlayer.moreMenu.likeRow"
+        public static let moreMenuDislikeRow = "tosPlayer.moreMenu.dislikeRow"
+        public static let moreMenuSleepTimerRow = "tosPlayer.moreMenu.sleepTimerRow"
+        public static let moreMenuShareRow = "tosPlayer.moreMenu.shareRow"
+        public static let moreMenuCommentsRow = "tosPlayer.moreMenu.commentsRow"
+        public static let moreMenuChaptersRow = "tosPlayer.moreMenu.chaptersRow"
+        public static let moreMenuLoopRow = "tosPlayer.moreMenu.loopRow"
+        public static let skipToast = "tosPlayer.skipToast"
+        public static let undoAutoSkipToast = "tosPlayer.undoAutoSkipToast"
+        public static let reportSegmentButton = "tosPlayer.reportSegmentButton"
+        public static let commentsOverlay = "tosPlayer.commentsOverlay"
+        public static let chaptersOverlay = "tosPlayer.chaptersOverlay"
+
+        // MARK: - Mini player
+
+        public static let miniPlayerBar = "tosPlayer.miniPlayerBar"
+        public static let miniPlayerPlayPauseButton = "tosPlayer.miniPlayer.playPauseButton"
+        public static let miniPlayerExpandButton = "tosPlayer.miniPlayer.expandButton"
+        public static let miniPlayerCloseButton = "tosPlayer.miniPlayer.closeButton"
 
         public static func speedEditorRemoveButton(_ speed: Double) -> String {
             "tosPlayer.speedEditor.remove.\(String(format: "%.2f", speed))"
@@ -365,6 +451,28 @@ public enum AccessibilityID {
         public static let titleLabel = "miniPlayer.titleLabel"
         public static let playPauseButton = "miniPlayer.playPauseButton"
         public static let closeButton = "miniPlayer.closeButton"
+    }
+
+    // MARK: - Playlist picker sheet (UX-06)
+    //
+    // Byte-for-byte identical to the raw literals (and the
+    // "\(identifierPrefix)NameField" / "\(identifierPrefix)ConfirmButton"
+    // interpolations) they replaced in PlaylistPickerSheet.
+
+    public enum PlaylistPicker {
+        public static let newPlaylistButton = "playlistPicker.newPlaylistButton"
+        public static let renameNameField = "playlistPicker.renameNameField"
+        public static let renameConfirmButton = "playlistPicker.renameConfirmButton"
+        public static let newNameField = "playlistPicker.newNameField"
+        public static let newConfirmButton = "playlistPicker.newConfirmButton"
+
+        public static func renaming(_ playlistID: String) -> String {
+            "playlistPicker.renaming.\(playlistID)"
+        }
+
+        public static func menu(_ playlistID: String) -> String {
+            "playlistPicker.menu.\(playlistID)"
+        }
     }
     public enum Home {
         public static let feedErrorState = "home.feedErrorState"
