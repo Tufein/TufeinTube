@@ -2,8 +2,8 @@ import SmartTubeIOSCore
 import SwiftUI
 import os
 
-private let focusLog = Logger(subsystem: "com.smarttube", category: "focus")
-private let feedLog = Logger(subsystem: "com.smarttube", category: "feed")
+private let focusLog = Logger(subsystem: appSubsystem, category: "focus")
+private let feedLog = Logger(subsystem: appSubsystem, category: "feed")
 
 // MARK: - Notification names
 

@@ -98,6 +98,31 @@ struct ServiceHealthStoreTests {
         let health = ServiceHealthStore.shared.health(for: .deArrow)
         #expect(health.status == .healthy)
         #expect(health.lastVideoId == "abc")
-        #expect(ServiceKind.allCases.count == 3)
+        #expect(ServiceKind.allCases.count == 5)
+    }
+
+    @Test("InnerTube and BotGuard have display metadata and report through the store")
+    func coreServiceKinds() {
+        let store = makeStore()
+        #expect(ServiceKind.innerTube.displayName == "InnerTube")
+        #expect(ServiceKind.botGuard.displayName == "BotGuard")
+        #expect(ServiceKind.allCases.contains(.innerTube))
+        #expect(ServiceKind.allCases.contains(.botGuard))
+        #expect(ServiceKind.innerTube.isCommunityService == false)
+        #expect(ServiceKind.botGuard.supportsManualRetry == false)
+        #expect(ServiceKind.sponsorBlock.isCommunityService)
+        #expect(ServiceKind.sponsorBlock.supportsManualRetry)
+
+        let t1 = Date(timeIntervalSince1970: 200)
+        let t2 = Date(timeIntervalSince1970: 201)
+        store.recordAttempt(for: .innerTube, videoId: "vid-core", at: t1)
+        store.recordSuccess(for: .innerTube, videoId: "vid-core", at: t2)
+        store.recordAttempt(for: .botGuard, videoId: "vid-core", at: t1)
+        store.recordFailure(for: .botGuard, videoId: "vid-core", error: "WAA timeout", at: t2)
+
+        #expect(store.status(for: .innerTube) == .healthy)
+        #expect(store.status(for: .botGuard) == .failing)
+        #expect(store.health(for: .botGuard).lastError == "WAA timeout")
+        #expect(store.health(for: .innerTube).lastVideoId == "vid-core")
     }
 }

@@ -163,7 +163,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: Self.fakeInterpreterJS)
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
         let token = try await client.token(for: "dQw4w9WgXcQ")
 
         // Mint returns Uint8Array([1,2,3]) → base64 = "AQID"
@@ -178,7 +178,7 @@ struct BotGuardClientTests {
         routes[interpreterURL] = Self.fakeInterpreterJS.data(using: .utf8)!
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
         let token = try await client.token(for: "SomeVideoId")
 
         #expect(token == "AQID")
@@ -191,7 +191,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: Self.fakeInterpreterJSPromiseMinter)
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
         let token = try await client.token(for: "promise-video")
 
         // Mint returns Uint8Array([7,8,9]) → base64 = "BwgJ"
@@ -204,10 +204,36 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: Self.fakeInterpreterJSPromiseInit)
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
         let token = try await client.token(for: "init-promise-video")
 
         #expect(token == "AQID")
+    }
+
+    @Test("Service Health records BotGuard attempt/success/failure via injected reporter")
+    func serviceHealthReporting() async throws {
+        var routes: [String: Data] = [:]
+        routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: Self.fakeInterpreterJS)
+        routes[Self.waaGenerateURL] = try waaGenerateITPayload()
+        let recorder = TestServiceHealthRecorder()
+        let client = BotGuardClient(
+            session: makeSession(routes: routes), healthReporter: recorder.reporter)
+
+        let token = try await client.token(for: "health-video")
+        #expect(token == "AQID")
+        #expect(recorder.attempts.contains { $0.kind == .botGuard && $0.videoId == "health-video" })
+        #expect(recorder.successes.contains { $0.kind == .botGuard && $0.videoId == "health-video" })
+        #expect(recorder.failures.isEmpty)
+
+        let failureRecorder = TestServiceHealthRecorder()
+        let failingClient = BotGuardClient(
+            session: makeSession(routes: [:]), healthReporter: failureRecorder.reporter)
+        await #expect(throws: (any Error).self) {
+            _ = try await failingClient.token(for: "bad-video")
+        }
+        #expect(failureRecorder.attempts.contains { $0.kind == .botGuard && $0.videoId == "bad-video" })
+        #expect(failureRecorder.failures.contains { $0.kind == .botGuard && $0.videoId == "bad-video" })
+        #expect(failureRecorder.successes.isEmpty)
     }
 
     // MARK: - Response structure variants
@@ -218,7 +244,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayloadNested(interpreterValue: Self.fakeInterpreterJS)
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
         let token = try await client.token(for: "nested-vid")
 
         #expect(token == "AQID")
@@ -233,7 +259,7 @@ struct BotGuardClientTests {
         routes[httpsURL] = Self.fakeInterpreterJS.data(using: .utf8)!
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
         let token = try await client.token(for: "proto-rel-vid")
 
         #expect(token == "AQID")
@@ -247,7 +273,7 @@ struct BotGuardClientTests {
         WAARouterProtocol.routes = [:]
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [WAARouterProtocol.self]
-        let client = BotGuardClient(session: URLSession(configuration: config))
+        let client = BotGuardClient(session: URLSession(configuration: config), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "any-vid")
@@ -259,7 +285,7 @@ struct BotGuardClientTests {
         var routes: [String: Data] = [:]
         routes[Self.waaCreateURL] = "not json at all".data(using: .utf8)!
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "any-vid")
@@ -273,7 +299,7 @@ struct BotGuardClientTests {
         var routes: [String: Data] = [:]
         routes[Self.waaCreateURL] = bad
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "any-vid")
@@ -292,7 +318,7 @@ struct BotGuardClientTests {
         var routes: [String: Data] = [:]
         routes[Self.waaCreateURL] = bad
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "any-vid")
@@ -307,7 +333,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: wrongNameJS)
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "bad-vm-vid")
@@ -332,7 +358,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: noCallbackJS)
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "no-cb-vid")
@@ -345,7 +371,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: Self.fakeInterpreterJS)
         // No route for GenerateIT → network error
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "gen-fail-vid")
@@ -358,7 +384,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: Self.fakeInterpreterJS)
         routes[Self.waaGenerateURL] = try JSONSerialization.data(withJSONObject: ["key": "val"])
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "bad-gen-vid")
@@ -372,7 +398,7 @@ struct BotGuardClientTests {
         // "!!!" is not valid base64
         routes[Self.waaGenerateURL] = try JSONSerialization.data(withJSONObject: ["!!!", 3600, 1] as [Any])
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "bad-it-vid")
@@ -399,7 +425,7 @@ struct BotGuardClientTests {
         routes[Self.waaCreateURL] = try waaCreatePayload(interpreterValue: noMinterJS)
         routes[Self.waaGenerateURL] = try waaGenerateITPayload()
 
-        let client = BotGuardClient(session: makeSession(routes: routes))
+        let client = BotGuardClient(session: makeSession(routes: routes), healthReporter: .noop)
 
         await #expect(throws: (any Error).self) {
             try await client.token(for: "no-minter-vid")
@@ -435,7 +461,7 @@ struct BotGuardClientLiveTests {
         guard ProcessInfo.processInfo.environment["BG_LIVE_TEST"] == "1" else {
             return  // skip unless explicitly opted in
         }
-        let client = BotGuardClient()
+        let client = BotGuardClient(healthReporter: .noop)
         let token = try await client.token(for: "LSMQ3U1Thzw")
         // Websafe fallback path: getMinter is not set (VM clones args, Proxy never fires),
         // integrityToken is nil (WAA returns json[0]=null for JSC), websafe fallback is used.

@@ -19,6 +19,7 @@ extension PlaybackViewModel {
         )
         playerLog.notice("[benchmark] load started — videoId=\(video.id) title=\(video.title)")
         videoLoadStartedAt = Date()
+        videoLoadStartedMonotonic = PerformanceSignposts.shared.now()
         lastSuccessfulStreamType = "unknown"
         timeToPlayMs = 0
         timeToHighQualityMs = 0
@@ -888,7 +889,15 @@ extension PlaybackViewModel {
                     guard let self, !Task.isCancelled else { return }
                     switch status {
                     case .readyToPlay:
-                        let elapsedMs = Int(Date().timeIntervalSince(self.videoLoadStartedAt) * 1000)
+                        let elapsedMs: Int
+                        if let monotonicStart = self.videoLoadStartedMonotonic {
+                            let elapsed = PerformanceSignposts.shared.recordPlaybackFirstFrame(
+                                since: monotonicStart,
+                                streamType: isHLS ? "primaryHLS" : "primaryDirect")
+                            elapsedMs = elapsed.millisecondsRounded
+                        } else {
+                            elapsedMs = Int(Date().timeIntervalSince(self.videoLoadStartedAt) * 1000)
+                        }
                         self.timeToPlayMs = elapsedMs
                         playerLog.notice(
                             "✅ AVPlayerItem readyToPlay — video=\(self.currentVideo?.id ?? "nil") rate=\(self.player.rate) timeControlStatus=\(self.player.timeControlStatus.rawValue) isAudioOnlyMode=\(self.isAudioOnlyMode)"

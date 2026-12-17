@@ -23,6 +23,9 @@ public actor InnerTubeAPI {
     // MARK: - Configuration
 
     let session: URLSession
+    /// Service Health recorder seam. Production uses `.shared`; the test-only
+    /// session initializer defaults to `.noop` so tests stay parallel-safe.
+    let healthReporter: ServiceHealthReporter
     var visitorData: String?
     var authToken: String?
     /// SAPISID cookie value from YouTube.com web session (set via OAuthLogin/MergeSession).
@@ -273,7 +276,8 @@ public actor InnerTubeAPI {
 
     public init(
         authToken: String? = nil, poTokenProvider: (any PoTokenProvider)? = nil,
-        activeChannel: ActiveChannel = .shared
+        activeChannel: ActiveChannel = .shared,
+        healthReporter: ServiceHealthReporter = .shared
     ) {
         let config = URLSessionConfiguration.default
         // NW-4-FIX: 30 s request timeout. Slow/throttled youtubei.googleapis.com requests
@@ -287,6 +291,7 @@ public actor InnerTubeAPI {
         self.authToken = authToken
         self.poTokenProvider = poTokenProvider
         self.activeChannel = activeChannel
+        self.healthReporter = healthReporter
         // Start observing network path changes so visitorData is cleared on network transitions.
         // Callbacks arrive on pathMonitor's private queue; actor re-entry via Task is safe.
         pathMonitor.pathUpdateHandler = { [weak self] path in
@@ -297,11 +302,17 @@ public actor InnerTubeAPI {
 
     /// Package-internal initializer for testing only.
     /// Accepts a custom `URLSession` so tests can inject a mock via `URLProtocol`.
-    init(authToken: String?, session: URLSession, activeChannel: ActiveChannel = ActiveChannel()) {
+    init(
+        authToken: String?,
+        session: URLSession,
+        activeChannel: ActiveChannel = ActiveChannel(),
+        healthReporter: ServiceHealthReporter = .noop
+    ) {
         self.session = session
         self.authToken = authToken
         self.poTokenProvider = nil
         self.activeChannel = activeChannel
+        self.healthReporter = healthReporter
     }
 
     // MARK: - Private: Network path handler
@@ -320,7 +331,7 @@ public actor InnerTubeAPI {
     // MARK: - Auth
 
     public func setAuthToken(_ token: String?) {
-        let msg = token != nil ? "token(\(token!.prefix(8))…)" : "nil"
+        let msg = token != nil ? "present" : "nil"
         tubeLog.notice("setAuthToken: \(msg, privacy: .public)")
         self.authToken = token
     }

@@ -3,7 +3,7 @@ import Foundation
 import os
 import SmartTubeIOSCore
 
-private let tosLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayer")
+private let tosLog = Logger(subsystem: appSubsystem, category: "TOSPlayer")
 
 // MARK: - Watch History / Position Checkpointing
 //

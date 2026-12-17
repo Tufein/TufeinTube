@@ -51,6 +51,8 @@ public final class PlaybackViewModel {
     var needsQuickStartup: Bool = false
     /// Timestamp set at the start of `load(video:)` — used to log total video-start latency.
     var videoLoadStartedAt: Date = .distantPast
+    /// Monotonic start instant corresponding to `videoLoadStartedAt` (ENG-04).
+    @ObservationIgnored var videoLoadStartedMonotonic: MonotonicInstant?
     /// Video ID (and title) that `load(video:)` was last called with. Compared against
     /// `currentVideo.id` when `isPlaying` fires for the first time in each load cycle
     /// to detect a wrong-video outcome (fix236).

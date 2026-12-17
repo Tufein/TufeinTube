@@ -7,6 +7,10 @@ struct DiagnosticsView: View {
     @Environment(SettingsStore.self) private var store
     @State private var service = DiagnosticsService()
 
+    private var reportInputKey: String {
+        "\(service.reportRevision)|\(store.settings.disableAnalytics)|\(store.settings.themeName.rawValue)|\(store.settings.appLockEnabled)"
+    }
+
     var body: some View {
         @Bindable var store = store
         Form {
@@ -36,17 +40,53 @@ struct DiagnosticsView: View {
             } header: {
                 Text("Recent Logs")
             } footer: {
-                Text("Tokens, passwords and PINs are redacted before logs are shown or shared.")
+                Text(
+                    "Tokens, passwords, PINs, cookies and authorization headers are redacted before logs are shown or shared."
+                )
+            }
+
+            Section {
+                LabeledContent(
+                    "Memory Footprint",
+                    value: DiagnosticsReportBuilder.formatMemory(service.memoryFootprintBytes))
+                if service.performanceSummaryLines.isEmpty {
+                    Text("Preparing performance summary…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(service.performanceSummaryLines, id: \.self) { line in
+                        Text(line)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let cacheSummary = service.cacheSummary {
+                    ForEach(cacheSummary.summaryLines(), id: \.self) { line in
+                        Text(line)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Performance & Caches")
+            } footer: {
+                Text("Durations and cache counters only — no video IDs, URLs or account data.")
             }
 
             #if !os(tvOS)
             Section {
-                ShareLink(item: service.buildReport(settings: store.settings)) {
-                    Label("Share Diagnostics", systemImage: AppSymbol.share)
+                if service.reportText.isEmpty {
+                    ProgressView()
+                } else {
+                    ShareLink(item: service.reportText) {
+                        Label("Share Diagnostics", systemImage: AppSymbol.share)
+                    }
+                    .accessibilityIdentifier(AccessibilityID.Diagnostics.shareButton)
                 }
-                .accessibilityIdentifier(AccessibilityID.Diagnostics.shareButton)
             } footer: {
-                Text("The report includes app/OS version, analytics state and the redacted log excerpt.")
+                Text(
+                    "The report includes app/OS version, analytics state, memory footprint, performance/cache counters and the redacted log excerpt."
+                )
             }
             #endif
 
@@ -63,7 +103,9 @@ struct DiagnosticsView: View {
             } header: {
                 Text("Caches")
             } footer: {
-                Text("Clears Return YouTube Dislike cached votes and the on-disk SponsorBlock/DeArrow cache.")
+                Text(
+                    "Clears video/preload caches (memory + disk), thumbnails, HLS manifests, Return YouTube Dislike votes and SponsorBlock/DeArrow data."
+                )
             }
         }
         .accessibilityIdentifier(AccessibilityID.Diagnostics.view)
@@ -79,6 +121,9 @@ struct DiagnosticsView: View {
             if service.logText.isEmpty {
                 service.refresh()
             }
+        }
+        .task(id: reportInputKey) {
+            await service.prepareReport(settings: store.settings)
         }
     }
 }

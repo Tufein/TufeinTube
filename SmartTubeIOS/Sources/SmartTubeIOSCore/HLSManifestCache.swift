@@ -1,5 +1,19 @@
 import Foundation
 
+// MARK: - HLSManifestCacheStats
+
+public struct HLSManifestCacheStats: Sendable, Equatable {
+    public let count: Int
+    public let maxEntries: Int
+    public let ttl: TimeInterval
+
+    public init(count: Int, maxEntries: Int, ttl: TimeInterval) {
+        self.count = count
+        self.maxEntries = maxEntries
+        self.ttl = ttl
+    }
+}
+
 // MARK: - HLS Manifest Cache
 
 /// In-memory per-video-ID cache for HLS variant URL maps.
@@ -45,5 +59,18 @@ public struct HLSManifestCache {
     /// Removes a specific video's cache entry (e.g. after a 403 to force a fresh fetch).
     public mutating func invalidate(for videoId: String) {
         cache.invalidate(videoId)
+    }
+
+    /// Removes every cached HLS manifest URL map.
+    public mutating func clearAll() {
+        cache.invalidateAll()
+    }
+
+    /// Entry count/capacity/TTL for diagnostics and tests.
+    public func stats() -> HLSManifestCacheStats {
+        HLSManifestCacheStats(
+            count: cache.count,
+            maxEntries: Self.maxEntries,
+            ttl: Self.ttl)
     }
 }

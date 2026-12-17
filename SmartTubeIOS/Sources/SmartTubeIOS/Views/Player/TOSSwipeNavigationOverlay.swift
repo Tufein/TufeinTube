@@ -1,3 +1,4 @@
+import SmartTubeIOSCore
 import SwiftUI
 import os
 
@@ -5,7 +6,7 @@ import os
 import UIKit
 #endif
 
-private let swipeLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSSwipe")
+private let swipeLog = Logger(subsystem: appSubsystem, category: "TOSSwipe")
 
 // MARK: - TOSSwipeNavigationOverlay
 //

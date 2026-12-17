@@ -11,18 +11,111 @@ import AppKit
 typealias CachedPlatformImage = NSImage
 #endif
 
+struct ThumbnailImageCacheStats: Sendable, Equatable {
+    let entryCount: Int
+    let totalCostBytes: Int
+    let hitCount: Int
+    let missCount: Int
+    let insertionCount: Int
+    let evictionCount: Int
+    let countLimit: Int
+    let totalCostLimit: Int
+}
+
 /// Gedeelde in-memory thumbnail-cache: voorkomt dat AsyncImage bij elke
 /// cel-hergebruik opnieuw het netwerk op gaat (bron van haperingen bij scrollen).
-final class ThumbnailImageCache: @unchecked Sendable {
+final class ThumbnailImageCache: NSObject, NSCacheDelegate, @unchecked Sendable {
     static let shared = ThumbnailImageCache()
+
     private let cache = NSCache<NSURL, CachedPlatformImage>()
-    private init() {
-        cache.countLimit = 400
-        cache.totalCostLimit = 120 * 1024 * 1024
+    private let stateLock = NSRecursiveLock()
+    private var costsByURL: [URL: Int] = [:]
+    private var urlsByObjectID: [ObjectIdentifier: URL] = [:]
+    private var totalCostBytes = 0
+    private var hitCount = 0
+    private var missCount = 0
+    private var insertionCount = 0
+    private var evictionCount = 0
+    let countLimit: Int
+    let totalCostLimit: Int
+
+    init(countLimit: Int = 400, totalCostLimit: Int = 120 * 1024 * 1024) {
+        self.countLimit = countLimit
+        self.totalCostLimit = totalCostLimit
+        super.init()
+        cache.countLimit = countLimit
+        cache.totalCostLimit = totalCostLimit
+        cache.delegate = self
     }
-    func image(for url: URL) -> CachedPlatformImage? { cache.object(forKey: url as NSURL) }
+
+    func image(for url: URL) -> CachedPlatformImage? {
+        let found = cache.object(forKey: url as NSURL)
+        stateLock.lock()
+        if found != nil {
+            hitCount += 1
+        } else {
+            missCount += 1
+        }
+        stateLock.unlock()
+        return found
+    }
+
     func insert(_ image: CachedPlatformImage, for url: URL) {
-        // Pixel-accurate cost (points understates Retina images).
+        let cost = Self.cost(for: image)
+        stateLock.lock()
+        if let old = cache.object(forKey: url as NSURL) {
+            if let oldCost = costsByURL.removeValue(forKey: url) {
+                totalCostBytes -= oldCost
+            }
+            urlsByObjectID.removeValue(forKey: ObjectIdentifier(old))
+        }
+        costsByURL[url] = cost
+        urlsByObjectID[ObjectIdentifier(image)] = url
+        totalCostBytes += cost
+        insertionCount += 1
+        stateLock.unlock()
+        cache.setObject(image, forKey: url as NSURL, cost: cost)
+    }
+
+    /// Removes every cached image and resets the entry/cost counters. Session
+    /// hit/miss counters are preserved for diagnostics.
+    func clear() {
+        stateLock.lock()
+        costsByURL.removeAll()
+        urlsByObjectID.removeAll()
+        totalCostBytes = 0
+        stateLock.unlock()
+        cache.removeAllObjects()
+    }
+
+    func stats() -> ThumbnailImageCacheStats {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return ThumbnailImageCacheStats(
+            entryCount: costsByURL.count,
+            totalCostBytes: totalCostBytes,
+            hitCount: hitCount,
+            missCount: missCount,
+            insertionCount: insertionCount,
+            evictionCount: evictionCount,
+            countLimit: countLimit,
+            totalCostLimit: totalCostLimit)
+    }
+
+    func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) {
+        let id = ObjectIdentifier(obj as AnyObject)
+        stateLock.lock()
+        if let url = urlsByObjectID.removeValue(forKey: id) {
+            if let cost = costsByURL.removeValue(forKey: url) {
+                totalCostBytes -= cost
+            }
+            evictionCount += 1
+        }
+        stateLock.unlock()
+    }
+
+    /// Pixel-accurate cost (points understates Retina images).
+    private static func cost(for image: CachedPlatformImage) -> Int {
         #if canImport(UIKit)
         let pixelWidth = image.cgImage?.width ?? Int(image.size.width * image.scale)
         let pixelHeight = image.cgImage?.height ?? Int(image.size.height * image.scale)
@@ -35,8 +128,7 @@ final class ThumbnailImageCache: @unchecked Sendable {
         let pixelWidth = Int(image.size.width)
         let pixelHeight = Int(image.size.height)
         #endif
-        let cost = max(1, pixelWidth * pixelHeight * 4)
-        cache.setObject(image, forKey: url as NSURL, cost: cost)
+        return max(1, pixelWidth * pixelHeight * 4)
     }
 }
 
@@ -108,9 +200,11 @@ struct CachedAsyncImage<Placeholder: View>: View {
             return
         }
         if let cached = ThumbnailImageCache.shared.image(for: url) {
+            PerformanceSignposts.shared.recordThumbnailCacheLookup(hit: true)
             image = cached
             return
         }
+        PerformanceSignposts.shared.recordThumbnailCacheLookup(hit: false)
         // Cell reuse: clear any previous URL's image while the new one loads.
         image = nil
         do {

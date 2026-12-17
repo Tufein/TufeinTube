@@ -61,6 +61,8 @@ public final class BrowseViewModel {
     private let localHistory: LocalWatchHistoryStore
     private let watchLaterMembership: WatchLaterMembershipStore
     private let notificationCenter: NotificationCenter
+    private let performanceMetrics: PerformanceMetricsStore
+    private let performanceClock: MonotonicClock
     private var fetchTask: Task<Void, Never>?
     private var enrichTask: Task<Void, Never>?
     /// When `false`, the History section returns empty content rather than fetching from YouTube.
@@ -83,11 +85,15 @@ public final class BrowseViewModel {
         api: any InnerTubeAPIProtocol = InnerTubeAPI(), initialSection: BrowseSection? = nil,
         localHistory: LocalWatchHistoryStore = .shared,
         watchLaterMembership: WatchLaterMembershipStore = .shared,
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        performanceMetrics: PerformanceMetricsStore = .shared,
+        performanceClock: MonotonicClock = .system
     ) {
         self.localHistory = localHistory
         self.watchLaterMembership = watchLaterMembership
         self.notificationCenter = notificationCenter
+        self.performanceMetrics = performanceMetrics
+        self.performanceClock = performanceClock
         self.api = api
         if let initial = initialSection {
             // Ensure the initial section appears in the picker list.
@@ -367,6 +373,7 @@ public final class BrowseViewModel {
     }
 
     private func fetchSection(_ section: BrowseSection) async {
+        let fetchStartedAt = performanceClock.now()
         isLoading = true
         defer { isLoading = false }
         browseLog.notice("Fetching section: \(section.title) (\(String(describing: section.type)))")
@@ -379,6 +386,11 @@ public final class BrowseViewModel {
                 }
                 try await group.next()
                 group.cancelAll()
+            }
+            if section.type == .home, !Task.isCancelled {
+                let elapsed = performanceClock.elapsed(since: fetchStartedAt)
+                performanceMetrics.recordTiming(.homeFirstContent, elapsed: elapsed)
+                browseLog.notice("[perf] homeFirstContent=\(elapsed.millisecondsRounded) ms")
             }
         } catch {
             if !Task.isCancelled {

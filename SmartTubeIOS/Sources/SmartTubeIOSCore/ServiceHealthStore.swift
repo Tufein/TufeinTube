@@ -13,6 +13,8 @@ public enum ServiceKind: String, CaseIterable, Sendable, Identifiable, Hashable 
     case returnYouTubeDislike
     case sponsorBlock
     case deArrow
+    case innerTube
+    case botGuard
 
     public var id: String { rawValue }
 
@@ -21,8 +23,21 @@ public enum ServiceKind: String, CaseIterable, Sendable, Identifiable, Hashable 
         case .returnYouTubeDislike: return "Return YouTube Dislike"
         case .sponsorBlock: return "SponsorBlock"
         case .deArrow: return "DeArrow"
+        case .innerTube: return "InnerTube"
+        case .botGuard: return "BotGuard"
         }
     }
+
+    /// Community-data services with manual Retry support. Core request services
+    /// (InnerTube/BotGuard) report outcomes but are retried by normal app/playback flows.
+    public var isCommunityService: Bool {
+        switch self {
+        case .returnYouTubeDislike, .sponsorBlock, .deArrow: return true
+        case .innerTube, .botGuard: return false
+        }
+    }
+
+    public var supportsManualRetry: Bool { isCommunityService }
 }
 
 public enum ServiceHealthStatus: String, Sendable, Equatable {

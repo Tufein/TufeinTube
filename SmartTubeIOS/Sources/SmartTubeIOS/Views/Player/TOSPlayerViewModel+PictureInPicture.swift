@@ -7,7 +7,7 @@ import UIKit
 import WebKit
 import os
 
-private let tosPiPLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayer")
+private let tosPiPLog = Logger(subsystem: appSubsystem, category: "TOSPlayer")
 
 // MARK: - Picture in Picture (iOS)
 //

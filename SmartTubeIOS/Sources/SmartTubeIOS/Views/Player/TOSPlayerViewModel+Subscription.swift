@@ -3,7 +3,7 @@ import Foundation
 import os
 import SmartTubeIOSCore
 
-private let subscriptionLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayer")
+private let subscriptionLog = Logger(subsystem: appSubsystem, category: "TOSPlayer")
 
 // MARK: - Channel subscription
 

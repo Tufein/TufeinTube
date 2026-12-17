@@ -8,7 +8,7 @@ import SmartTubeIOSCore
 import AppKit
 #endif
 
-private let tosLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayer")
+private let tosLog = Logger(subsystem: appSubsystem, category: "TOSPlayer")
 
 // MARK: - JS Message Handling
 //

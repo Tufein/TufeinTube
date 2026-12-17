@@ -2,7 +2,7 @@ import OSLog
 import SmartTubeIOSCore
 import SwiftUI
 
-private let rootLog = Logger(subsystem: "com.void.smarttube.app", category: "RootView")
+private let rootLog = Logger(subsystem: appSubsystem, category: "RootView")
 
 // MARK: - RootView
 //

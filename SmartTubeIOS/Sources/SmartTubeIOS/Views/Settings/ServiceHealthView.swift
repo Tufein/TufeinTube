@@ -60,10 +60,10 @@ public struct ServiceHealthView: View {
                 serviceHealthBlock(kind)
             }
         } header: {
-            Text("Community Services")
+            Text("Services")
         } footer: {
             Text(
-                "Failed requests are reported here and are never cached as empty results. Retry uses the most recent video requested for that service."
+                "Failed requests are reported here and are never cached as empty results. Retry uses the most recent video requested for community services."
             )
         }
     }
@@ -117,7 +117,9 @@ public struct ServiceHealthView: View {
                         Label("Retry", systemImage: "arrow.clockwise")
                     }
                 }
-                .disabled(retryingKind != nil || health.lastVideoId == nil)
+                .disabled(
+                    retryingKind != nil || health.lastVideoId == nil || !kind.supportsManualRetry
+                )
                 .accessibilityIdentifier(ServiceHealthA11y.retry(kind))
 
                 if let videoId = health.lastVideoId {
@@ -168,6 +170,10 @@ public struct ServiceHealthView: View {
             return count == 1 ? "1 segment" : "\(count) segments"
         case .deArrow:
             return count > 0 ? "Branding available" : "No branding"
+        case .innerTube:
+            return count == 1 ? "1 request" : "\(count) requests"
+        case .botGuard:
+            return count > 0 ? "Token ready" : "No token"
         }
     }
 
@@ -315,6 +321,9 @@ public struct ServiceHealthView: View {
             _ = try? await SponsorBlockService().fetchSegments(videoId: videoId, categories: categories)
         case .deArrow:
             _ = try? await DeArrowService().fetchBranding(videoId: videoId)
+        case .innerTube, .botGuard:
+            lastActionMessage = "\(kind.displayName) is retried automatically by playback"
+            return
         }
         lastActionMessage = "Retried \(kind.displayName)"
     }

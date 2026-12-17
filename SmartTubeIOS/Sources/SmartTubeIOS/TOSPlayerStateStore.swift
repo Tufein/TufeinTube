@@ -5,7 +5,7 @@ import UIKit
 import SmartTubeIOSCore
 import os
 
-private let tosStoreLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayerStateStore")
+private let tosStoreLog = Logger(subsystem: appSubsystem, category: "TOSPlayerStateStore")
 
 // MARK: - TOSPlayerStateStore
 //

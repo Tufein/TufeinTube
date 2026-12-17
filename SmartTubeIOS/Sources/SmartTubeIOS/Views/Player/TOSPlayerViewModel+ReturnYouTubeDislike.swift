@@ -3,7 +3,7 @@ import Foundation
 import os
 import SmartTubeIOSCore
 
-private let rydLog = Logger(subsystem: "com.void.smarttube.app", category: "TOSPlayer")
+private let rydLog = Logger(subsystem: appSubsystem, category: "TOSPlayer")
 
 // MARK: - Return YouTube Dislike
 

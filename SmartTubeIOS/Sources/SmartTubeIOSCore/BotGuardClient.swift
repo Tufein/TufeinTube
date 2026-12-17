@@ -51,6 +51,7 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
 
     // MARK: - Properties
     private let session: URLSession
+    private let healthReporter: ServiceHealthReporter
     private let bgLog = Logger(subsystem: appSubsystem, category: "BotGuard")
     /// All JSContext access serialised on this queue. It is a real OS thread, so
     /// `DispatchSemaphore.wait()` inside blocks here does NOT block the Swift cooperative pool.
@@ -70,8 +71,9 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
 
     // MARK: - Init
 
-    public init(session: URLSession = .shared) {
+    public init(session: URLSession = .shared, healthReporter: ServiceHealthReporter = .shared) {
         self.session = session
+        self.healthReporter = healthReporter
     }
 
     // MARK: - PoTokenProvider
@@ -86,36 +88,57 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
             bgLog.notice(
                 "[BotGuard] ✅ cached PO token (ttl=\(ttlRemaining, privacy: .public)s) for \(videoId, privacy: .public)"
             )
+            await healthReporter.onSuccess(.botGuard, videoId, nil)
             return cached
         }
 
         bgLog.notice("[BotGuard] token requested for \(videoId, privacy: .public)")
+        await healthReporter.onAttempt(.botGuard, videoId)
+        do {
+            // Phase 1 – fetch challenge (async Swift network call, off jsQueue).
+            let challenge = try await fetchChallenge()
+            bgLog.notice(
+                "[BotGuard] challenge ok, globalName=\(challenge.globalName, privacy: .public) jsLen=\(challenge.interpreterJS.count)"
+            )
 
-        // Phase 1 – fetch challenge (async Swift network call, off jsQueue).
-        let challenge = try await fetchChallenge()
-        bgLog.notice(
-            "[BotGuard] challenge ok, globalName=\(challenge.globalName, privacy: .public) jsLen=\(challenge.interpreterJS.count)"
-        )
-
-        // Phase 2–5 – run entirely on jsQueue to keep all JSValue references on one thread.
-        let (token, ttl) = try await withCheckedThrowingContinuation {
-            (cont: CheckedContinuation<(String, Int), Error>) in
-            jsQueue.async {
-                do {
-                    let result = try self.runPipelineSync(challenge: challenge, videoId: videoId)
-                    cont.resume(returning: result)
-                } catch {
-                    cont.resume(throwing: error)
+            // Phase 2–5 – run entirely on jsQueue to keep all JSValue references on one thread.
+            let (token, ttl) = try await withCheckedThrowingContinuation {
+                (cont: CheckedContinuation<(String, Int), Error>) in
+                jsQueue.async {
+                    do {
+                        let result = try self.runPipelineSync(challenge: challenge, videoId: videoId)
+                        cont.resume(returning: result)
+                    } catch {
+                        cont.resume(throwing: error)
+                    }
                 }
             }
+
+            // Cache for reuse within the TTL window.
+            cachedPoToken = token
+            cachedPoTokenExpiry = Date().addingTimeInterval(TimeInterval(ttl > 0 ? ttl : 3600))
+
+            bgLog.notice(
+                "[BotGuard] ✅ PO token minted (len=\(token.count), ttl=\(ttl)s) for \(videoId, privacy: .public)"
+            )
+            await healthReporter.onSuccess(.botGuard, videoId, nil)
+            return token
+        } catch {
+            await healthReporter.onFailure(
+                .botGuard, videoId, Self.healthErrorText(error))
+            throw error
         }
+    }
 
-        // Cache for reuse within the TTL window.
-        cachedPoToken = token
-        cachedPoTokenExpiry = Date().addingTimeInterval(TimeInterval(ttl > 0 ? ttl : 3600))
-
-        bgLog.notice("[BotGuard] ✅ PO token minted (len=\(token.count), ttl=\(ttl)s) for \(videoId, privacy: .public)")
-        return token
+    private static func healthErrorText(_ error: Error) -> String {
+        let text: String
+        if let botGuardError = error as? BotGuardError {
+            text = botGuardError.description
+        } else {
+            text = error.localizedDescription
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count > 160 ? String(trimmed.prefix(160)) + "…" : trimmed
     }
 
     // MARK: - Challenge model

@@ -61,4 +61,10 @@ public struct TTLCache<Key: Hashable, Value> {
     public mutating func invalidateAll() {
         store.removeAll()
     }
+
+    /// Number of entries currently stored (expired entries are removed lazily
+    /// when accessed).
+    public var count: Int {
+        store.count
+    }
 }

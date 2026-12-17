@@ -4,7 +4,7 @@ import UIKit
 import SmartTubeIOSCore
 import OSLog
 
-private let landscapeLog = Logger(subsystem: "com.void.smarttube.app", category: "Orientation")
+private let landscapeLog = Logger(subsystem: appSubsystem, category: "Orientation")
 
 // MARK: - FullScreenPlayerDismissible
 

@@ -5,7 +5,7 @@ import SmartTubeIOSCore
 import UniformTypeIdentifiers
 import os
 
-private let spotlightLog = Logger(subsystem: "com.void.smarttube.app", category: "Spotlight")
+private let spotlightLog = Logger(subsystem: appSubsystem, category: "Spotlight")
 
 // MARK: - SpotlightIndexer
 //

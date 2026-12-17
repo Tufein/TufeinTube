@@ -6,7 +6,7 @@ import os
 import UserNotifications
 #endif
 
-private let notificationLog = Logger(subsystem: "com.void.smarttube.app", category: "ChannelNotifications")
+private let notificationLog = Logger(subsystem: appSubsystem, category: "ChannelNotifications")
 
 public extension Notification.Name {
     /// Posted when the user taps a channel-upload notification. userInfo: ["videoId", "channelId"].

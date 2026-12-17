@@ -36,6 +36,32 @@ func extractYouTubeVisitorData(from html: String) -> String? {
 
 extension InnerTubeAPI {
 
+    // MARK: - Service Health instrumentation (ENG-03)
+
+    /// Runs an InnerTube HTTP request and records attempt/success/failure through
+    /// the injected ServiceHealthReporter seam. HTTP non-2xx responses are
+    /// reported as failures before the caller throws its existing APIError.
+    func performInnerTubeRequest(
+        _ request: URLRequest,
+        videoId: String? = nil
+    ) async throws -> (Data, URLResponse) {
+        await healthReporter.onAttempt(.innerTube, videoId)
+        do {
+            let (data, response) = try await session.data(for: request)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(statusCode) {
+                await healthReporter.onSuccess(.innerTube, videoId, nil)
+            } else {
+                await healthReporter.onFailure(.innerTube, videoId, "HTTP \(statusCode)")
+            }
+            return (data, response)
+        } catch {
+            await healthReporter.onFailure(
+                .innerTube, videoId, error.localizedDescription)
+            throw error
+        }
+    }
+
     // MARK: - YouTube webpage session seeding
 
     /// Establishes the same anonymous YouTube session that current yt-dlp creates
@@ -167,7 +193,7 @@ extension InnerTubeAPI {
         body["contentBindingContext"] = ["videoId": videoId]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await performInnerTubeRequest(request, videoId: videoId)
             let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(statusCode),
                 let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -211,7 +237,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let playerVideoId = body["videoId"] as? String ?? ""
         tubeLog.notice("POST /player (iOS) videoId=\(playerVideoId, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /player")
@@ -260,7 +287,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let playerVideoId = body["videoId"] as? String ?? ""
         tubeLog.notice("POST /player (iOS, auth) videoId=\(playerVideoId, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /player (iOS, auth)")
@@ -336,7 +364,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let videoId = body["videoId"] as? String ?? ""
         tubeLog.notice("POST /player [AndroidVR] videoId=\(videoId, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /player [AndroidVR]")
@@ -384,7 +413,8 @@ extension InnerTubeAPI {
             request.setValue(vd, forHTTPHeaderField: "X-Goog-Visitor-Id")
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw APIError.httpError(statusCode)
@@ -415,7 +445,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let videoId = body["videoId"] as? String ?? ""
         tubeLog.notice("POST /\(endpoint, privacy: .public) [Android] videoId=\(videoId, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /\(endpoint, privacy: .public) [Android]")
@@ -461,7 +492,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let authLabel = resolvedToken != nil ? "yes" : "no"
         tubeLog.notice("POST /\(endpoint, privacy: .public) [WEB] auth=\(authLabel, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /\(endpoint, privacy: .public)")
@@ -542,7 +574,8 @@ extension InnerTubeAPI {
         let videoId = body["videoId"] as? String ?? ""
         tubeLog.notice(
             "POST /player [WebCreator] videoId=\(videoId, privacy: .public) auth=\(authStatus, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             var errSummary = ""
@@ -605,7 +638,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let videoId = body["videoId"] as? String ?? ""
         tubeLog.notice("POST /player [TVEmbedded] videoId=\(videoId, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /player [TVEmbedded]")
@@ -653,7 +687,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let videoId = body["videoId"] as? String ?? ""
         tubeLog.notice("POST /player [MWEB] videoId=\(videoId, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /player [MWEB]")
@@ -730,7 +765,8 @@ extension InnerTubeAPI {
         let videoId = body["videoId"] as? String ?? ""
         tubeLog.notice(
             "POST /player [WebSafari] videoId=\(videoId, privacy: .public) auth=\(authStatus, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /player [WebSafari]")
@@ -784,7 +820,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let videoId = body["videoId"] as? String ?? ""
         tubeLog.notice("POST /player [WebAuth] videoId=\(videoId, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             var errSummary = ""
@@ -838,7 +875,8 @@ extension InnerTubeAPI {
         request.setValue(InnerTubeClients.TV.version, forHTTPHeaderField: "X-YouTube-Client-Version")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         tubeLog.notice("POST /\(endpoint, privacy: .public) [TV-category]")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /\(endpoint, privacy: .public) [TV-category]")
@@ -902,7 +940,8 @@ extension InnerTubeAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let authLabel = shouldAuthenticate ? "yes" : "no"
         tubeLog.notice("POST /\(endpoint, privacy: .public) [TV] auth=\(authLabel, privacy: .public)")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await performInnerTubeRequest(
+            request, videoId: body["videoId"] as? String)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             tubeLog.error("❌ HTTP \(statusCode, privacy: .public) for /\(endpoint, privacy: .public) [TV]")

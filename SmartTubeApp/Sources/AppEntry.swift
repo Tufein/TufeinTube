@@ -55,9 +55,10 @@ struct AppEntry: App {
     private static let pendingWatchLaterKey = SharedAppGroup.PendingKey.watchLaterVideoID
     private static let pendingQueueKey = SharedAppGroup.PendingKey.queueVideoID
     private static let pendingRSSFeedKey = SharedAppGroup.PendingKey.rssFeedURL
-    private static let deepLinkLog = os.Logger(subsystem: "com.void.smarttube.app", category: "DeepLink")
+    private static let deepLinkLog = os.Logger(subsystem: appSubsystem, category: "DeepLink")
 
     init() {
+        PerformanceSignposts.shared.markAppLaunch()
         // #92: read the setting before configuring Firebase (and before constructing
         // anything below that might log through CrashlyticsLogger) so that when
         // analytics are disabled, FirebaseApp.configure() is never called at all —
@@ -187,6 +188,7 @@ struct AppEntry: App {
                 .onOpenURL { url in handleOpenURL(url) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active {
+                        PerformanceSignposts.shared.markFirstActive()
                         consumeQueueInjectFromLaunchArgs()
                         consumeDeepLinkFromLaunchArgs()
                         authService.handleForeground()
@@ -240,6 +242,11 @@ struct AppEntry: App {
                     Task {
                         if !enabled { await api.resetVisitorData() }
                         browseViewModel.loadContent(refresh: true, source: "perDeviceRecommendationsChanged")
+                    }
+                }
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    if phase == .active {
+                        PerformanceSignposts.shared.markFirstActive()
                     }
                 }
         }
@@ -331,6 +338,7 @@ struct AppEntry: App {
                 #endif
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active {
+                        PerformanceSignposts.shared.markFirstActive()
                         consumePendingVideoID()
                         consumePendingVideoFromLaunchArgs()
                         consumeDeepLinkFromLaunchArgs()
@@ -772,7 +780,7 @@ struct AppEntry: App {
         let videoID = String(arg.dropFirst("--uitesting-botguard-probe=".count))
         guard !videoID.isEmpty else { return }
         // Use fully-qualified os.Logger to avoid type ambiguity with SmartTubeIOS imports.
-        let probeLog = os.Logger(subsystem: "com.void.smarttube.app", category: "BotGuardProbe")
+        let probeLog = os.Logger(subsystem: appSubsystem, category: "BotGuardProbe")
         probeLog.notice("[BotGuardProbe] 🔵 starting probe for videoId=\(videoID)")
         Task.detached {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
