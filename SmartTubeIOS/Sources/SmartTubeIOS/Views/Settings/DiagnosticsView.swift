@@ -73,6 +73,24 @@ struct DiagnosticsView: View {
                 Text("Durations and cache counters only — no video IDs, URLs or account data.")
             }
 
+            Section {
+                if service.performanceBudgets.isEmpty {
+                    Text("Preparing performance budgets…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(service.performanceBudgets) { result in
+                        PerformanceBudgetRow(result: result)
+                    }
+                }
+            } header: {
+                Text("Performance Budgets")
+            } footer: {
+                Text(
+                    "Evaluated from durations and cache counters recorded on this device. \u{201C}No data\u{201D} means the budget has not been measured yet — it is not a failure."
+                )
+            }
+
             #if !os(tvOS)
             Section {
                 if service.reportText.isEmpty {
@@ -124,6 +142,53 @@ struct DiagnosticsView: View {
         }
         .task(id: reportInputKey) {
             await service.prepareReport(settings: store.settings)
+        }
+    }
+}
+
+// MARK: - PerformanceBudgetRow (ENG-04)
+//
+// Shared by DiagnosticsView and ServiceHealthView. Renders one cached budget
+// result; status is conveyed by icon, label and color (never color alone),
+// and `.noData` uses a neutral question mark — never a failure glyph.
+
+struct PerformanceBudgetRow: View {
+    let result: PerformanceBudgetResult
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbolName)
+                .foregroundStyle(symbolColor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(result.budget.title)
+                    .font(.subheadline)
+                Text("Measured \(result.measuredText) \u{00B7} Budget \(result.budgetText)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(result.status.displayLabel)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(symbolColor)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.diagnostics.budget.\(result.budget.rawValue)")
+    }
+
+    private var symbolName: String {
+        switch result.status {
+        case .withinBudget: return AppSymbol.checkmark
+        case .overBudget: return AppSymbol.warning
+        case .noData: return AppSymbol.questionCircle
+        }
+    }
+
+    private var symbolColor: Color {
+        switch result.status {
+        case .withinBudget: return .green
+        case .overBudget: return .orange
+        case .noData: return .secondary
         }
     }
 }

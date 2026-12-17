@@ -29,6 +29,7 @@ public struct ServiceHealthView: View {
     @State private var rydStats: ReturnYouTubeDislikeCacheStats?
     @State private var retryingKind: ServiceKind?
     @State private var lastActionMessage: String?
+    @State private var performanceBudgets: [PerformanceBudgetResult] = []
 
     public init() {}
 
@@ -37,6 +38,7 @@ public struct ServiceHealthView: View {
             servicesSection
             videoCacheSection
             rydCacheSection
+            performanceBudgetsSection
             if let lastActionMessage {
                 Section {
                     Text(lastActionMessage)
@@ -281,12 +283,35 @@ public struct ServiceHealthView: View {
         }
     }
 
+    // MARK: - Performance budgets (ENG-04)
+
+    private var performanceBudgetsSection: some View {
+        Section {
+            if performanceBudgets.isEmpty {
+                Text("Preparing performance budgets…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(performanceBudgets) { result in
+                    PerformanceBudgetRow(result: result)
+                }
+            }
+        } header: {
+            Text("Performance Budgets")
+        } footer: {
+            Text(
+                "Same Definition-of-Awesome budgets as Diagnostics, evaluated from durations and cache counters recorded on this device. \u{201C}No data\u{201D} is not a failure."
+            )
+        }
+    }
+
     // MARK: - Actions
 
     @MainActor
     private func refreshCaches() async {
         videoStats = await VideoPreloadCache.shared.cacheStats()
         rydStats = await ReturnYouTubeDislikeService.shared.cacheStats()
+        performanceBudgets = PerformanceBudgetEvaluator.evaluate(metrics: PerformanceMetricsStore.shared.metrics)
     }
 
     private func clearVideoCache(types: Set<CachedVideoData.DataType>, clearAll: Bool = false) async {

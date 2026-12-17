@@ -298,3 +298,235 @@ public final class PerformanceMetricsStore {
         metrics = PerformanceMetrics()
     }
 }
+
+// MARK: - Performance budgets (ENG-04 / S6)
+//
+// Pure evaluator for the Definition-of-Awesome performance budgets. Inputs are
+// values the app already records (see `PerformanceBudgetInput`); no device
+// identifiers, account data or new tracking are involved. `.noData` means the
+// budget has not been measured (yet) and must never render as a failure.
+
+/// Budgets evaluated in Diagnostics. Thresholds live in
+/// `PerformanceBudgetEvaluator` (one definition per threshold).
+public enum PerformanceBudget: String, CaseIterable, Identifiable, Sendable {
+    case coldStart
+    case homeFirstContent
+    case playbackFirstFrame
+    case thumbnailHitRatio
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .coldStart: return "Cold start"
+        case .homeFirstContent: return "Home first content"
+        case .playbackFirstFrame: return "Playback first frame (warm)"
+        case .thumbnailHitRatio: return "Thumbnail cache hit ratio"
+        }
+    }
+}
+
+/// Per-budget outcome. `noData` is deliberately distinct from `overBudget`.
+public enum PerformanceBudgetStatus: CaseIterable, Sendable {
+    case withinBudget
+    case overBudget
+    case noData
+
+    public var displayLabel: String {
+        switch self {
+        case .withinBudget: return "Within budget"
+        case .overBudget: return "Over budget"
+        case .noData: return "No data"
+        }
+    }
+
+    /// Stable tag used in the exported (redacted) diagnostics report.
+    public var reportTag: String {
+        switch self {
+        case .withinBudget: return "WITHIN BUDGET"
+        case .overBudget: return "OVER BUDGET"
+        case .noData: return "NO DATA"
+        }
+    }
+}
+
+/// One evaluated budget: status plus deterministic measured/budget text.
+public struct PerformanceBudgetResult: Sendable, Equatable, Identifiable {
+    public let budget: PerformanceBudget
+    public let status: PerformanceBudgetStatus
+    public let measuredText: String
+    public let budgetText: String
+
+    public init(
+        budget: PerformanceBudget,
+        status: PerformanceBudgetStatus,
+        measuredText: String,
+        budgetText: String
+    ) {
+        self.budget = budget
+        self.status = status
+        self.measuredText = measuredText
+        self.budgetText = budgetText
+    }
+
+    public var id: PerformanceBudget { budget }
+
+    /// Deterministic single line for the diagnostics report, e.g.
+    /// `Cold start: WITHIN BUDGET — measured 1.25 s, budget ≤ 2.50 s`.
+    public var summaryLine: String {
+        "\(budget.title): \(status.reportTag) — measured \(measuredText), budget \(budgetText)"
+    }
+}
+
+/// Sanitized evaluator input: the last recorded sample per timing metric plus
+/// thumbnail cache hit/miss counters. Negative/non-finite values are treated
+/// as "not recorded" / zero so formatting stays deterministic.
+public struct PerformanceBudgetInput: Sendable, Equatable {
+    public let launchToFirstActiveMilliseconds: Double?
+    public let homeFirstContentMilliseconds: Double?
+    public let playbackFirstFrameMilliseconds: Double?
+    public let thumbnailHits: Int
+    public let thumbnailMisses: Int
+
+    public init(
+        launchToFirstActiveMilliseconds: Double?,
+        homeFirstContentMilliseconds: Double?,
+        playbackFirstFrameMilliseconds: Double?,
+        thumbnailHits: Int = 0,
+        thumbnailMisses: Int = 0
+    ) {
+        self.launchToFirstActiveMilliseconds = Self.sanitized(launchToFirstActiveMilliseconds)
+        self.homeFirstContentMilliseconds = Self.sanitized(homeFirstContentMilliseconds)
+        self.playbackFirstFrameMilliseconds = Self.sanitized(playbackFirstFrameMilliseconds)
+        self.thumbnailHits = Swift.max(0, thumbnailHits)
+        self.thumbnailMisses = Swift.max(0, thumbnailMisses)
+    }
+
+    /// Builds input from recorded metrics. When the metrics counters are
+    /// still zero, thumbnail counters fall back to the cache snapshot (the
+    /// two record the same lookups; they are never summed).
+    public init(metrics: PerformanceMetrics, cacheSnapshot: PerformanceCacheSnapshot? = nil) {
+        let hits = metrics.count(for: .thumbnailCacheHit)
+        let misses = metrics.count(for: .thumbnailCacheMiss)
+        let useSnapshot = hits + misses == 0
+        self.init(
+            launchToFirstActiveMilliseconds: metrics.stats(for: .launchToFirstActive)?.lastMilliseconds,
+            homeFirstContentMilliseconds: metrics.stats(for: .homeFirstContent)?.lastMilliseconds,
+            playbackFirstFrameMilliseconds: metrics.stats(for: .playbackFirstFrame)?.lastMilliseconds,
+            thumbnailHits: useSnapshot ? cacheSnapshot?.thumbnailHits ?? 0 : hits,
+            thumbnailMisses: useSnapshot ? cacheSnapshot?.thumbnailMisses ?? 0 : misses)
+    }
+
+    private static func sanitized(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return Swift.max(0, value)
+    }
+}
+
+/// Stateless budget evaluator. Timing budgets compare the *last* recorded
+/// sample (the summary lines still expose max/n): one transient spike must
+/// not fail the dashboard for the rest of the session.
+public enum PerformanceBudgetEvaluator {
+    /// Cold start (launch → first active) budget from TUFEIN-2.0-ROADMAP:
+    /// ≤ 2.5 s on a warm network.
+    public static let coldStartBudgetMilliseconds: Double = 2500
+
+    /// Home first content uses the same 2.5 s window: the roadmap budget is
+    /// "cold start to interactive Home", and the recorded sample spans fetch
+    /// start → first content, so the fetch alone must fit the window to leave
+    /// headroom for launch overhead.
+    public static let homeFirstContentBudgetMilliseconds: Double = 2500
+
+    /// First-frame budget is the documented ≤ 4 s *warm* target. Recorded
+    /// samples do not distinguish warm from cold (≤ 7 s) starts, so results
+    /// are labelled "(warm)" and a slow cold start may read as over budget.
+    public static let playbackFirstFrameWarmBudgetMilliseconds: Double = 4000
+
+    /// Thumbnail hit-ratio target: ≥ 50% hits. Rationale: every distinct
+    /// thumbnail must miss once, so 50% is the floor at which repeat views
+    /// (revisits, scrolling back) at least match first loads — the cache is
+    /// then serving at least half of all lookups. A stricter target would
+    /// flag normal first-scroll behaviour.
+    public static let thumbnailHitRatioTargetPercent: Double = 50
+
+    /// Minimum lookups before the hit ratio is judged at all. Below this the
+    /// sample is too small (e.g. a fresh feed is all first-load misses) and
+    /// the budget reads `.noData`, never a failure.
+    public static let thumbnailHitRatioMinimumLookups: Int = 20
+
+    public static func evaluate(_ input: PerformanceBudgetInput) -> [PerformanceBudgetResult] {
+        [
+            timingResult(
+                budget: .coldStart,
+                milliseconds: input.launchToFirstActiveMilliseconds,
+                budgetMilliseconds: coldStartBudgetMilliseconds),
+            timingResult(
+                budget: .homeFirstContent,
+                milliseconds: input.homeFirstContentMilliseconds,
+                budgetMilliseconds: homeFirstContentBudgetMilliseconds),
+            timingResult(
+                budget: .playbackFirstFrame,
+                milliseconds: input.playbackFirstFrameMilliseconds,
+                budgetMilliseconds: playbackFirstFrameWarmBudgetMilliseconds),
+            thumbnailResult(input),
+        ]
+    }
+
+    public static func evaluate(
+        metrics: PerformanceMetrics,
+        cacheSnapshot: PerformanceCacheSnapshot? = nil
+    ) -> [PerformanceBudgetResult] {
+        evaluate(PerformanceBudgetInput(metrics: metrics, cacheSnapshot: cacheSnapshot))
+    }
+
+    private static func timingResult(
+        budget: PerformanceBudget,
+        milliseconds: Double?,
+        budgetMilliseconds: Double
+    ) -> PerformanceBudgetResult {
+        let budgetText = "≤ \(formatSeconds(milliseconds: budgetMilliseconds)) s"
+        guard let milliseconds else {
+            return PerformanceBudgetResult(
+                budget: budget,
+                status: .noData,
+                measuredText: "Not recorded",
+                budgetText: budgetText)
+        }
+        return PerformanceBudgetResult(
+            budget: budget,
+            status: milliseconds <= budgetMilliseconds ? .withinBudget : .overBudget,
+            measuredText: "\(formatSeconds(milliseconds: milliseconds)) s",
+            budgetText: budgetText)
+    }
+
+    private static func thumbnailResult(_ input: PerformanceBudgetInput) -> PerformanceBudgetResult {
+        let budgetText = "≥ \(Int(thumbnailHitRatioTargetPercent))% hit ratio"
+        let total = input.thumbnailHits + input.thumbnailMisses
+        guard total > 0 else {
+            return PerformanceBudgetResult(
+                budget: .thumbnailHitRatio,
+                status: .noData,
+                measuredText: "No lookups recorded",
+                budgetText: budgetText)
+        }
+        let percent = Int((Double(input.thumbnailHits) / Double(total) * 100).rounded())
+        let measuredText = "\(percent)% hit (\(input.thumbnailHits)/\(total) lookups)"
+        guard total >= thumbnailHitRatioMinimumLookups else {
+            return PerformanceBudgetResult(
+                budget: .thumbnailHitRatio,
+                status: .noData,
+                measuredText: measuredText,
+                budgetText: budgetText)
+        }
+        let hitPercent = Double(input.thumbnailHits) / Double(total) * 100
+        return PerformanceBudgetResult(
+            budget: .thumbnailHitRatio,
+            status: hitPercent >= thumbnailHitRatioTargetPercent ? .withinBudget : .overBudget,
+            measuredText: measuredText,
+            budgetText: budgetText)
+    }
+
+    private static func formatSeconds(milliseconds: Double) -> String {
+        String(format: "%.2f", milliseconds / 1000)
+    }
+}

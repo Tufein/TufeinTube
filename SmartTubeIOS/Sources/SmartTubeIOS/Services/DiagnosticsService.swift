@@ -200,6 +200,8 @@ public struct DiagnosticsReportSnapshot: Sendable {
     public let memoryFootprintBytes: UInt64?
     public let cacheSummary: DiagnosticsCacheSummary?
     public let performanceLines: [String]
+    /// Pre-evaluated budget lines (ENG-04); empty when not evaluated.
+    public let performanceBudgetLines: [String]
 
     public init(
         generatedAt: Date,
@@ -213,7 +215,8 @@ public struct DiagnosticsReportSnapshot: Sendable {
         logError: String?,
         memoryFootprintBytes: UInt64?,
         cacheSummary: DiagnosticsCacheSummary?,
-        performanceLines: [String]
+        performanceLines: [String],
+        performanceBudgetLines: [String] = []
     ) {
         self.generatedAt = generatedAt
         self.appVersion = appVersion
@@ -227,6 +230,7 @@ public struct DiagnosticsReportSnapshot: Sendable {
         self.memoryFootprintBytes = memoryFootprintBytes
         self.cacheSummary = cacheSummary
         self.performanceLines = performanceLines
+        self.performanceBudgetLines = performanceBudgetLines
     }
 }
 
@@ -256,6 +260,13 @@ public enum DiagnosticsReportBuilder {
             lines.append("(not recorded)")
         } else {
             lines.append(contentsOf: snapshot.performanceLines)
+        }
+        lines.append("")
+        lines.append("Performance Budgets:")
+        if snapshot.performanceBudgetLines.isEmpty {
+            lines.append("(not evaluated)")
+        } else {
+            lines.append(contentsOf: snapshot.performanceBudgetLines)
         }
         lines.append("")
         lines.append("Caches:")
@@ -302,6 +313,9 @@ public final class DiagnosticsService {
     public private(set) var cacheSummary: DiagnosticsCacheSummary?
     public private(set) var memoryFootprintBytes: UInt64?
     public private(set) var performanceSummaryLines: [String] = []
+    /// Cached budget evaluation (ENG-04), refreshed together with the cache
+    /// summary so views never rebuild it during body evaluation.
+    public private(set) var performanceBudgets: [PerformanceBudgetResult] = []
     /// Bumped on refresh/clear so the view can regenerate the cached report.
     public private(set) var reportRevision: Int = 0
 
@@ -348,8 +362,25 @@ public final class DiagnosticsService {
         let summary = await cacheGateway.summary()
         cacheSummary = summary
         performanceSummaryLines = performanceSignposts.metrics.summaryLines()
+        performanceBudgets = evaluatePerformanceBudgets(cacheSummary: summary)
+        let overBudgetCount = performanceBudgets.count { $0.status == .overBudget }
+        if overBudgetCount > 0 {
+            diagnosticsLog.notice(
+                "Performance budgets over budget (count=\(overBudgetCount, privacy: .public))"
+            )
+        }
         performanceSignposts.recordCacheStats(summary.performanceSnapshot)
         return summary
+    }
+
+    /// Pure budget evaluation over already-recorded metrics/counters only —
+    /// no device identifiers, account data or secrets.
+    private func evaluatePerformanceBudgets(
+        cacheSummary: DiagnosticsCacheSummary?
+    ) -> [PerformanceBudgetResult] {
+        PerformanceBudgetEvaluator.evaluate(
+            metrics: performanceSignposts.metrics,
+            cacheSnapshot: cacheSummary?.performanceSnapshot)
     }
 
     /// Builds the report off the main actor from a Sendable snapshot and caches
@@ -366,6 +397,7 @@ public final class DiagnosticsService {
         let logs = logText
         let logError = errorMessage
         let performanceLines = performanceSignposts.metrics.summaryLines()
+        let performanceBudgetLines = performanceBudgets.map(\.summaryLine)
 
         let result = await Task.detached(priority: .utility) { () -> (String, UInt64?) in
             let footprint = footprintProvider()
@@ -381,7 +413,8 @@ public final class DiagnosticsService {
                 logError: logError,
                 memoryFootprintBytes: footprint,
                 cacheSummary: summary,
-                performanceLines: performanceLines)
+                performanceLines: performanceLines,
+                performanceBudgetLines: performanceBudgetLines)
             return (DiagnosticsReportBuilder.build(snapshot: snapshot), footprint)
         }.value
 
@@ -404,7 +437,9 @@ public final class DiagnosticsService {
             logError: errorMessage,
             memoryFootprintBytes: memoryFootprintProvider(),
             cacheSummary: cacheSummary,
-            performanceLines: performanceSignposts.metrics.summaryLines())
+            performanceLines: performanceSignposts.metrics.summaryLines(),
+            performanceBudgetLines: evaluatePerformanceBudgets(cacheSummary: cacheSummary)
+                .map(\.summaryLine))
         return DiagnosticsReportBuilder.build(snapshot: snapshot)
     }
 
