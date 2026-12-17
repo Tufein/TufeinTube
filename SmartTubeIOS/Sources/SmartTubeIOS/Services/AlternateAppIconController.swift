@@ -16,24 +16,38 @@ private let appIconLog = Logger(subsystem: appSubsystem, category: "AlternateApp
 
 enum AlternateAppIconOption: String, CaseIterable, Identifiable {
     case primary
-    case dark
-    case light
+    case midnight
+    case mono
 
     var id: String { rawValue }
 
     var iconName: String? {
         switch self {
         case .primary: return nil
-        case .dark: return "AppIcon-Dark"
-        case .light: return "AppIcon-Light"
+        case .midnight: return "AppIcon-Midnight"
+        case .mono: return "AppIcon-Mono"
         }
     }
 
     var titleKey: LocalizedStringKey {
         switch self {
         case .primary: return "Default"
-        case .dark: return "Dark"
-        case .light: return "Light"
+        case .midnight: return "Midnight"
+        case .mono: return "Mono"
+        }
+    }
+
+    /// Maps persisted icon names to the names declared in `CFBundleAlternateIcons`.
+    /// Legacy pre-W4 values (`AppIcon-Dark`, `AppIcon-Light`) migrate to the
+    /// closest current variant so an existing selection keeps working.
+    static func normalizedIconName(_ iconName: String?) -> String? {
+        switch iconName {
+        case "AppIcon-Dark":
+            return "AppIcon-Midnight"
+        case "AppIcon-Light":
+            return "AppIcon-Mono"
+        default:
+            return iconName
         }
     }
 }
@@ -67,6 +81,7 @@ final class AlternateAppIconController {
     }
 
     func select(iconName: String?) async {
+        let iconName = AlternateAppIconOption.normalizedIconName(iconName)
         guard supportsAlternateIcons else {
             lastErrorMessage = String(
                 localized: "Alternate app icons aren't available in this build.", bundle: .module)
