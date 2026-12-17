@@ -22,3 +22,52 @@ public extension Notification.Name {
     /// so signed-in feeds reload under the new identity.
     static let activeChannelDidChange = Notification.Name("com.smarttube.activeChannelDidChange")
 }
+
+// MARK: - Swift 6-safe notification streams
+
+public extension NotificationCenter {
+    /// Swift 6-safe bridge for NotificationCenter notifications.
+    /// `Notification` is not Sendable, so iterating `notifications(named:)` from an
+    /// actor-isolated task fails to compile under Swift 6. This stream registers a
+    /// block observer and yields only a Sendable payload extracted on the posting thread.
+    func sendableNotifications<Payload: Sendable>(
+        named name: Notification.Name,
+        object: Any? = nil,
+        payload: @escaping @Sendable (Notification) -> Payload
+    ) -> AsyncStream<Payload> {
+        AsyncStream { continuation in
+            let box = NotificationObserverBox(center: self)
+            let token = addObserver(forName: name, object: object, queue: nil) { note in
+                continuation.yield(payload(note))
+            }
+            box.token = token
+            continuation.onTermination = { @Sendable _ in
+                box.remove()
+            }
+        }
+    }
+
+    /// Swift 6-safe signal stream for notifications whose userInfo/object are unused.
+    func notificationSignals(
+        named name: Notification.Name,
+        object: Any? = nil
+    ) -> AsyncStream<Void> {
+        sendableNotifications(named: name, object: object) { _ in () }
+    }
+}
+
+/// Holds the observer token so the stream's `@Sendable` termination handler can remove it.
+private final class NotificationObserverBox: @unchecked Sendable {
+    let center: NotificationCenter
+    var token: (any NSObjectProtocol)?
+
+    init(center: NotificationCenter) {
+        self.center = center
+    }
+
+    func remove() {
+        guard let token else { return }
+        self.token = nil
+        center.removeObserver(token)
+    }
+}

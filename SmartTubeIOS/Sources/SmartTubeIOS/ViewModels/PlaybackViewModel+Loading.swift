@@ -79,20 +79,18 @@ extension PlaybackViewModel {
             // Re-wire end-of-playback and stall observers on the still-alive item.
             endObserverTask?.cancel()
             endObserverTask = Task { [weak self, parkedItem] in
-                let notifications = NotificationCenter.default.notifications(
+                for await _ in NotificationCenter.default.notificationSignals(
                     named: AVPlayerItem.didPlayToEndTimeNotification, object: parkedItem
-                )
-                for await _ in notifications {
+                ) {
                     guard let self, !Task.isCancelled else { return }
                     self.handlePlaybackEnd()
                 }
             }
             stallObserverTask?.cancel()
             stallObserverTask = Task { @MainActor [weak self, parkedItem] in
-                let notifications = NotificationCenter.default.notifications(
+                for await _ in NotificationCenter.default.notificationSignals(
                     named: AVPlayerItem.playbackStalledNotification, object: parkedItem
-                )
-                for await _ in notifications {
+                ) {
                     guard let self, !Task.isCancelled else { return }
                     self.stallCount += 1
                     playerLog.notice("[fix12/stall] playbackStalled at t=\(Int(self.currentTime))s #\(self.stallCount)")
@@ -489,22 +487,20 @@ extension PlaybackViewModel {
                 player.replaceCurrentItem(with: item)
                 endObserverTask?.cancel()
                 endObserverTask = Task { [weak self] in
-                    let notifications = NotificationCenter.default.notifications(
+                    for await _ in NotificationCenter.default.notificationSignals(
                         named: AVPlayerItem.didPlayToEndTimeNotification,
                         object: item
-                    )
-                    for await _ in notifications {
+                    ) {
                         guard let self, !Task.isCancelled else { return }
                         self.handlePlaybackEnd()
                     }
                 }
                 stallObserverTask?.cancel()
                 stallObserverTask = Task { @MainActor [weak self] in
-                    let notifications = NotificationCenter.default.notifications(
+                    for await _ in NotificationCenter.default.notificationSignals(
                         named: AVPlayerItem.playbackStalledNotification,
                         object: item
-                    )
-                    for await _ in notifications {
+                    ) {
                         guard let self, !Task.isCancelled else { return }
                         self.stallCount += 1
                         let t = Int(self.currentTime)
@@ -998,11 +994,10 @@ extension PlaybackViewModel {
             // Observe end-of-item using NotificationCenter async sequence
             endObserverTask?.cancel()
             endObserverTask = Task { [weak self] in
-                let notifications = NotificationCenter.default.notifications(
+                for await _ in NotificationCenter.default.notificationSignals(
                     named: AVPlayerItem.didPlayToEndTimeNotification,
                     object: item
-                )
-                for await _ in notifications {
+                ) {
                     guard let self, !Task.isCancelled else { return }
                     self.handlePlaybackEnd()
                 }
@@ -1011,11 +1006,10 @@ extension PlaybackViewModel {
             // Observe playback stalls and record them as Crashlytics non-fatals (bug #193).
             stallObserverTask?.cancel()
             stallObserverTask = Task { @MainActor [weak self] in
-                let notifications = NotificationCenter.default.notifications(
+                for await _ in NotificationCenter.default.notificationSignals(
                     named: AVPlayerItem.playbackStalledNotification,
                     object: item
-                )
-                for await _ in notifications {
+                ) {
                     guard let self, !Task.isCancelled else { return }
                     self.stallCount += 1
                     let t = Int(self.currentTime)

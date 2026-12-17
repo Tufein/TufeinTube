@@ -137,11 +137,10 @@ extension PlaybackViewModel {
         // and didPlayToEndTimeNotification is never delivered.
         endObserverTask?.cancel()
         endObserverTask = Task { [weak self] in
-            let notifications = NotificationCenter.default.notifications(
+            for await _ in NotificationCenter.default.notificationSignals(
                 named: AVPlayerItem.didPlayToEndTimeNotification,
                 object: item
-            )
-            for await _ in notifications {
+            ) {
                 guard let self, !Task.isCancelled else { return }
                 self.handlePlaybackEnd()
             }
