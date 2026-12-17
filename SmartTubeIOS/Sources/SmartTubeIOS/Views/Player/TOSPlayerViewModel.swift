@@ -71,6 +71,26 @@ enum TOSPlayerError: Equatable {
     }
 }
 
+extension TOSPlayerError {
+    /// Classification for bounded reconnect recovery (PL-01). Only
+    /// failures connectivity can plausibly fix are recoverable:
+    /// `webViewLoadFailed` and IFrame 153 (player-config check timed out,
+    /// often while the page/network was unavailable). Permanent fatals —
+    /// embedding disabled, not found, sign-in required — stay
+    /// non-recoverable so reconnect never delays their existing
+    /// banner/fallback routing (RootView `onFallback`, sign-in → AVPlayer).
+    var reconnectFailureKind: PlaybackReconnectFailureKind {
+        switch self {
+        case .webViewLoadFailed:
+            return .webViewLoadFailed
+        case .iframeError(let code):
+            return PlaybackReconnectFailureKind.classifyIFrameErrorCode(code)
+        case .embeddingDisabled, .notFound, .signInRequired:
+            return .nonRecoverable
+        }
+    }
+}
+
 // MARK: - TOSPlayerViewModel
 
 /// State owner for the iOS/macOS TOS-compliant YouTube embed player.
@@ -230,6 +250,9 @@ final class TOSPlayerViewModel: NSObject {
     /// Injectable queue store; defaults to the app-wide `.shared` queue. Tests use an
     /// isolated `suiteName` instance so parallel suites cannot clear each other's queue.
     let queueStore: CurrentQueueStore
+    /// Center `.networkDidBecomeAvailable` is observed on; `.default` in
+    /// production, injected in tests so suites cannot cross-post.
+    @ObservationIgnored let notificationCenter: NotificationCenter
     /// Feed/`/next` live metadata hint. Keeps a live stream treated as live even
     /// when the embed reports a zero/unknown duration before DVR metadata arrives.
     var isLiveHint: Bool
@@ -368,6 +391,28 @@ final class TOSPlayerViewModel: NSObject {
     /// resumed once (Unwatched BackgroundMonitor equivalent).
     private var backgroundForcePlayEpoch: Int?
 
+    // MARK: - Network reconnect recovery (PL-01, `.networkDidBecomeAvailable`)
+    //
+    // Bounded policy state (Core `PlaybackReconnectPolicy`), mirroring
+    // PlaybackViewModel: attempts spent this load/play session, the epoch
+    // guarding a scheduled backoff retry, and the subscription task.
+    // The VM observes the notification itself (installed in init) so
+    // recovery works from the mini-player/background-audio state where
+    // TOSPlayerView is dismissed but this VM (owned by
+    // TOSPlayerStateStore) is still alive. `cancel()` ends the session.
+    @ObservationIgnored var networkReconnectTracker = PlaybackReconnectTracker()
+    @ObservationIgnored var networkReconnectEpoch: Int = 0
+    @ObservationIgnored var networkReconnectTask: Task<Void, Never>?
+    /// Number of reconnect reloads actually performed (diagnostics/tests).
+    @ObservationIgnored var networkReconnectRetryCount: Int = 0
+    /// Test seam: replaces the embed reload so unit tests can prove a
+    /// retry fired without loading a real WKWebView page. The handler's
+    /// own state clearing (error/ready/frame) runs before the seam.
+    @ObservationIgnored var networkReconnectReloadAction: (() -> Void)?
+    /// Subscription task; cancelled in deinit (`nonisolated(unsafe)`
+    /// mirrors PlaybackViewModel so deinit can cancel off-actor).
+    @ObservationIgnored nonisolated(unsafe) var networkReconnectObserverTask: Task<Void, Never>?
+
     // MARK: - Picture in Picture (iOS — see TOSPlayerViewModel+PictureInPicture.swift)
 
     #if os(iOS)
@@ -436,7 +481,8 @@ final class TOSPlayerViewModel: NSObject {
         thumbnailURL: URL? = nil, playlistId: String? = nil, playlistIndex: Int? = nil, startTime: Double = 0,
         isIncognito: Bool = false, viewCount: Int? = nil, publishedTimeText: String? = nil,
         publishedAt: Date? = nil, videoDescription: String? = nil, api: InnerTubeAPI,
-        queueStore: CurrentQueueStore = .shared, isLiveHint: Bool = false
+        queueStore: CurrentQueueStore = .shared, isLiveHint: Bool = false,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.videoId = videoId
         self.videoTitle = title
@@ -453,6 +499,7 @@ final class TOSPlayerViewModel: NSObject {
         self.isIncognito = isIncognito
         self.api = api
         self.queueStore = queueStore
+        self.notificationCenter = notificationCenter
         self.isLiveHint = isLiveHint
         self.liveMediaState = isLiveHint ? LiveMediaState(isLive: true) : .unknown
         self.tracker = WatchtimeTracker(api: api)
@@ -578,11 +625,15 @@ final class TOSPlayerViewModel: NSObject {
             tosLog.notice("[nav] embed requested sign-in (\(url.host ?? "?", privacy: .public)) — falling back")
             self.playerError = .signInRequired
         }
+        navDel.onNavigationFailed = { [weak self] error in
+            self?.noteNavigationFailed(error)
+        }
         self.webView.navigationDelegate = navDel
         // #158: without a UI delegate, links the embed opens in a new window (its bot-check
         // "Sign in" button) were dropped silently.
         self.webView.uiDelegate = navDel
         self.navigationDelegate = navDel
+        setupNetworkReconnectObserver()
 
         // loadEmbed is NOT called here — SwiftUI calls View.init() many times during
         // layout (creating and discarding State(initialValue:) values). Only the instance
@@ -645,8 +696,13 @@ final class TOSPlayerViewModel: NSObject {
         }
     }
 
-    // No deinit cleanup needed: ScriptMessageProxy holds its target weakly, so
-    // the content controller retaining the proxy creates no cycle to break.
+    // ScriptMessageProxy holds its target weakly, so the content controller
+    // retaining the proxy creates no cycle to break. The reconnect
+    // subscription task is cancelled here; its closure is [weak self], so
+    // discarded SwiftUI-created instances (see init) die cleanly.
+    deinit {
+        networkReconnectObserverTask?.cancel()
+    }
 
     // MARK: - Settings update
 
@@ -700,6 +756,10 @@ final class TOSPlayerViewModel: NSObject {
     /// to prevent late `@Observable` property mutations after the view's environment chain
     /// is torn down — which would trigger a SwiftUI body re-evaluation crash (a013be1c).
     func cancel() {
+        // Teardown ends any reconnect session: a retry scheduled before
+        // stop()/session-replacement must never reload this (possibly
+        // already-replaced) VM's embed or resurrect audio after dismiss.
+        resetNetworkReconnectSession()
         sponsorTask?.cancel()
         navigationTask?.cancel()
         rydTask?.cancel()
@@ -711,6 +771,186 @@ final class TOSPlayerViewModel: NSObject {
         // Stop any active Picture-in-Picture window before this view model is released.
         exitPictureInPictureIfActive()
         #endif
+    }
+
+    // MARK: - Network reconnect recovery (PL-01)
+    //
+    // When connectivity returns while this session sits in a recoverable
+    // error state (`webViewLoadFailed` / IFrame 153 — see
+    // `TOSPlayerError.reconnectFailureKind`), spend one bounded
+    // `PlaybackReconnectPolicy` attempt reloading the embed through the
+    // existing load path. Permanent fatals never reach the reload: they
+    // keep their banner/fallback routing. Success ("ready"/playing in
+    // TOSPlayerViewModel+WebBridge) resets the budget; `cancel()` ends
+    // the session outright. (PL-11 ad measurement protocol:
+    // docs/how-to/tos-ad-measurement.md — its log markers include the
+    // `[reconnect]` lines emitted below.)
+
+    /// Subscribes to `.networkDidBecomeAvailable` for this VM's lifetime.
+    func setupNetworkReconnectObserver() {
+        let center = notificationCenter
+        networkReconnectObserverTask = Task { @MainActor [weak self] in
+            for await _ in center.notifications(named: .networkDidBecomeAvailable) {
+                guard let self else { return }
+                self.handleNetworkDidBecomeAvailable()
+            }
+        }
+    }
+
+    /// Ends the reconnect session: invalidates any scheduled retry
+    /// (epoch bump + cancel) and restores the attempt budget.
+    func resetNetworkReconnectSession() {
+        networkReconnectEpoch &+= 1
+        networkReconnectTask?.cancel()
+        networkReconnectTask = nil
+        networkReconnectTracker.reset()
+    }
+
+    /// Success variant used by the bridge's ready/playing hooks: only
+    /// actually resets when a previous reconnect attempt was spent (or
+    /// is scheduled), so per-tick playing reports don't churn the epoch.
+    func resetNetworkReconnectSessionAfterSuccess() {
+        guard networkReconnectTracker.attemptCount > 0 || networkReconnectTask != nil else { return }
+        resetNetworkReconnectSession()
+    }
+
+    /// Records a WKWebView navigation failure as `webViewLoadFailed`
+    /// when — and only when — it is a transient network error and no
+    /// embed has reported ready yet. This is what gives the reconnect
+    /// handler a recoverable state to act on after a true offline page
+    /// load; post-ready subresource failures must not kill a playing
+    /// session, and an already-set error (e.g. sign-in) always wins.
+    func noteNavigationFailed(_ error: Error) {
+        guard playerError == nil, !isReady else { return }
+        guard PlaybackReconnectFailureKind.classify(error) == .transientNetwork else { return }
+        tosLog.notice(
+            "[nav] provisional load failed with transient network error — setting webViewLoadFailed for reconnect recovery"
+        )
+        playerError = .webViewLoadFailed
+    }
+
+    /// True while any PiP surface owns the video (iOS only): reloading
+    /// the embed underneath the PiP window would tear down the very
+    /// stream the user is watching, so reconnect preserves PiP instead.
+    private var isPictureInPictureOwningVideo: Bool {
+        #if os(iOS)
+        return isPictureInPictureActive || isJavaScriptPictureInPictureActive
+            || isJavaScriptPictureInPicturePending
+            || (pictureInPictureController?.isActiveOrStarting ?? false)
+        #else
+        return false
+        #endif
+    }
+
+    /// True when the app is backgrounded without PiP (iOS only): a
+    /// background embed reload autoplays inside the iframe, which must
+    /// not start audio the user isn't looking at. Foregrounding later
+    /// leaves the error banner for a manual retry instead.
+    private var isBackgroundedWithoutPictureInPicture: Bool {
+        #if os(iOS)
+        return UIApplication.shared.applicationState != .active && !isPictureInPictureOwningVideo
+        #else
+        return false
+        #endif
+    }
+
+    /// Handles one connectivity-return notification. `now` is injectable
+    /// so tests drive the policy with a fake monotonic clock.
+    func handleNetworkDidBecomeAvailable(now: MonotonicInstant = MonotonicClock.system.now()) {
+        guard let error = playerError else { return }
+        let kind = error.reconnectFailureKind
+        guard kind.isRecoverable else {
+            tosLog.notice(
+                "[reconnect] network returned but error \(String(describing: error)) is not recoverable — no reload")
+            return
+        }
+        guard !isPictureInPictureOwningVideo, !isBackgroundedWithoutPictureInPicture else {
+            tosLog.notice(
+                "[reconnect] network returned but PiP/background owns playback — preserving it, no reload")
+            return
+        }
+        guard networkReconnectTask == nil else {
+            tosLog.notice("[reconnect] reload already scheduled for this flap — ignoring duplicate notification")
+            return
+        }
+        claimAndScheduleNetworkReconnectReload(kind: kind, now: now)
+    }
+
+    private func claimAndScheduleNetworkReconnectReload(
+        kind: PlaybackReconnectFailureKind,
+        now: MonotonicInstant
+    ) {
+        let epoch = networkReconnectEpoch
+        switch networkReconnectTracker.claim(failure: kind, now: now) {
+        case .noRetry(let reason):
+            tosLog.notice(
+                "[reconnect] policy refused reload (\(reason)) — attempts=\(self.networkReconnectTracker.attemptCount) video=\(self.videoId, privacy: .public)"
+            )
+        case .retry(let attempt, let retryAfter):
+            let delay = retryAfter.seconds
+            tosLog.notice(
+                "[reconnect] attempt \(attempt)/\(self.networkReconnectTracker.policy.maxAttempts) — delay=\(delay)s video=\(self.videoId, privacy: .public)"
+            )
+            if delay <= 0 {
+                performNetworkReconnectReload(epoch: epoch)
+            } else {
+                networkReconnectTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(delay))
+                    guard let self, !Task.isCancelled, self.networkReconnectEpoch == epoch else { return }
+                    self.networkReconnectTask = nil
+                    self.performNetworkReconnectReload(epoch: epoch)
+                }
+            }
+        }
+    }
+
+    private func performNetworkReconnectReload(epoch: Int) {
+        guard networkReconnectEpoch == epoch,
+            let error = playerError,
+            error.reconnectFailureKind.isRecoverable
+        else {
+            tosLog.notice("[reconnect] stale reload dropped — epoch=\(epoch) video=\(self.videoId, privacy: .public)")
+            return
+        }
+        guard !isPictureInPictureOwningVideo, !isBackgroundedWithoutPictureInPicture else {
+            tosLog.notice("[reconnect] PiP/background claimed the player — preserving it, reload dropped")
+            return
+        }
+        // Clear the previous document's state so the reload starts clean:
+        // the stale frame reference would target the old iframe document,
+        // and isReady must not claim the new document is ready. Live/DVR
+        // metadata (`isLiveHint`/`isLive`) is deliberately untouched.
+        playerError = nil
+        isReady = false
+        embedFrameInfo = nil
+        networkReconnectRetryCount += 1
+        tosLog.notice(
+            "[reconnect] reloading embed — attempt=\(self.networkReconnectTracker.attemptCount) video=\(self.videoId, privacy: .public)"
+        )
+        if let action = networkReconnectReloadAction {
+            action()
+        } else {
+            reloadEmbedAfterReconnect(epoch: epoch)
+        }
+    }
+
+    /// Reloads the embed for reconnect recovery, reusing the existing
+    /// ordering: pause the old document's media first (mirrors
+    /// `TOSPlayerStateStore`'s pause-before-replace in `play()`/`stop()`,
+    /// so no duplicate audio/session can start), then re-sync cookies
+    /// and `loadEmbed` at the last known position. Deliberately does NOT
+    /// call `cancel()` — that tears down a dead VM's tasks/PiP; this VM
+    /// is alive and reloading. `hasStartedLoading` stays true: the
+    /// window-ready gate already fired for this session, and `loadEmbed`
+    /// is invoked directly, once, under the epoch guard.
+    private func reloadEmbedAfterReconnect(epoch: Int) {
+        pause()
+        let resumeTime = currentTime > 0.1 ? currentTime : startTime
+        Task { @MainActor [weak self] in
+            await self?.syncYouTubeCookiesIntoWKWebView()
+            guard let self, self.networkReconnectEpoch == epoch else { return }
+            self.loadEmbed(videoId: self.videoId, startTime: resumeTime)
+        }
     }
 
     /// Called when the app returns to the foreground (TOSPlayerView's scenePhase observer).
@@ -1623,6 +1863,10 @@ private final class TOSNavigationDelegate: NSObject, WKNavigationDelegate, WKUID
     /// Called when the embed tries to open a Google / YouTube sign-in page (#158).
     var onSignInRequested: (@MainActor (URL) -> Void)?
 
+    /// Called when a navigation fails; the VM decides whether it is a
+    /// transient network failure worth recording as `webViewLoadFailed`.
+    var onNavigationFailed: (@MainActor (Error) -> Void)?
+
     private func routeSignIn(_ url: URL) -> Bool {
         guard TOSPlayerViewModel.isSignInURL(url) else { return false }
         MainActor.assumeIsolated { onSignInRequested?(url) }
@@ -1681,10 +1925,12 @@ private final class TOSNavigationDelegate: NSObject, WKNavigationDelegate, WKUID
         withError error: Error
     ) {
         tosLog.error("[nav] provisional navigation failed: \(error)")
+        MainActor.assumeIsolated { onNavigationFailed?(error) }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         tosLog.error("[nav] navigation failed: \(error)")
+        MainActor.assumeIsolated { onNavigationFailed?(error) }
     }
 }
 

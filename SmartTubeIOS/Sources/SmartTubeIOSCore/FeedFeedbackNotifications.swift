@@ -25,4 +25,12 @@ public extension Notification.Name {
     /// sign-in completion for an added account, sign-out fallback). AppEntry
     /// syncs the API token/SAPISID, Spotlight, widget and feed reloads.
     static let activeAccountDidChange = Notification.Name("com.smarttube.activeAccountDidChange")
+    /// Posted (on `NotificationCenter.default`) when network connectivity
+    /// returns after being unavailable (PL-01). The poster lives in the
+    /// network-monitoring layer; playback (AVPlayer + TOS) consumes it to
+    /// make one bounded reconnect attempt per return to connectivity via
+    /// `PlaybackReconnectPolicy` — see `PlaybackReconnectPolicy.swift`.
+    /// The literal name is the contract: posters that cannot import this
+    /// module's constants must post exactly this string.
+    static let networkDidBecomeAvailable = Notification.Name("com.tufein.networkDidBecomeAvailable")
 }

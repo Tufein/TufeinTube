@@ -79,6 +79,9 @@ extension TOSPlayerViewModel {
             }
             applyLiveMediaState(from: json)
             isReady = true
+            // PL-01: a fresh "ready" after a reconnect reload proves the
+            // recovery worked — restore the reconnect budget.
+            resetNetworkReconnectSessionAfterSuccess()
             #if os(iOS)
             // A newly loaded embed document starts with window.__tufeinPiPHold unset
             // (the iframe was reloaded, e.g. by the stuck-buffering recovery), so
@@ -132,6 +135,8 @@ extension TOSPlayerViewModel {
             updateNowPlayingPlayback()
             #endif
             if playerState == .playing {
+                // PL-01: actually playing — the reconnect session succeeded.
+                resetNetworkReconnectSessionAfterSuccess()
                 notePlaybackPlayingForBackgroundForcePlay()
                 // Some resumes happen through the embed's own controls (not play()),
                 // which resets playbackRate; re-apply the effective saved speed.
@@ -301,6 +306,11 @@ extension TOSPlayerViewModel {
                 )
             }
             playerState = newState
+            // PL-01: tick ticks can be the first sign of recovered
+            // playback (stateChange is debounced in the JS poll).
+            if newState == .playing {
+                resetNetworkReconnectSessionAfterSuccess()
+            }
             checkSponsorSkip(at: t)
             // Confirm/observe the landing of any in-flight auto-skip seek (no-op when
             // none is pending — see PendingSkipLog for why this must happen here, on
@@ -335,7 +345,7 @@ extension TOSPlayerViewModel {
                 playerError = .iframeError(code)
             }
             tosLog.notice(
-                "[ytCallback] ❌ player error \(code) (\(errName)) text='\(errText)' isFatal=\(self.playerError?.isFatal ?? false)"
+                "[ytCallback] ❌ player error \(code) (\(errName)) text='\(errText)' isFatal=\(self.playerError?.isFatal ?? false) reconnectKind=\(String(describing: self.playerError?.reconnectFailureKind))"
             )
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),

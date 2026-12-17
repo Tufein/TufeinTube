@@ -23,6 +23,12 @@ private let tosStoreLog = Logger(subsystem: appSubsystem, category: "TOSPlayerSt
 //   minimize()        → set .miniPlayer (vm/WKWebView kept alive, audio continues)
 //   expand()          → set .fullScreen (re-present TOSPlayerView)
 //   stop()            → vm.pause() + vm.saveProgress(), release vm, set .hidden
+//
+// Network reconnect (PL-01) is handled inside the VM itself
+// (`.networkDidBecomeAvailable` → one bounded policy-gated embed reload),
+// so it also works while minimized; this store only guarantees teardown —
+// `cancel()` in play()/stop() ends the session before the VM is replaced
+// or released (see TOSPlayerViewModel.resetNetworkReconnectSession).
 
 @MainActor
 @Observable
@@ -177,7 +183,10 @@ public final class TOSPlayerStateStore {
             return
         }
 
-        // Stop and release any previous session.
+        // Stop and release any previous session. `cancel()` also ends the
+        // VM's network-reconnect session (PL-01): a retry scheduled for
+        // the outgoing video can never reload its embed into this new
+        // session (no duplicate audio, no stale-session resurrection).
         if let existingVM = vm {
             existingVM.pause()
             existingVM.cancel()
@@ -336,6 +345,9 @@ public final class TOSPlayerStateStore {
         vm?.clearNowPlayingInfo()
         // Cancel in-flight fetches, release the idle-timer assertion, and stop any
         // lingering PiP before dropping the last reference to the view model.
+        // `cancel()` also invalidates any scheduled reconnect reload
+        // (PL-01) and, on the VM's deinit, its notification subscription —
+        // after stop() nothing may restart this session's audio.
         vm?.cancel()
         vm?.onPlayNext = nil
         vm?.onPlayPrevious = nil

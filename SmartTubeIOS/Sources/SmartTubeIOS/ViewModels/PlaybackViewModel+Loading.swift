@@ -41,6 +41,9 @@ extension PlaybackViewModel {
         // Cancel any previous in-flight load so we never have two concurrent API
         // fetches for the same (or different) video running at the same time.
         loadTask?.cancel()
+        // PL-01: a new load is a new reconnect session — a retry scheduled
+        // for the previous video must never fire into this one.
+        resetNetworkReconnectSession()
         cancelAudioOnlyTransition()
         #if canImport(WebKit)
         // fix10: preserve the pre-warm task when the same video is re-tapped after stop().
@@ -241,8 +244,128 @@ extension PlaybackViewModel {
         }
     }
 
+    // MARK: - Network reconnect recovery (PL-01)
+    //
+    // When connectivity returns (`.networkDidBecomeAvailable`) while this
+    // session sits in a transient network-error state, spend one bounded
+    // `PlaybackReconnectPolicy` attempt on the existing `retryLoad()`.
+    // No fallback cascade or stream-method selection changes here: the
+    // retry is the same from-scratch reload the error banner's button
+    // already triggers. Attempts are epoch-guarded and scheduled in a
+    // cancellable task, cancelled by `load()`/`stop()`/`suspend()` via
+    // `resetNetworkReconnectSession()`; the budget resets when playback
+    // reaches `isPlaying` (see PlaybackViewModel.isPlaying didSet).
+
+    /// Subscribes to `.networkDidBecomeAvailable` for this VM's lifetime.
+    /// Installed in init (not PlayerView) so recovery also works from the
+    /// mini-player, where PlayerView is dismissed but this VM keeps
+    /// playing. Cancelled in deinit.
+    func setupNetworkReconnectObserver() {
+        let center = notificationCenter
+        networkReconnectObserverTask = Task { @MainActor [weak self] in
+            for await _ in center.notifications(named: .networkDidBecomeAvailable) {
+                guard let self else { return }
+                self.handleNetworkDidBecomeAvailable()
+            }
+        }
+    }
+
+    /// True when the current `error` is a transient network failure —
+    /// the same Core classification the `error` didSet uses to suppress
+    /// Crashlytics non-fatals, so "noisy expected failure" and
+    /// "worth one reconnect retry" can never disagree.
+    var hasTransientNetworkError: Bool {
+        guard let error else { return false }
+        return PlaybackReconnectFailureKind.classify(error) == .transientNetwork
+    }
+
+    /// Ends the current reconnect session: invalidates any scheduled
+    /// retry (epoch bump + task cancel) and restores the attempt budget.
+    /// Called on new load, stop, suspend, and on reaching playback.
+    func resetNetworkReconnectSession() {
+        networkReconnectEpoch &+= 1
+        networkReconnectTask?.cancel()
+        networkReconnectTask = nil
+        networkReconnectTracker.reset()
+    }
+
+    /// Handles one connectivity-return notification. `now` is injectable
+    /// so tests drive the policy with a fake monotonic clock.
+    func handleNetworkDidBecomeAvailable(now: MonotonicInstant = MonotonicClock.system.now()) {
+        // Only an idle, failed load may reconnect-retry: healthy playback
+        // (no error) and in-flight loads (which succeed or fail on their
+        // own) are left strictly alone.
+        guard currentVideo != nil, !isLoading, let error else { return }
+        let kind = PlaybackReconnectFailureKind.classify(error)
+        guard kind.isRecoverable else {
+            playerLog.notice(
+                "[reconnect] network returned but error is not transient (\(String(describing: error))) — no retry")
+            return
+        }
+        guard networkReconnectTask == nil else {
+            playerLog.notice("[reconnect] retry already scheduled for this flap — ignoring duplicate notification")
+            return
+        }
+        claimAndScheduleNetworkReconnect(kind: kind, now: now)
+    }
+
+    private func claimAndScheduleNetworkReconnect(
+        kind: PlaybackReconnectFailureKind,
+        now: MonotonicInstant
+    ) {
+        guard let videoId = currentVideo?.id else { return }
+        let epoch = networkReconnectEpoch
+        switch networkReconnectTracker.claim(failure: kind, now: now) {
+        case .noRetry(let reason):
+            playerLog.notice(
+                "[reconnect] policy refused retry (\(reason)) — attempts=\(networkReconnectTracker.attemptCount) video=\(videoId)"
+            )
+        case .retry(let attempt, let retryAfter):
+            let delay = retryAfter.seconds
+            playerLog.notice(
+                "[reconnect] attempt \(attempt)/\(networkReconnectTracker.policy.maxAttempts) — delay=\(delay)s video=\(videoId)"
+            )
+            if delay <= 0 {
+                performNetworkReconnectRetry(epoch: epoch, videoId: videoId)
+            } else {
+                // Backoff: connectivity flapped back inside the cooldown.
+                // Schedule exactly one delayed attempt; duplicate
+                // notifications see `networkReconnectTask != nil` above.
+                networkReconnectTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(delay))
+                    guard let self, !Task.isCancelled, self.networkReconnectEpoch == epoch else { return }
+                    self.networkReconnectTask = nil
+                    self.performNetworkReconnectRetry(epoch: epoch, videoId: videoId)
+                }
+            }
+        }
+    }
+
+    private func performNetworkReconnectRetry(epoch: Int, videoId: String) {
+        // Re-validate everything at fire time: a stop/new load/suspend
+        // bumps the epoch, a manual retry clears the error, and a
+        // successful load clears both — any of those makes this stale.
+        guard networkReconnectEpoch == epoch, currentVideo?.id == videoId, !isLoading,
+            hasTransientNetworkError
+        else {
+            playerLog.notice("[reconnect] stale retry dropped — epoch=\(epoch) video=\(videoId)")
+            return
+        }
+        networkReconnectRetryCount += 1
+        playerLog.notice(
+            "[reconnect] performing retryLoad() — attempt=\(networkReconnectTracker.attemptCount) video=\(videoId)")
+        if let action = networkReconnectRetryAction {
+            action()
+        } else {
+            retryLoad()
+        }
+    }
+
     /// User-initiated retry after all automatic fallbacks have been exhausted.
     /// Resets the retry guard and reloads the current video from scratch.
+    /// Deliberately does NOT reset the network-reconnect budget: a
+    /// reconnect-driven call lands here too, and resetting would let
+    /// connectivity flaps loop unbounded. The budget restores on play.
     public func retryLoad() {
         guard let video = currentVideo else { return }
         error = nil
@@ -308,6 +431,9 @@ extension PlaybackViewModel {
         wasPlayingBeforeSuspend = isPlaying
         player.pause()
         isPlaying = false
+        // A suspended player must not resurrect itself on a connectivity
+        // flap; the next load/foreground path starts a fresh session.
+        resetNetworkReconnectSession()
         controlsTimer?.cancel()
         // Cancel in-flight load tasks so their @Observable state mutations do not
         // fire after the PlayerView has been removed from the SwiftUI hierarchy.
@@ -1199,6 +1325,9 @@ extension PlaybackViewModel {
             }
         }
         player.pause()
+        // Teardown ends the reconnect session: no scheduled retry may
+        // fire after stop() (it would resurrect audio/session state).
+        resetNetworkReconnectSession()
         cancelAudioOnlyTransition()
         // fix12: Do NOT call player.replaceCurrentItem(with: nil) — keep the AVPlayerItem
         // alive so load() can detect and reuse it if the same video is re-opened within

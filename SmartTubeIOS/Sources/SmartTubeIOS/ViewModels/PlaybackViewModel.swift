@@ -75,6 +75,9 @@ public final class PlaybackViewModel {
                 nil, nil, true
             )
             checkWrongVideoOnFirstPlay()
+            // PL-01: reaching play proves any reconnect retry worked —
+            // restore the budget for the next failure episode.
+            resetNetworkReconnectSession()
         }
     }
     public internal(set) var videoEnded: Bool = false
@@ -145,16 +148,12 @@ public final class PlaybackViewModel {
             let nsError = error as NSError
             // Transient connectivity errors are expected in poor-network conditions and are
             // not actionable via Crashlytics. Logging them caused a spike in non-fatal events
-            // in v2.0 — skip them.
-            //   -1    = unknown (generic network failure, same signal as below)
-            //   -999  = request cancelled (AVPlayer or URLSession cancelled in-flight
-            //           request — user navigated away or a superseded task was cancelled)
-            //   -1001 = request timed out (slow server or poor connectivity)
-            //   -1005 = network connection lost
-            //   -1009 = device offline
-            //   -1202 = invalid/untrusted certificate (SSL inspection proxy, user-side issue)
-            let transientCodes = [-1, -999, -1001, -1005, -1009, -1202]
-            guard !(nsError.domain == NSURLErrorDomain && transientCodes.contains(nsError.code)) else {
+            // in v2.0 — skip them. The classifier (and the code list behind it:
+            // -1/-999/-1001/-1005/-1009/-1202) is defined once in
+            // `PlaybackReconnectPolicy` (SmartTubeIOSCore) and shared with the
+            // `.networkDidBecomeAvailable` reconnect recovery, so the two
+            // paths can never drift apart.
+            guard PlaybackReconnectFailureKind.classify(error) != .transientNetwork else {
                 return
             }
             // APIError.unavailable means YouTube's server returned a known-unplayable status
@@ -279,6 +278,27 @@ public final class PlaybackViewModel {
     var cacheStatusSummary: String = ""
     /// Task running the exhaustive retry loop; cancelled on new load or retryLoad.
     var exhaustiveRetryTask: Task<Void, Never>?
+    // MARK: - Network reconnect recovery (PL-01, `.networkDidBecomeAvailable`)
+    //
+    // Bounded policy state (Core `PlaybackReconnectPolicy`): how many
+    // reconnect retries this load/play session has spent, and the epoch
+    // guard for a scheduled (backoff-delayed) retry. The handler and its
+    // cancellation points live in PlaybackViewModel+Loading.swift; the
+    // subscription is installed in init below so recovery also works
+    // while minimized (PlayerView dismissed, this VM still playing).
+    @ObservationIgnored var networkReconnectTracker = PlaybackReconnectTracker()
+    @ObservationIgnored var networkReconnectEpoch: Int = 0
+    @ObservationIgnored var networkReconnectTask: Task<Void, Never>?
+    /// Number of reconnect retries actually performed (diagnostics/tests).
+    @ObservationIgnored var networkReconnectRetryCount: Int = 0
+    /// Test seam: replaces the `retryLoad()` call so unit tests can prove
+    /// a retry fired without starting a real load/network fetch. The seam
+    /// must mimic `retryLoad()`'s synchronous `error = nil` (tests do).
+    @ObservationIgnored var networkReconnectRetryAction: (() -> Void)?
+    /// Subscription task for `.networkDidBecomeAvailable` on the injected
+    /// center; cancelled in deinit. `nonisolated(unsafe)` mirrors
+    /// `timeObserver` so deinit can cancel it off the main actor.
+    @ObservationIgnored nonisolated(unsafe) var networkReconnectObserverTask: Task<Void, Never>?
     /// Set after a Cannot-Decode failure on the Auto HLS master — forwarded to qualityManager.
     var hasAppliedH264Cap: Bool {
         get { qualityManager.hasAppliedH264Cap }
@@ -490,6 +510,10 @@ public final class PlaybackViewModel {
     /// Injectable queue store; defaults to the app-wide `.shared` queue. Tests use an
     /// isolated `suiteName` instance so parallel suites cannot clear each other's queue.
     let queueStore: CurrentQueueStore
+    /// Center `.networkDidBecomeAvailable` is observed on; `.default` in
+    /// production, injected in tests so parallel suites cannot cross-post
+    /// reconnect notifications into each other's view models.
+    @ObservationIgnored let notificationCenter: NotificationCenter
     /// Effective settings for the current video/channel (per-channel speed and
     /// quality overrides applied). Kept in sync from `baseSettings` whenever
     /// settings change or a new video loads.
@@ -505,13 +529,15 @@ public final class PlaybackViewModel {
         sponsorBlock: SponsorBlockService = SponsorBlockService(),
         deArrow: DeArrowService = DeArrowService(),
         settings: AppSettings = AppSettings(),
-        queueStore: CurrentQueueStore = .shared
+        queueStore: CurrentQueueStore = .shared,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.api = api
         self.tracker = WatchtimeTracker(api: api)
         self.sponsorBlock = sponsorBlock
         self.deArrow = deArrow
         self.queueStore = queueStore
+        self.notificationCenter = notificationCenter
         self.baseSettings = settings
         self.settings = settings
 
@@ -550,6 +576,7 @@ public final class PlaybackViewModel {
         setupAudioSessionObserver()
         setupAirPlayObserver()
         #endif
+        setupNetworkReconnectObserver()
 
         // Wire delegates (self is now fully initialised).
         sbm.delegate = self
@@ -568,6 +595,7 @@ public final class PlaybackViewModel {
     }
 
     deinit {
+        networkReconnectObserverTask?.cancel()
         if let obs = timeObserver { player.removeTimeObserver(obs) }
         rateObserver?.invalidate()
         airPlayObserver?.invalidate()
