@@ -3,7 +3,6 @@ import SwiftUI
 import os
 
 private let focusLog = Logger(subsystem: appSubsystem, category: "focus")
-private let feedLog = Logger(subsystem: appSubsystem, category: "feed")
 
 // MARK: - Notification names
 
@@ -43,6 +42,7 @@ public struct VideoCardView: View {
     @Environment(AuthService.self) private var authService
     @Environment(SettingsStore.self) private var store
     @Environment(\.innerTubeAPI) private var api
+    @Environment(\.displayScale) private var displayScale
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -227,7 +227,6 @@ public struct VideoCardView: View {
             .focusable()
             .onTapGesture { onSelect?() }
             .focused($isFocused)
-            .onAppear { feedLog.info("[feed] id=\(self.video.id) title=\(self.video.title)") }
             .onChange(of: isFocused) { _, newValue in
                 focusLog.info("[VideoCard] isFocused=\(newValue) id=\(self.video.id)")
                 #if canImport(WebKit)
@@ -254,7 +253,6 @@ public struct VideoCardView: View {
             }
         #else
         cardContent
-            .onAppear { feedLog.info("[feed] id=\(self.video.id) title=\(self.video.title)") }
             .alert(item: $watchLaterAlert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
             }
@@ -725,16 +723,23 @@ public struct VideoCardView: View {
                 thumbnailFallbackIndex < 0
                 ? (deArrowThumbnailURL ?? (highRes ? video.maxResThumbnailURL : video.thumbnailURL) ?? fallbacks.first)
                 : (thumbnailFallbackIndex < fallbacks.count ? fallbacks[thumbnailFallbackIndex] : nil)
-            CachedAsyncImage(
-                url: url,
-                onFailure: {
-                    let nextIndex = thumbnailFallbackIndex + 1
-                    if nextIndex < fallbacks.count {
-                        thumbnailFallbackIndex = nextIndex
+            // GeometryReader gives the actual on-screen thumbnail size so the
+            // decode can be bucketed to the display instead of the 1080px cap.
+            GeometryReader { geo in
+                CachedAsyncImage(
+                    url: url,
+                    targetPixelSize: Int(
+                        (max(geo.size.width, geo.size.height) * displayScale).rounded(.up)),
+                    onFailure: {
+                        let nextIndex = thumbnailFallbackIndex + 1
+                        if nextIndex < fallbacks.count {
+                            thumbnailFallbackIndex = nextIndex
+                        }
                     }
+                ) {
+                    placeholderThumbnail
                 }
-            ) {
-                placeholderThumbnail
+                .frame(width: geo.size.width, height: geo.size.height)
             }
             .task(id: video.id) {
                 // Reset so a reused card slot always tries the primary URL for the new video.

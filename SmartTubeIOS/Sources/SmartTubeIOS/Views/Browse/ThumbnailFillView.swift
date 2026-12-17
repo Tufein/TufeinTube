@@ -15,6 +15,7 @@ struct ThumbnailFillView: View {
     /// Ordered fallbacks tried after `primaryURL` fails.
     var fallbackURLs: [URL] = []
 
+    @Environment(\.displayScale) private var displayScale
     @State private var fallbackIndex: Int = -1
 
     private var activeURL: URL? {
@@ -27,6 +28,8 @@ struct ThumbnailFillView: View {
         GeometryReader { geo in
             CachedAsyncImage(
                 url: activeURL,
+                targetPixelSize: Int(
+                    (max(geo.size.width, geo.size.height) * displayScale).rounded(.up)),
                 onFailure: {
                     let next = fallbackIndex < 0 ? 0 : fallbackIndex + 1
                     if next < fallbackURLs.count { fallbackIndex = next }
