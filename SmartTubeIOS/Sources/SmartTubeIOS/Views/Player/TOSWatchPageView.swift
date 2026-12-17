@@ -49,6 +49,9 @@ struct TOSWatchPageView: View {
     @State private var replyDraft = ""
     @State private var liveChat = LiveChatController()
     @State private var notificationsMuted = false
+    /// Related-video IDs already queued via a row's Play Next button (S1),
+    /// so the button can show its queued state without re-reading the store.
+    @State private var playNextQueuedIds: Set<String> = []
 
     private var vm: TOSPlayerViewModel? { tosState.vm }
     /// Tracks the current video across swipes: `video` is the initially presented
@@ -737,27 +740,62 @@ struct TOSWatchPageView: View {
     // MARK: - Up next
 
     private var relatedSection: some View {
-        let visibleRelated = ContentFilterPolicy(settings: store.settings).filter(vm?.relatedVideos ?? [])
+        let visibleRelated = filteredRelatedVideos
+        let radio = RadioQueueBuilder.radioQueue(seed: currentVideo, related: visibleRelated)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Up next")
                     .font(.headline)
                 Spacer()
+                // S1 Smart Queue: builds the radio queue from the same
+                // content-filtered related videos shown below and advances
+                // to its first item. Disabled (with the hint below) when no
+                // related video is eligible for a radio.
+                Button {
+                    startRadio()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "radio")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Start Radio")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(mint)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(mint.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(mint.opacity(0.35), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .disabled(radio.isEmpty)
+                .accessibilityLabel("Start radio from \(currentVideo.title)")
+                .accessibilityIdentifier("tosWatchPage.startRadioButton")
             }
 
             if let vm {
                 ForEach(visibleRelated.prefix(8)) { related in
-                    Button {
-                        vm.onPlayNext?(related)
-                    } label: {
-                        relatedRow(related)
+                    HStack(alignment: .top, spacing: 8) {
+                        Button {
+                            vm.onPlayNext?(related)
+                        } label: {
+                            relatedRow(related)
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Play \(related.title)")
+                        .accessibilityIdentifier("tosWatchPage.relatedRow.\(related.id)")
+                        playNextButton(related)
                     }
-                    .buttonStyle(.plain)
                 }
                 if visibleRelated.isEmpty {
                     Text("No related videos yet")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                } else if radio.isEmpty {
+                    Text("No radio videos available for this video yet")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("tosWatchPage.radioEmptyMessage")
                 }
             }
         }
@@ -1240,8 +1278,76 @@ private extension TOSWatchPageView {
         .buttonStyle(.plain)
     }
 
+    /// Related videos after the user's content filters (blocked channels,
+    /// keywords, safe mode) — the same list the "Up next" section renders.
+    /// Radio builds from this filtered list, never the raw fetch.
+    var filteredRelatedVideos: [Video] {
+        ContentFilterPolicy(settings: store.settings).filter(vm?.relatedVideos ?? [])
+    }
+
+    /// The radio items eligible from the current video right now (S1);
+    /// empty while related videos are still loading or none are eligible.
+    var radioVideos: [Video] {
+        RadioQueueBuilder.radioQueue(seed: currentVideo, related: filteredRelatedVideos)
+    }
+
+    /// Starts the radio mix from the current video (see
+    /// `TOSPlayerViewModel.startRadio`): replaces the queue with
+    /// [current video + radio items] and advances to the first radio item.
+    /// Routing through the vm keeps the injected queue store (tests) and
+    /// `onPlayNext` handoff identical to queue navigation.
+    func startRadio() {
+        guard let vm else { return }
+        let seed = currentVideo
+        let related = filteredRelatedVideos
+        haptic()
+        Task { await vm.startRadio(seed: seed, related: related) }
+    }
+
+    /// Queues `related` immediately after the current video in the play
+    /// queue (S1 Play Next), via the vm's injected queue store.
+    func playNextInQueue(_ related: Video) {
+        playNextQueuedIds.insert(related.id)
+        haptic()
+        Task {
+            if let vm {
+                await vm.insertNextInQueue(related, afterVideoId: currentVideo.id)
+            } else {
+                await CurrentQueueStore.shared.insertNext(related, afterIndex: -1)
+            }
+        }
+    }
+
+    /// Per-row "Play Next" affordance (S1): queues the related video after
+    /// the current one without interrupting playback of the row itself.
+    func playNextButton(_ related: Video) -> some View {
+        let queued = playNextQueuedIds.contains(related.id)
+        return Button {
+            playNextInQueue(related)
+        } label: {
+            Image(systemName: queued ? "checkmark" : "text.insert")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(queued ? mint : Color.secondary)
+                .frame(width: 32, height: 32)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+        .disabled(queued)
+        .accessibilityLabel(
+            Text(queued ? "\(related.title) queued next" : "Play \(related.title) next")
+        )
+        .accessibilityIdentifier("tosWatchPage.playNextButton.\(related.id)")
+    }
+
     var queueMenu: some View {
         Menu {
+            Button {
+                startRadio()
+            } label: {
+                Label("Start Radio", systemImage: "radio")
+            }
+            .disabled(radioVideos.isEmpty)
             Button {
                 Task { await CurrentQueueStore.shared.append(currentVideo) }
             } label: {
