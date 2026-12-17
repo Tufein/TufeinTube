@@ -56,3 +56,22 @@ Elke agent: eigen worktree/branch vanaf `main`, alleen de eigen bestanden, Swift
 - Maintainer: versiebump 5.6 → 1.2.1/buildnummer + `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in Xcode UI, tag `v1.2.1`, GitHub-release met de zip.
 - Toestel: rooktest uit `docs/how-to/device-smoke-checklist.md` + PL-11-meting + soak; bevindingen terug in de roadmaps.
 - Daarna: eventuele volledige legacy design-/accessibilitymigratie en WS4/WS5-decompositie als vervolgstroom.
+
+---
+
+## 5. Uitvoeringsstatus W4 (17 december 2026)
+
+Alle acht agents zijn geïntegreerd op `main`; de EN/NL-catalogus volgt direct (992 keys als basis). Bevindingen tijdens integratie: de icon-picker verwees nog naar oude `AppIcon-Dark/Light`-namen — uitgelijnd op Mono/Midnight met migratie (`0bb0802`).
+
+| Agent | Resultaat | Commit |
+|---|---|---|
+| smart-queue | Pure `RadioQueueBuilder`, Start Radio + Play Next op watch page, 16 tests | `679a35d`→`541f57a` |
+| focus-mode | `FeedFocusMode` (all/noShorts/noLive/calm) met migratie, VM-filtering Home/Browse, settings-picker, 23 tests | `8f3a105`→`7294ded` |
+| player-stats | TOS Stats-for-nerds overlay uit bestaande VM-staat (geen verzonnen bitrate), sessie-toggle, 14 tests | `425dec1`→`dd28e03` |
+| ipad-layouts | Regular-width twee kolommen in Zoeken/Library via bestaande gridlogica, pointer-hover, compact ongewijzigd | `c15d755`→`129210a` |
+| compose-nowplaying | Eén Core-builder voor Now Playing-metadata in AVPlayer én TOS, pariteitstests | `33b31bc`→`675144d` |
+| perf-budgets | Pure budgetevaluator + Diagnostics/Service-Health-dashboard (`noData` ≠ falen) | `7bcfc90`→`179b6c5` |
+| icons-assets | Mono/Midnight-iconsets (20 formaten elk, actool-gevalideerd) + `CFBundleIcons`; maintainer hoeft alleen de build-setting in Xcode UI te zetten | `91ecc63`→`a1ddd07` |
+| qa-contracts | 39 contracttests (livechat-timeout, playlistheader, kanaalheader, endcards, live-badges) + `docs/how-to/device-smoke-checklist.md` | `ea41f42`→`681e938` |
+
+**Restpunten:** icon-build-setting bij maintainer; toestelverificatie (radio/focus/feedback, sidebar-layouts, stats-overlay), PL-11-meting en soak via de nieuwe checklist; API-blocked acties en embedgrenzen ongewijzigd; versiebump/tag in Xcode UI.

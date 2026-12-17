@@ -1,5 +1,26 @@
 # TufeinTube — release notes
 
+## W4-ronde — Signature (17 december 2026)
+
+- **Smart Queue:** Start Radio en Play Next bouwen een wachtrij uit gerelateerde
+  video's (`RadioQueueBuilder` in Core, cap 25 met gedocumenteerde Shorts/live-regels).
+- **Focus-mode:** nieuwe instelling (Alles / Geen Shorts / Geen Live / Rustig) filtert
+  Home en abonnementen met veilige datamigratie.
+- **Speler:** TOS Stats-for-nerds overlay (alleen echte embed-staat) en één gedeelde
+  NowPlaying-metadata­builder voor AVPlayer én TOS.
+- **iPad:** twee kolommen voor Zoeken/Library in regular width, pointer-hover op kaarten.
+- **Diagnostics:** performance-budgetevaluator met dashboard in Diagnostics én
+  Service Health (`noData` wordt nooit als falen getoond).
+- **Iconen:** Mono- en Midnight-alternatieve iconen voorbereid (assets + Info.plist);
+  de build-setting in Xcode UI zet de maintainer nog zelf aan.
+- **Kwaliteit:** 39 nieuwe parser-contracttests en een toestel-smokechecklist
+  (`docs/how-to/device-smoke-checklist.md`). Zie `TUFEIN-W4-ROADMAP.md` voor status en
+  restpunten.
+
+---
+
+# TufeinTube — release notes
+
 ## W3-ronde — Fluid (17 december 2026)
 
 - **Vloeiender scrollen:** thumbnaildownloads gecoalesceerd, decodering off-main en

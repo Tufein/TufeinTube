@@ -381,3 +381,19 @@ Zie [`TUFEIN-FLUID-ROADMAP.md`](TUFEIN-FLUID-ROADMAP.md) voor de volledige plann
 - **UX-07 🟡:** `.sidebarAdaptable` + ⌘-navigatie; toestelcheck van sidebar-inzet/Liquid Glass nodig.
 - **S3/resilience:** offline-banner + retry-once auto-retry voor Browse/Search/Library; spelerherstel via `PlaybackReconnectPolicy`.
 - **ECO-02/ECO-03 ✅:** Spotlight Continue Watching, widget accessory/systemExtraLarge-families, Safari-contextacties (inert tot `contextMenus`-permissie in manifest).
+
+
+---
+
+## 13. W4-uitwerkronde — Signature (17 december 2026)
+
+Zie [`TUFEIN-W4-ROADMAP.md`](TUFEIN-W4-ROADMAP.md). Acht agents geïntegreerd; EN/NL-catalogus volgt in dezelfde ronde.
+
+- **S1 Smart Queue/Radio:** Start Radio + Play Next uit related video's (`RadioQueueBuilder`, cap 25, Shorts/live-regels gedocumenteerd).
+- **S2 Focus-mode:** FeedFocusMode all/noShorts/noLive/calm met migratie; filtert Home/Subscriptions in de viewmodels, picker in Interface-instellingen.
+- **S4 Player-stats:** TOS Stats-for-nerds overlay uit bestaande VM-staat, sessie-toggle, geen verzonnen streamwaarden.
+- **UX-07 🟡:** regular-width twee kolommen in Zoeken/Library + pointer-hover; sidebar uit W3 ongewijzigd.
+- **ENG-06 🟡:** één Core NowPlaying-builder voor AVPlayer/TOS met pariteitstests.
+- **ENG-04 🟡:** budgetevaluator + dashboard in Diagnostics/Service Health (`noData` is nooit falen).
+- **VX-07 🟡:** Mono/Midnight-iconsets + `CFBundleIcons` klaar; build-setting is maintainer-actie in Xcode UI.
+- **S6/ENG-02:** 39 parser-contracttests + `docs/how-to/device-smoke-checklist.md` voor de toestelronde.

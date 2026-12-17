@@ -70,6 +70,10 @@ not on the App Store or TestFlight.
   auto-retry when connectivity returns, and bounded playback reconnect recovery
 - Configurable watch-page action bar (order + visibility per action); live chat now
   polls by continuation with backoff and hides cleanly when unavailable
+- Smart Queue: Start Radio and Play Next build a queue from related videos; Feed
+  Focus modes (All / No Shorts / No Live / Calm) filter Home and subscriptions
+- TOS playback-stats overlay (honest embed state only), iPad two-column Search/Library
+  layouts, and a performance-budget dashboard in Diagnostics/Service Health
 
 ### Notifications & integrations
 - Opt-in local upload notifications for subscribed/local channels, including a

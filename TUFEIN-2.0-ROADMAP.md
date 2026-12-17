@@ -115,7 +115,7 @@ Legenda status: ✅ klaar · 🟡 deels/verifiëren · ⛔ open · 🔒 platform
 | ID | Feature | Status | Wat er nog moet gebeuren | Gereed als |
 |---|---|---|---|---|
 | YT-03 | Home & abonnementen 2.0 | ✅ | Sectie-order/verbergen bestond al; persistente hidden-video store voor Not interested/Don't like, kanaal blokkeren, immediate hide en Home empty/error/retry met behoud van laatste feed. | Feedback verbergt direct en overleeft herstart; feed herstelt netjes |
-| YT-04 | Watch page 2.0 | 🟡 | End cards, playlistpaneel, live/upcoming-badges, Watch on YouTube én instelbare actiebalk (volgorde/zichtbaarheid) aanwezig; YouTube-eigen end-screen verbergen blijft embedbeperking. | Acties werken zonder dubbele knoppen; embedbeperkingen expliciet |
+| YT-04 | Watch page 2.0 | 🟡 | End cards, playlistpaneel, instelbare actiebalk én Start Radio/Play Next aanwezig; YouTube-eigen end-screen verbergen blijft embedbeperking. | Acties werken zonder dubbele knoppen; embedbeperkingen expliciet |
 | YT-05 | Kanaal 2.0 | ✅ | Bell/mute-menu (lokaal gepersisteerd), kanaalzoeken client-side, banner/links/About-metadata en playlists-paginering; server-side notification preference niet gebruikt (opaque API). | Bell-menu overleeft herstart; zoeken/playlists openen; About compleet |
 | YT-06 | Comments 2.0 | 🟡 | Pinned/creator/hearted-badges, retry/load-error states en bestaande like/dislike/reply/compose; edit/delete/pin-endpoints blijven API-blocked tot geverifieerde payloads. | Acties werken met optimistische UI/rollback en tests |
 | YT-07 | Live chat & live-badges | 🟡 | Live-badges + read-only livechat met tolerante parser, continuation-polling/backoff en graceful fallback; live-endpointrespons nog niet op toestel geverifieerd. | Chat toont live berichten of verbergt netjes; badges kloppen |
@@ -128,7 +128,7 @@ Legenda status: ✅ klaar · 🟡 deels/verifiëren · ⛔ open · 🔒 platform
 | ID | Feature | Status | Wat er nog moet gebeuren | Gereed als |
 |---|---|---|---|---|
 | VX-06 | Snelheid, kwaliteit & audio-only | 🟡 | Custom-speed-editor in TOS-menu, snelheid toepassen bij pauze/ready, live settings AVPlayer/TOS; TOS-kwaliteit/audio-only/quality-memory blijven embedbeperking. | Voorkeuren overleven video's/herstart; TOS-beperkingen gedocumenteerd |
-| VX-07 | Thema's, OLED & iconen | 🟡 | `appIconName`-instelling, picker met unavailable-uitleg en controller voorbereid; echte alternatieve iconen blijven geblokkeerd door pbxproj/Info.plist/asset build settings. | Minimaal dark/light/OLED zonder contrastprobleem; iconen schakelbaar of gedocumenteerd |
+| VX-07 | Thema's, OLED & iconen | 🟡 | Mono/Midnight-iconsets + `CFBundleIcons` voorbereid en uitgelijnd met de picker; maintainer zet in Xcode UI `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`. | Minimaal dark/light/OLED zonder contrastprobleem; iconen schakelbaar of gedocumenteerd |
 
 ### 5.4 Ontwerp, toegankelijkheid & lokalisatie
 
@@ -148,9 +148,9 @@ Legenda status: ✅ klaar · 🟡 deels/verifiëren · ⛔ open · 🔒 platform
 | ECO-02 | Widgets & App Group-fallback | ✅ | Widget-snapshot uitgebreid met Continue Watching/nieuw-upload-metadata, pure renderer, progress/fallback deep links, tests; App Group blijft optioneel/leeg. | Widgets werken of tonen duidelijke fallback; tests |
 | ECO-03 | App Intents, Siri & Spotlight | ✅ | App Group-vrije URL-handoff voor Share/Siri (watchlater/queue/rss), Spotlight-identifier-mapping en sync/clear-hooks, tests; macOS/tvOS App Intents blijven iOS-only. | Intents compileren op iOS/macOS/tvOS; tests |
 | ECO-04 | Now Playing & AirPlay | ✅ | TOS AirPlay-kiezer toegevoegd, gedeelde `NowPlayingCommandCenter` + skip-intervallen/rijke metadata bestonden al; AirPlay-routing zelf is toestelvalidatie. | AirPlay-kiezer in speler; metadata correct op lock screen |
-| ENG-04 | Performance & diagnostics | 🟡 | Thumbnailpipeline off-main/gecoalesceerd/display-aware, signposts en diagnostics toegevoegd; formele budgetmeting (koude start/first frame/15-min scroll) op toestel nog uitvoeren. | Budgetten meetbaar; 15 min scroll stabiel |
+| ENG-04 | Performance & diagnostics | 🟡 | Signposts, thumbnailpipeline en budgetevaluator/dashboard toegevoegd; formele toestelmeting (koude start/first frame/15-min scroll) nog uitvoeren via de nieuwe checklist. | Budgetten meetbaar; 15 min scroll stabiel |
 | ENG-05 | Releaseflow & versie | 🟡 | Release-zip opnieuw gegenereerd vanaf HEAD; versiebump 5.6→1.2.1/build en tag `v1.2.1` blijven maintainer-actie in Xcode UI. | About = releaseversie; tag + zip zonder secrets |
-| ENG-06 | Architectuur & onderhoudbaarheid | 🟡 | Logger-subsystemen genormaliseerd, cache/diagnostics-seams, live settings en teardown opgeschoond; volledige WS4/WS5-decompositie blijft meerwerk. | Grote wijzigingen getest; metrics verbeteren |
+| ENG-06 | Architectuur & onderhoudbaarheid | 🟡 | Now Playing-metadata gedeeld tussen AVPlayer/TOS en logger/cache-seams opgeschoond; volledige WS4/WS5-decompositie blijft meerwerk. | Grote wijzigingen getest; metrics verbeteren |
 
 ### 5.6 Nieuwe signature-initiatieven (na golf W2)
 
