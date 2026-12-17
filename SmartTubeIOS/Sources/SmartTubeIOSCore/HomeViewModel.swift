@@ -103,8 +103,8 @@ public final class HomeViewModel {
     private func rebuildMergedVideos() {
         let recState = sections.first { $0.section.type == .home }
         let subState = sections.first { $0.section.type == .subscriptions }
-        let recs = hiddenVideoStore.filter(recState?.videos ?? [])
-        let subs = hiddenVideoStore.filter(subState?.videos ?? [])
+        let recs = feedFiltered(recState?.videos ?? [])
+        let subs = feedFiltered(subState?.videos ?? [])
 
         guard !subs.isEmpty else {
             var seen = Set<String>()
@@ -181,6 +181,31 @@ public final class HomeViewModel {
     private let api: any InnerTubeAPIProtocol
     private let hiddenVideoStore: HiddenVideoStore
     private let notificationCenter: NotificationCenter
+    /// Supplies the persisted settings snapshot consulted for feed focus
+    /// filtering (`feedFocusMode` + `hideWatchedThreshold`). The default
+    /// reads the persisted `AppSettings` store, so a mode changed in
+    /// Settings (and persisted synchronously by `SettingsStore`) is picked
+    /// up on the next load/pagination; `.feedFocusModeDidChange` triggers
+    /// an immediate reload. Tests inject a fixed/adjustable snapshot.
+    private let focusSettingsProvider: @MainActor () -> AppSettings
+
+    /// The feed focus mode currently applied to this feed.
+    public var feedFocusMode: AppSettings.FeedFocusMode {
+        focusSettingsProvider().feedFocusMode
+    }
+
+    /// Applies hidden-video filtering and then feed focus filtering.
+    /// Both are pure order-preserving filters; applying focus alongside
+    /// (never instead of) the hidden store keeps "Not interested" hides
+    /// and blocked channels working under every mode. Pagination tokens
+    /// live outside `videos` on each section, so filtering here can never
+    /// drop a continuation token.
+    private func feedFiltered(_ videos: [Video]) -> [Video] {
+        let settings = focusSettingsProvider()
+        return settings.feedFocusMode.filter(
+            hiddenVideoStore.filter(videos),
+            watchedThreshold: settings.hideWatchedThreshold)
+    }
     private var loadTask: Task<Void, Never>?
     private var hideObserverTasks: [Task<Void, Never>] = []
     /// Tracks whether a non-nil auth token has been set. Used to distinguish a
@@ -191,11 +216,13 @@ public final class HomeViewModel {
     public init(
         api: any InnerTubeAPIProtocol = InnerTubeAPI(),
         hiddenVideoStore: HiddenVideoStore = .shared,
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        focusSettingsProvider: @escaping @MainActor () -> AppSettings = { AppSettings.load() }
     ) {
         self.api = api
         self.hiddenVideoStore = hiddenVideoStore
         self.notificationCenter = notificationCenter
+        self.focusSettingsProvider = focusSettingsProvider
         self.sections = Self.shelfSections.map { SectionState(section: $0) }
         observeFeedHideNotifications()
     }
@@ -222,6 +249,14 @@ public final class HomeViewModel {
             Task { [weak self] in
                 for await _ in center.notifications(named: .activeChannelDidChange) {
                     guard let self, self.hasAuthToken else { continue }
+                    self.load()
+                }
+            })
+        hideObserverTasks.append(
+            Task { [weak self] in
+                for await _ in center.notifications(named: .feedFocusModeDidChange) {
+                    guard let self else { continue }
+                    homeLog.notice("feedFocusModeDidChange — reloading Home feed")
                     self.load()
                 }
             })
@@ -321,13 +356,19 @@ public final class HomeViewModel {
                 shortsNextPageToken = nil
             }
         } else {
-            shortsVideos = hiddenVideoStore.filter(shorts.videos)
-            shortsNextPageToken = shorts.token
+            shortsVideos = feedFiltered(shorts.videos)
+            // Modes that hide Shorts must not keep paging a shelf that can
+            // never appear; dropping the token stops Shorts pagination.
+            shortsNextPageToken = feedFocusMode.hidesShorts ? nil : shorts.token
         }
         error = anyFeedFailure ? HomeFeedError.unavailable : nil
         // Fill the initial threshold (6 iOS / 8 tvOS) quickly. Further pages are
-        // loaded lazily as the user scrolls to the last card.
-        await loadMoreShortsIfNeeded()
+        // loaded lazily as the user scrolls to the last card. Shorts-hiding
+        // focus modes skip this entirely — every fetched Short would be
+        // filtered straight back out.
+        if !feedFocusMode.hidesShorts {
+            await loadMoreShortsIfNeeded()
+        }
         guard !Task.isCancelled else { return }
         isRefreshing = false
         loadedAt = anyFeedFailure ? (snapshot.hadContent ? snapshot.loadedAt : nil) : Date()
@@ -338,8 +379,10 @@ public final class HomeViewModel {
         )
         // Keep paging Shorts content in the background toward preloadMoreShorts's
         // higher threshold, without delaying the load completion above.
-        shortsPreloadTask = Task { @MainActor [weak self] in
-            await self?.preloadMoreShorts()
+        if !feedFocusMode.hidesShorts {
+            shortsPreloadTask = Task { @MainActor [weak self] in
+                await self?.preloadMoreShorts()
+            }
         }
     }
 
@@ -353,7 +396,7 @@ public final class HomeViewModel {
         if outcome.fetch.failed {
             if snapshot.hadContent {
                 // Preserve the last successful shelf while surfacing a refresh error.
-                sections[idx].videos = hiddenVideoStore.filter(snapshot.sectionVideos[outcome.sectionId] ?? [])
+                sections[idx].videos = feedFiltered(snapshot.sectionVideos[outcome.sectionId] ?? [])
                 sections[idx].nextPageToken = snapshot.sectionTokens[outcome.sectionId] ?? nil
                 sections[idx].hasFailed = sections[idx].videos.isEmpty
             } else {
@@ -362,7 +405,7 @@ public final class HomeViewModel {
                 sections[idx].hasFailed = true
             }
         } else {
-            let visible = hiddenVideoStore.filter(outcome.fetch.videos)
+            let visible = feedFiltered(outcome.fetch.videos)
             sections[idx].videos = visible
             sections[idx].nextPageToken = outcome.fetch.token
             sections[idx].hasFailed = visible.isEmpty
@@ -409,6 +452,9 @@ public final class HomeViewModel {
         sections[idx].isLoadingMore = true
         let type = sections[idx].section.type
         let hiddenStore = hiddenVideoStore
+        // Snapshot focus settings before the Task so pagination filters with
+        // the mode that was current when the page was requested.
+        let focusSettings = focusSettingsProvider()
         Task {
             let (newVideos, nextToken) = await HomeViewModel.fetchMoreVideos(type: type, token: token, api: api)
             if let idx = sections.firstIndex(where: { $0.id == sectionId }) {
@@ -416,7 +462,10 @@ public final class HomeViewModel {
                 // newVideos itself (same page returning the same video twice)
                 // are also caught — not just duplicates against existing videos.
                 var seenIds = Set(sections[idx].videos.map(\.id))
-                let deduplicated = hiddenStore.filter(newVideos).filter { seenIds.insert($0.id).inserted }
+                let focusFiltered = focusSettings.feedFocusMode.filter(
+                    hiddenStore.filter(newVideos),
+                    watchedThreshold: focusSettings.hideWatchedThreshold)
+                let deduplicated = focusFiltered.filter { seenIds.insert($0.id).inserted }
                 sections[idx].videos.append(contentsOf: deduplicated)
                 // NOTE: Do NOT sort after appending. The YouTube subscription feed API
                 // returns pages in reverse-chronological order — page N+1 videos are
@@ -478,13 +527,15 @@ public final class HomeViewModel {
     /// are surfaced together via `homeShortsVideos`.
     /// Returns `true` if any new videos were appended.
     private func fetchOneShortsPage() async -> Bool {
+        // Shorts-hiding focus modes never page Shorts content in.
+        guard !feedFocusMode.hidesShorts else { return false }
         // Phase 1: one search page (srch: token from fetchShorts).
         if let token = shortsNextPageToken {
             homeLog.notice("fetchOneShortsPage search: fetching token=\(String(token.prefix(16)))\u{2026}")
             do {
                 let more = try await api.fetchShortsMore(continuationToken: token)
                 let existingIDs = Set(shortsVideos.map(\.id))
-                let newVideos = hiddenVideoStore.filter(more.videos.filter { !existingIDs.contains($0.id) })
+                let newVideos = feedFiltered(more.videos.filter { !existingIDs.contains($0.id) })
                 shortsVideos.append(contentsOf: newVideos)
                 shortsNextPageToken = more.nextPageToken
                 homeLog.notice(
@@ -506,7 +557,7 @@ public final class HomeViewModel {
             homeLog.notice("fetchOneShortsPage subs: fetching token=\(String(token.prefix(16)))\u{2026}")
             let more = await Self.fetchMoreVideos(type: .subscriptions, token: token, api: api)
             let existingIDs = Set(sections[idx].videos.map(\.id))
-            let newVideos = hiddenVideoStore.filter(more.0.filter { !existingIDs.contains($0.id) })
+            let newVideos = feedFiltered(more.0.filter { !existingIDs.contains($0.id) })
             sections[idx].videos.append(contentsOf: newVideos)
             sections[idx].nextPageToken = more.1
             let newShorts = newVideos.filter { $0.isShort }.count

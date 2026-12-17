@@ -134,6 +134,7 @@ extension AppSettings {
         hideShorts = defaults.hideShorts
         hideLiveShorts = defaults.hideLiveShorts
         hideVideoPremieres = defaults.hideVideoPremieres
+        feedFocusMode = defaults.feedFocusMode
         hideShortsRow = defaults.hideShortsRow
         showContinueWatchingShelf = defaults.showContinueWatchingShelf
         perDeviceRecommendationsEnabled = defaults.perDeviceRecommendationsEnabled

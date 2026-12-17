@@ -1,3 +1,4 @@
+import Foundation
 import SmartTubeIOSCore
 import SwiftUI
 
@@ -114,6 +115,28 @@ struct InterfaceSettingsSection: View {
     private var feedRows: some View {
         @Bindable var store = store
         return Group {
+            if filter.includes(section, row: "Focus Mode") {
+                Picker("Focus Mode", selection: $store.settings.feedFocusMode) {
+                    Text("All").tag(AppSettings.FeedFocusMode.all)
+                    Text("No Shorts").tag(AppSettings.FeedFocusMode.noShorts)
+                    Text("No Live").tag(AppSettings.FeedFocusMode.noLive)
+                    Text("Calm").tag(AppSettings.FeedFocusMode.calm)
+                }
+                // No dedicated AccessibilityID.Settings constant exists for
+                // this picker yet; use the literal in the established
+                // "settings.<name>Picker" form until one is registered.
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("settings.feedFocusModePicker")
+                .onChange(of: store.settings.feedFocusMode) { _, newMode in
+                    // SettingsStore has already persisted the new value
+                    // (didSet save); notify open Home/Subscriptions feeds
+                    // so they reload under the new mode immediately.
+                    NotificationCenter.default.post(
+                        name: .feedFocusModeDidChange,
+                        object: nil,
+                        userInfo: ["feedFocusMode": newMode.rawValue])
+                }
+            }
             if filter.includes(section, row: "Show Continue Watching Shelf") {
                 Toggle("Show Continue Watching Shelf", isOn: $store.settings.showContinueWatchingShelf)
                     .accessibilityIdentifier(AccessibilityID.Settings.showContinueWatchingShelfToggle)

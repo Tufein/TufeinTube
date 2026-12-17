@@ -64,6 +64,28 @@ public final class BrowseViewModel {
     private let performanceMetrics: PerformanceMetricsStore
     private let performanceClock: MonotonicClock
     private let hiddenVideoStore: HiddenVideoStore
+    /// Supplies the persisted settings snapshot consulted for feed focus
+    /// filtering (`feedFocusMode` + `hideWatchedThreshold`). The default
+    /// reads the persisted `AppSettings` store, so a mode changed in
+    /// Settings (persisted synchronously by `SettingsStore`) applies on
+    /// the next load/pagination; `.feedFocusModeDidChange` reloads the
+    /// current section immediately when it is a focus-filtered section.
+    private let focusSettingsProvider: @MainActor () -> AppSettings
+
+    /// Feed sections the persisted focus mode applies to. History (watched
+    /// videos are its point), the dedicated Shorts/Live sections (opening
+    /// that chip is the explicit intent), Watch Later, Playlists, Channels
+    /// and the category sections (Music/Gaming/News/Sports) are deliberately
+    /// unaffected — the same rule that keeps Search/Library/Channel out.
+    private static let focusFilteredSectionTypes: Set<BrowseSection.SectionType> = [
+        .home, .recommended, .subscriptions,
+    ]
+
+    /// The feed focus mode currently applied to focus-filtered sections.
+    public var feedFocusMode: AppSettings.FeedFocusMode {
+        focusSettingsProvider().feedFocusMode
+    }
+
     private var fetchTask: Task<Void, Never>?
     private var enrichTask: Task<Void, Never>?
     /// When `false`, the History section returns empty content rather than fetching from YouTube.
@@ -89,7 +111,8 @@ public final class BrowseViewModel {
         notificationCenter: NotificationCenter = .default,
         performanceMetrics: PerformanceMetricsStore = .shared,
         performanceClock: MonotonicClock = .system,
-        hiddenVideoStore: HiddenVideoStore = .shared
+        hiddenVideoStore: HiddenVideoStore = .shared,
+        focusSettingsProvider: @escaping @MainActor () -> AppSettings = { AppSettings.load() }
     ) {
         self.localHistory = localHistory
         self.watchLaterMembership = watchLaterMembership
@@ -97,6 +120,7 @@ public final class BrowseViewModel {
         self.performanceMetrics = performanceMetrics
         self.performanceClock = performanceClock
         self.hiddenVideoStore = hiddenVideoStore
+        self.focusSettingsProvider = focusSettingsProvider
         self.api = api
         if let initial = initialSection {
             // Ensure the initial section appears in the picker list.
@@ -142,7 +166,7 @@ public final class BrowseViewModel {
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .localWatchHistoryDidChange) {
+                for await note in center.notifications(named: .localWatchHistoryDidChange) {
                     guard let self, self.currentSection.type == .history else { continue }
                     let action = note.userInfo?["action"] as? String
                     if action == "clear" {
@@ -156,9 +180,20 @@ public final class BrowseViewModel {
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await _ in NotificationCenter.default.notifications(named: .playlistsDidChange) {
+                for await _ in center.notifications(named: .playlistsDidChange) {
                     guard let self, self.hasAuthToken, self.currentSection.type == .playlists else { continue }
                     self.loadContent(for: self.currentSection, refresh: true, source: "playlistsDidChange")
+                }
+            })
+        hideObserverTasks.append(
+            Task { [weak self] in
+                for await _ in center.notifications(named: .feedFocusModeDidChange) {
+                    guard let self,
+                        Self.focusFilteredSectionTypes.contains(self.currentSection.type)
+                    else { continue }
+                    browseLog.notice("feedFocusModeDidChange — reloading \(self.currentSection.title)")
+                    self.loadContent(
+                        for: self.currentSection, refresh: true, source: "feedFocusModeDidChange")
                 }
             })
     }
@@ -676,15 +711,49 @@ public final class BrowseViewModel {
     }
 
     /// Removes videos hidden via feed feedback ("Not interested"/"Don't like")
-    /// from loaded groups so they stay hidden across refreshes and chip switches.
+    /// from loaded groups so they stay hidden across refreshes and chip switches,
+    /// and — for focus-filtered sections (Home/Recommended/Subscriptions) —
+    /// videos the persisted feed focus mode hides. Focus filtering is applied
+    /// alongside hidden filtering at this same point (after the initial load
+    /// and after every pagination merge), never instead of it.
     private func applyHiddenFilter() {
-        guard !hiddenVideoStore.videoIDs.isEmpty else { return }
+        let settings = focusSettingsProvider()
+        let mode = settings.feedFocusMode
+        let applyFocus = mode != .all && Self.focusFilteredSectionTypes.contains(currentSection.type)
+        guard applyFocus || !hiddenVideoStore.videoIDs.isEmpty else { return }
         for index in videoGroups.indices {
-            videoGroups[index].videos = hiddenVideoStore.filter(videoGroups[index].videos)
+            var videos = hiddenVideoStore.filter(videoGroups[index].videos)
+            if applyFocus {
+                videos = mode.filter(videos, watchedThreshold: settings.hideWatchedThreshold)
+            }
+            videoGroups[index].videos = videos
         }
-        videoGroups.removeAll { $0.videos.isEmpty }
-        recommendedShortsVideos = hiddenVideoStore.filter(recommendedShortsVideos)
-        mostRelevantVideos = hiddenVideoStore.filter(mostRelevantVideos)
+        // Drop groups emptied by filtering, but preserve pagination: a removed
+        // group's continuation token is transferred to the last surviving
+        // group when that group has no token of its own, so `loadMoreIfNeeded`
+        // (which keys off `videoGroups.last?.nextPageToken`) keeps working
+        // after a page that filtered down to nothing.
+        var preservedToken: String?
+        videoGroups.removeAll { group in
+            guard group.videos.isEmpty else { return false }
+            if let token = group.nextPageToken { preservedToken = token }
+            return true
+        }
+        if let preservedToken, let lastIndex = videoGroups.indices.last,
+            videoGroups[lastIndex].nextPageToken == nil
+        {
+            videoGroups[lastIndex].nextPageToken = preservedToken
+        }
+        // These shelves only exist within focus-filtered sections
+        // (Recommended Shorts / Subscriptions most-relevant), so focus
+        // filtering them whenever a mode is active is correct regardless
+        // of which section is current when this runs.
+        recommendedShortsVideos = mode.filter(
+            hiddenVideoStore.filter(recommendedShortsVideos),
+            watchedThreshold: settings.hideWatchedThreshold)
+        mostRelevantVideos = mode.filter(
+            hiddenVideoStore.filter(mostRelevantVideos),
+            watchedThreshold: settings.hideWatchedThreshold)
     }
 
     private func fetchNextPage(for section: BrowseSection, autoChainDepth: Int = 0) async {

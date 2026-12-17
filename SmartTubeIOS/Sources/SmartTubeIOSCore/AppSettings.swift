@@ -122,6 +122,14 @@ public struct AppSettings: Codable {
     public var hideShorts: Bool
     public var hideLiveShorts: Bool
     public var hideVideoPremieres: Bool
+    /// S2/W4: persisted feed focus mode for Home/Subscriptions-style feeds.
+    /// `HomeViewModel` and `BrowseViewModel` (Home/Recommended/Subscriptions
+    /// sections only) filter with this mode alongside — never instead of —
+    /// `HiddenVideoStore` and `ContentFilterPolicy`, so blocked channels,
+    /// keyword filters and "Not interested" hides keep applying unchanged.
+    /// Search, Library, Channel, History, Watch Later and the dedicated
+    /// Shorts/Live sections are deliberately unaffected.
+    public var feedFocusMode: FeedFocusMode
     /// Whether to show the "Continue watching" shelf on Home (default true).
     public var showContinueWatchingShelf: Bool
     /// When `true` (default), a per-device `visitorData` token is included in home-feed
@@ -476,6 +484,56 @@ public struct AppSettings: Codable {
         case comfortable, compact
     }
 
+    /// S2/W4: which feed content a focus mode hides in Home/Subscriptions feeds.
+    ///
+    /// Each mode is a simple predicate over existing `Video` flags; premieres
+    /// have no dedicated flag on `Video` — the parser maps scheduled/upcoming
+    /// premieres (upcoming-event data, `PREMIERE`/`SCHEDULED`/`UPCOMING`
+    /// badges, "Premiering …" text) onto `isUpcoming`, which is the same
+    /// signal the existing `hideVideoPremieres` toggle filters on.
+    ///
+    /// - `all`: identity — shows everything (focus filtering is a no-op).
+    /// - `noShorts`: hides Shorts (`isShort`).
+    /// - `noLive`: hides live streams and upcoming/scheduled premieres
+    ///   (`isLive` or `isUpcoming`).
+    /// - `calm`: hides Shorts, live/upcoming premieres, and videos already
+    ///   watched at or past the caller's watched threshold (YouTube's
+    ///   `watchProgress` signal via `Video.isWatched(threshold:)`; a missing
+    ///   progress value is never treated as watched).
+    public enum FeedFocusMode: String, Codable, CaseIterable, Sendable {
+        case all
+        case noShorts
+        case noLive
+        case calm
+
+        /// `true` when this mode hides Shorts (used to skip Shorts paging).
+        public var hidesShorts: Bool {
+            self == .noShorts || self == .calm
+        }
+
+        /// Whether `video` survives this focus mode. `watchedThreshold` is
+        /// only consulted by `.calm` (see `AppSettings.hideWatchedThreshold`).
+        public func shouldShow(_ video: Video, watchedThreshold: Double) -> Bool {
+            switch self {
+            case .all:
+                return true
+            case .noShorts:
+                return !video.isShort
+            case .noLive:
+                return !video.isLive && !video.isUpcoming
+            case .calm:
+                return !video.isShort && !video.isLive && !video.isUpcoming
+                    && !video.isWatched(threshold: watchedThreshold)
+            }
+        }
+
+        /// Removes videos this mode hides, preserving order. `.all` is identity.
+        public func filter(_ videos: [Video], watchedThreshold: Double) -> [Video] {
+            guard self != .all else { return videos }
+            return videos.filter { shouldShow($0, watchedThreshold: watchedThreshold) }
+        }
+    }
+
     /// One row of the watch-page action bar after ordering/visibility is
     /// applied (YT-04). `.likeDislikeGroup` preserves today's combined
     /// like/dislike capsule when those two are adjacent in that order.
@@ -569,6 +627,7 @@ public struct AppSettings: Codable {
         hideShorts = false
         hideLiveShorts = false
         hideVideoPremieres = false
+        feedFocusMode = .all
         showContinueWatchingShelf = true
         perDeviceRecommendationsEnabled = true
         themeName = .dark
@@ -626,6 +685,17 @@ public struct AppSettings: Codable {
         #endif
         settingsVersion = 2
     }
+}
+
+// MARK: - Feed focus mode change notification
+
+extension Notification.Name {
+    /// Posted on `NotificationCenter.default` by the Interface settings
+    /// Focus Mode picker after `SettingsStore` has persisted the new value,
+    /// so an open Home/Subscriptions feed can reload under the new mode
+    /// without the settings UI reaching into view-model instances.
+    /// userInfo key: "feedFocusMode" (`AppSettings.FeedFocusMode.rawValue`).
+    public static let feedFocusModeDidChange = Notification.Name("com.smarttube.feedFocusModeDidChange")
 }
 
 // MARK: - Forward-compatible Codable
@@ -703,6 +773,7 @@ extension AppSettings {
         case hideShorts
         case hideLiveShorts
         case hideVideoPremieres
+        case feedFocusMode
         case showContinueWatchingShelf
         case perDeviceRecommendationsEnabled
         case themeName
@@ -825,6 +896,7 @@ extension AppSettings {
         hideShorts = c.safeDecode(Bool.self, forKey: .hideShorts, default: d.hideShorts)
         hideLiveShorts = c.safeDecode(Bool.self, forKey: .hideLiveShorts, default: d.hideLiveShorts)
         hideVideoPremieres = c.safeDecode(Bool.self, forKey: .hideVideoPremieres, default: d.hideVideoPremieres)
+        feedFocusMode = c.safeDecode(FeedFocusMode.self, forKey: .feedFocusMode, default: d.feedFocusMode)
         showContinueWatchingShelf = c.safeDecode(
             Bool.self, forKey: .showContinueWatchingShelf, default: d.showContinueWatchingShelf)
         perDeviceRecommendationsEnabled = c.safeDecode(
