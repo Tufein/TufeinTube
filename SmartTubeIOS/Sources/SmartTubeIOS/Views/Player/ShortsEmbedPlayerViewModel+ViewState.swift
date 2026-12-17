@@ -106,6 +106,9 @@ extension ShortsEmbedPlayerViewModel {
         readyTimeoutTask = nil
         sponsorTask?.cancel()
         sponsorTask = nil
+        undoAutoSkipDismissTask?.cancel()
+        undoAutoSkipDismissTask = nil
+        recentAutoSkip = nil
         saveProgress()
     }
 }

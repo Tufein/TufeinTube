@@ -46,7 +46,7 @@ extension ShortsPlayerView {
                 .simultaneousGesture(overlaySwipeGesture)
         }
         #else
-        // tvOS: no playerState on PlaybackViewModel, no DragGesture; contentShape for
+        // tvOS/macOS: no iframe playerState shape on the AVPlayer VM; contentShape for
         // D-pad focus but no swipe gesture (navigation via .onMoveCommand instead).
         overlayStack
             .contentShape(Rectangle())
@@ -55,19 +55,45 @@ extension ShortsPlayerView {
 
     private var overlayStack: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Button {
                     dismiss()
                 } label: {
                     Image(systemName: AppSymbol.chevronLeft)
                         .font(.title2)
                         .foregroundStyle(.white)
-                        .padding(12)
-                        .background(.black.opacity(0.4))
-                        .clipShape(Circle())
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .background(.black.opacity(0.4), in: Circle())
                 }
                 .accessibilityIdentifier("shorts.backButton")
+                .accessibilityLabel(Text("Back", bundle: .module))
                 Spacer()
+                // In-player loop toggle (PL-08) — writes through to the persisted
+                // `settings.loopEnabled` used by both the global Setting and
+                // `ShortsEndOfVideoDecision` (on = replay current Short, off = advance).
+                Button {
+                    store.settings.loopEnabled.toggle()
+                } label: {
+                    Image(systemName: store.settings.loopEnabled ? AppSymbol.loopOne : AppSymbol.loop)
+                        .font(.title3)
+                        .foregroundStyle(store.settings.loopEnabled ? Color.white : Color.white.opacity(0.7))
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .background(
+                            store.settings.loopEnabled
+                                ? Color.white.opacity(0.22) : Color.black.opacity(0.4),
+                            in: Circle()
+                        )
+                }
+                .accessibilityIdentifier(AccessibilityID.Shorts.loopButton)
+                .accessibilityLabel(Text("Loop Short", bundle: .module))
+                .accessibilityValue(store.settings.loopEnabled ? "On" : "Off")
+                .accessibilityAddTraits(store.settings.loopEnabled ? [.isSelected] : [])
                 #if os(iOS)
                 // Mute/unmute toggle — persists across Shorts and is honored
                 // after the muted autoplay bootstrap (PL-08).
@@ -77,9 +103,11 @@ extension ShortsPlayerView {
                     Image(systemName: vm.isMuted ? AppSymbol.mute : AppSymbol.volumeUp)
                         .font(.title3)
                         .foregroundStyle(.white)
-                        .padding(12)
-                        .background(.black.opacity(0.4))
-                        .clipShape(Circle())
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .background(.black.opacity(0.4), in: Circle())
                 }
                 .accessibilityIdentifier(AccessibilityID.Shorts.muteButton)
                 .accessibilityLabel(vm.isMuted ? "Unmute" : "Mute")
@@ -94,6 +122,128 @@ extension ShortsPlayerView {
         // SwipeGestureOverlay (onTap: { vm.togglePlayPause() }). A SwiftUI
         // .onTapGesture here would never fire — WKWebView absorbs UIKit touches
         // before the hosting UIView's gesture recognizers see them.
+    }
+
+    // MARK: - SponsorBlock toasts (PL-07)
+
+    /// Shown independently of `controlsVisible` so an auto-skip's Undo toast and a
+    /// manual skip prompt stay reachable after controls auto-hide. Gated by the
+    /// shared `InterfaceClutterPolicy.showsSponsorToasts` (`hideSponsorToasts`).
+    @ViewBuilder
+    var sponsorToastOverlay: some View {
+        Group {
+            if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings) {
+                VStack {
+                    Spacer()
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let segment = vm.recentAutoSkip {
+                            undoAutoSkipToast(segment)
+                        }
+                        if let segment = vm.currentToastSegment {
+                            skipToast(segment)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 16)
+                    .padding(.bottom, 96)
+                }
+            }
+        }
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+            value: vm.recentAutoSkip?.id
+        )
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+            value: vm.currentToastSegment?.id
+        )
+        .alert(item: $reportSegmentAlert) { item in
+            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+        }
+    }
+
+    private func skipToast(_ segment: SponsorSegment) -> some View {
+        HStack(spacing: 8) {
+            reportSegmentButton(segment)
+            Button {
+                vm.skipToastSegment()
+            } label: {
+                Label("Skip \(segment.category.displayName)", systemImage: AppSymbol.forwardFill)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .contentShape(Capsule())
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Shorts.skipToast)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func undoAutoSkipToast(_ segment: SponsorSegment) -> some View {
+        HStack(spacing: 8) {
+            reportSegmentButton(segment)
+            Button {
+                vm.undoAutoSkip()
+            } label: {
+                Label(
+                    "Skipped \(segment.category.displayName) — Undo",
+                    systemImage: AppSymbol.arrowUturnBackward
+                )
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .contentShape(Capsule())
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Shorts.undoAutoSkipToast)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// Flag button shared by both SponsorBlock toasts — mirrors TOS/PlayerView.
+    private func reportSegmentButton(_ segment: SponsorSegment) -> some View {
+        Button {
+            reportSegment(segment)
+        } label: {
+            Image(systemName: AppSymbol.flag)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(
+                    width: DesignTokens.Layout.minTapTarget,
+                    height: DesignTokens.Layout.minTapTarget
+                )
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Report Incorrect Segment", bundle: .module))
+        .accessibilityIdentifier(AccessibilityID.Shorts.reportSegmentButton)
+    }
+
+    /// Submits a downvote for this segment and surfaces a brief confirmation —
+    /// same feedback flow as TOSPlayerView/PlayerView's report button.
+    private func reportSegment(_ segment: SponsorSegment) {
+        Task {
+            let ok = await vm.reportIncorrectSegment(segment)
+            reportSegmentAlert = DownloadAlertItem(
+                title: ok
+                    ? String(localized: "Reported", bundle: .module)
+                    : String(localized: "Could Not Report", bundle: .module),
+                message: ok
+                    ? String(
+                        localized: "Thanks for the feedback — this segment has been reported to SponsorBlock.",
+                        bundle: .module)
+                    : String(localized: "The report couldn't be sent. Please try again later.", bundle: .module)
+            )
+        }
     }
 
     // Swipe navigation gesture applied to the overlay when playing (contentShape active).
@@ -112,7 +262,12 @@ extension ShortsPlayerView {
                     ) {
                         performVerticalTransition(direction: -1) { goTo(next) }
                     } else {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
+                        DesignTokens.Motion.perform(
+                            reduceMotion: reduceMotion,
+                            animation: .spring(response: 0.3, dampingFraction: 0.7)
+                        ) {
+                            slideOffset = 0
+                        }
                     }
                 } else {
                     if let prev = ShortsNavigation.targetIndex(

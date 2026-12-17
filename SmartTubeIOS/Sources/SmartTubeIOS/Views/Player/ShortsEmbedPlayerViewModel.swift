@@ -82,6 +82,17 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     var sponsorSegments: [SponsorSegment] = []
     /// The segment currently showing a skip toast, if any.
     var currentToastSegment: SponsorSegment? = nil
+    /// The segment an auto-skip most recently jumped past, while its "Skipped —
+    /// Undo" toast is visible. Cleared by `undoAutoSkipDismissTask` after
+    /// `undoAutoSkipToastDuration`, or immediately by `undoAutoSkip()` / loading
+    /// another Short. Mirrors `TOSPlayerViewModel.recentAutoSkip`.
+    var recentAutoSkip: SponsorSegment?
+    /// Cancelled on undo, a newer auto-skip, or `loadShort` so an old dismiss task
+    /// can never clear a newer toast.
+    var undoAutoSkipDismissTask: Task<Void, Never>?
+    /// How long the "Skipped — Undo" toast stays visible. Overridable in tests so
+    /// expiry can be verified by awaiting the dismiss task (no fixed sleeps).
+    var undoAutoSkipToastDuration: Duration = .seconds(4)
     /// Guards against re-triggering a skip within the same segment.
     var activeSkipEnd: Double? = nil
     /// Bridges an auto-skip's "before" log line to its "after" line — see
@@ -107,9 +118,9 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     // MARK: - Dependencies
 
     private(set) var settings: AppSettings = AppSettings()
-    /// Used by `fetchSponsorSegments()` (ShortsEmbedPlayerViewModel+SponsorBlock.swift,
-    /// Task 6).
-    let sponsorService = SponsorBlockService()
+    /// Used by `fetchSponsorSegments()`/`reportIncorrectSegment` (PL-07). Injectable
+    /// so tests can stub the vote endpoint without live network.
+    let sponsorService: SponsorBlockService
     let api: InnerTubeAPI
     /// Used by `transitionWatchHistory(to:)` (called from `loadShort`, once per
     /// swipe) and `saveProgress()` (called on dismiss) — see
@@ -174,9 +185,11 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     init(
         api: InnerTubeAPI,
         mutePreferenceStore: ShortsMutePreferenceStore = .shared,
-        historyStore: LocalWatchHistoryStore = .shared
+        historyStore: LocalWatchHistoryStore = .shared,
+        sponsorService: SponsorBlockService = SponsorBlockService()
     ) {
         self.api = api
+        self.sponsorService = sponsorService
         self.tracker = WatchtimeTracker(api: api)
         self.mutePreferenceStore = mutePreferenceStore
         self.historyStore = historyStore
@@ -190,6 +203,15 @@ final class ShortsEmbedPlayerViewModel: NSObject {
         // video player when the user taps play — mirrors TOSPlayerViewModel.swift:206-209.
         config.allowsInlineMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
+        // PL-08 PiP limitation (remaining work is device-blocked): TOS enables PiP
+        // because it ships a JS PiP bridge + AVKit reparenting fallback; the Shorts
+        // embed has neither, and `playerControlsHiderJS` hides the iframe's native
+        // <video> controls, so flipping this flag alone exposes no working PiP entry
+        // point. Reparenting a WKWebView into AVKit's PiP window is the same class of
+        // handoff disabled for Shorts by ADR-0008 (#279 black screen). Pin this to
+        // false explicitly rather than relying on OS-version-dependent defaults;
+        // re-enable only together with a real PiP bridge validated on device.
+        config.allowsPictureInPictureMediaPlayback = false
         #endif
 
         let contentController = WKUserContentController()
@@ -282,6 +304,8 @@ final class ShortsEmbedPlayerViewModel: NSObject {
 
         sponsorTask?.cancel()
         sponsorTask = nil
+        undoAutoSkipDismissTask?.cancel()
+        undoAutoSkipDismissTask = nil
 
         videoId = video.id
         channelId = video.channelId
@@ -296,6 +320,7 @@ final class ShortsEmbedPlayerViewModel: NSObject {
         hasReceivedFirstTick = false
         sponsorSegments = []
         currentToastSegment = nil
+        recentAutoSkip = nil
         activeSkipEnd = nil
         pendingSkipLog = nil
         lastLoggedToastSegment = nil

@@ -145,6 +145,8 @@ enum AppSymbol {
     static let thumbsDown = "hand.thumbsdown"
     static let pipEnter = "pip.enter"
     static let pipExit = "pip.exit"
+    static let loop = "repeat"
+    static let loopOne = "repeat.1"
 
     // MARK: - Actions
     static let checkmark = "checkmark"
@@ -157,6 +159,8 @@ enum AppSymbol {
     static let watchLater = "clock.badge"
     static let audioOnly = "waveform.circle"
     static let flag = "flag"
+    static let forwardFill = "forward.fill"
+    static let arrowUturnBackward = "arrow.uturn.backward"
     static let minusCircle = "minus.circle"
     static let mute = "speaker.slash.fill"
     static let volumeUp = "speaker.wave.2.fill"

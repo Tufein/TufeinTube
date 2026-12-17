@@ -201,6 +201,10 @@ public enum AccessibilityID {
 
     public enum Shorts {
         public static let muteButton = "shorts.muteButton"
+        public static let loopButton = "shorts.loopButton"
+        public static let skipToast = "shorts.skipToast"
+        public static let undoAutoSkipToast = "shorts.undoAutoSkipToast"
+        public static let reportSegmentButton = "shorts.reportSegmentButton"
     }
 
     public enum CustomSpeeds {

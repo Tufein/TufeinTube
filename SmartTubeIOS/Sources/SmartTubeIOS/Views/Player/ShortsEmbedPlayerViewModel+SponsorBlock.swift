@@ -118,6 +118,7 @@ extension ShortsEmbedPlayerViewModel {
         case .skip(let target, let seg):
             activeSkipEnd = seg.end
             currentToastSegment = nil
+            showUndoAutoSkipToast(for: seg)
 
             // Full payload up front, "before" time included — this is the line to grep
             // for to correlate a skip with the segment that caused it. The "AFTER"/landing
@@ -170,6 +171,72 @@ extension ShortsEmbedPlayerViewModel {
         case .none:
             break
         }
+    }
+
+    /// Manually skips the segment currently showing a `showToast` prompt and clears
+    /// the toast. Mirrors `SponsorBlockSkipManager.skipToastSegment()`'s intent for
+    /// the embed player (no AVPlayer handle; Shorts end-of-video still flows through
+    /// `ShortsEndOfVideoDecision` when the seek lands at the end).
+    func skipToastSegment() {
+        guard let segment = currentToastSegment else { return }
+        currentToastSegment = nil
+        shortsLog.notice(
+            "[SponsorBlock] skip TOAST category=\(segment.category.rawValue) action=skip segment=[\(segment.start, format: .fixed(precision: 1))s–\(segment.end, format: .fixed(precision: 1))s]"
+        )
+        seekTo(segment.end)
+    }
+
+    // MARK: - Undo auto-skip / report incorrect (PL-07)
+    //
+    // Mirrors TOSPlayerViewModel+SponsorBlock.swift and SponsorBlockSkipManager:
+    // optimistic `recentAutoSkip` state set the instant `.skip` fires (before the
+    // seek lands), a 4-second auto-dismiss task, and undo/report actions. The
+    // `.skip` branch already sets `activeSkipEnd = seg.end`, which the decision
+    // engine's `isSkipInProgress` guard reads, so undoing back to `segment.start`
+    // does not immediately re-trigger a skip.
+
+    private func showUndoAutoSkipToast(for segment: SponsorSegment) {
+        recentAutoSkip = segment
+        let duration = undoAutoSkipToastDuration
+        undoAutoSkipDismissTask?.cancel()
+        undoAutoSkipDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            guard let self, self.recentAutoSkip == segment else { return }
+            self.recentAutoSkip = nil
+            self.undoAutoSkipDismissTask = nil
+        }
+    }
+
+    /// Seeks back to the start of the most recently auto-skipped segment and
+    /// dismisses the undo toast. `activeSkipEnd` is intentionally left untouched —
+    /// see the section header above.
+    func undoAutoSkip() {
+        guard let segment = recentAutoSkip else { return }
+        shortsLog.notice(
+            "[SponsorBlock] undo AUTO-SKIP category=\(segment.category.rawValue) — seeking back to \(segment.start, format: .fixed(precision: 2))s"
+        )
+        undoAutoSkipDismissTask?.cancel()
+        undoAutoSkipDismissTask = nil
+        recentAutoSkip = nil
+        seekTo(segment.start)
+    }
+
+    /// Reports a segment as incorrect to SponsorBlock. Returns `false` without a
+    /// network call for synthetic segments with no/empty `apiUUID` (e.g. UI-test
+    /// injected segments), mirroring TOSPlayerViewModel and Core's manager.
+    func reportIncorrectSegment(_ segment: SponsorSegment) async -> Bool {
+        guard let uuid = segment.apiUUID, !uuid.isEmpty else {
+            shortsLog.notice(
+                "[SponsorBlock] report-incorrect skipped — no apiUUID for category=\(segment.category.rawValue) segment=[\(segment.start, format: .fixed(precision: 1))s–\(segment.end, format: .fixed(precision: 1))s]"
+            )
+            return false
+        }
+        let ok = await sponsorService.reportIncorrect(uuid: uuid)
+        shortsLog.notice(
+            "[SponsorBlock] report-incorrect \(ok ? "SUCCEEDED" : "FAILED") category=\(segment.category.rawValue) uuid=\(uuid, privacy: .private)"
+        )
+        return ok
     }
 
     /// Watches for the landing of an in-flight auto-skip seek and logs the "after" side

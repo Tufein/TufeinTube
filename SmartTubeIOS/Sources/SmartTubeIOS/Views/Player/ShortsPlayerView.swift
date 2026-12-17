@@ -39,11 +39,14 @@ public struct ShortsPlayerView: View {
     @State var currentIndex: Int
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) var scenePhase
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(SettingsStore.self) var store
     @Environment(AuthService.self) var authService
     @State var slideOffset: CGFloat = 0
     @State var isTransitioning = false
     @State var isFetchingMore = false
+    /// Feedback alert for "Report Incorrect Segment" (PL-07) on either SponsorBlock toast.
+    @State var reportSegmentAlert: DownloadAlertItem?
     /// True while the app is backgrounded — guards onDisappear from calling stop()
     /// when iOS fires it as a side-effect of backgrounding rather than navigation.
     @State var isInBackground = false
@@ -144,7 +147,12 @@ public struct ShortsPlayerView: View {
                         {
                             performVerticalTransition(direction: -1) { goTo(next) }
                         } else {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
+                            DesignTokens.Motion.perform(
+                                reduceMotion: reduceMotion,
+                                animation: .spring(response: 0.3, dampingFraction: 0.7)
+                            ) {
+                                slideOffset = 0
+                            }
                         }
                     },
                     onSwipeDown: {
@@ -183,7 +191,12 @@ public struct ShortsPlayerView: View {
                         }
                     },
                     onSwipeCancelled: {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
+                        DesignTokens.Motion.perform(
+                            reduceMotion: reduceMotion,
+                            animation: .spring(response: 0.3, dampingFraction: 0.7)
+                        ) {
+                            slideOffset = 0
+                        }
                     }
                 )
                 .ignoresSafeArea()
@@ -257,8 +270,14 @@ public struct ShortsPlayerView: View {
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("shorts.controlsOverlay")
                         .transition(.opacity)
-                        .animation(.easeInOut(duration: 0.2), value: shouldShowControlsOverlay)
+                        .animation(
+                            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+                            value: shouldShowControlsOverlay
+                        )
                 }
+            }
+            .overlay {
+                sponsorToastOverlay
             }
             .overlay {
                 #if os(iOS)
