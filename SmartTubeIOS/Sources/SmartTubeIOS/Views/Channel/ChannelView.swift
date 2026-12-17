@@ -46,6 +46,10 @@ public struct ChannelView: View {
     @Environment(AuthService.self) private var auth
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var searchIconSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .body) private var bellIconSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .body) private var playlistBadgeIconSize: CGFloat = 11
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -193,10 +197,12 @@ public struct ChannelView: View {
             HStack(spacing: 8) {
                 ForEach(ChannelTab.allCases) { tab in
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { selectedTab = tab }
+                        DesignTokens.Motion.perform(
+                            reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)
+                        ) { selectedTab = tab }
                     } label: {
                         Text(tab.title)
-                            .font(.subheadline.weight(selectedTab == tab ? .semibold : .medium))
+                            .font(DesignTokens.Typography.subheadline.weight(selectedTab == tab ? .semibold : .medium))
                             .foregroundStyle(selectedTab == tab ? Color.primary : Color.secondary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -208,6 +214,9 @@ public struct ChannelView: View {
                                     lineWidth: selectedTab == tab ? 1.2 : 0.8
                                 )
                             )
+                            // Visual pill stays compact; the 44pt frame is the hit area.
+                            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("channel.tab.\(tab.rawValue)")
@@ -234,7 +243,7 @@ public struct ChannelView: View {
     private var channelSearchField: some View {
         HStack(spacing: 8) {
             Image(systemName: AppSymbol.search)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: searchIconSize, weight: .semibold))
                 .foregroundStyle(.secondary)
             TextField("Search in channel", text: $searchQuery)
                 .textFieldStyle(.plain)
@@ -247,6 +256,12 @@ public struct ChannelView: View {
                 } label: {
                     Image(systemName: AppSymbol.xmarkCircle)
                         .foregroundStyle(.secondary)
+                        // Fits inside the field's existing height; no layout growth.
+                        .frame(
+                            width: DesignTokens.Layout.compactIconSize,
+                            height: DesignTokens.Layout.compactIconSize
+                        )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Clear search"))
@@ -366,11 +381,11 @@ public struct ChannelView: View {
                 } else if vm.playlistsLoadMoreFailed {
                     HStack(spacing: 8) {
                         Text("Couldn't load more playlists.")
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier(AccessibilityID.Channel.playlistsLoadMoreError)
                         Button("Retry") { vm.loadMorePlaylists() }
-                            .font(.caption.weight(.semibold))
+                            .font(DesignTokens.Typography.captionSemibold)
                             .accessibilityIdentifier(AccessibilityID.Channel.playlistsLoadMoreRetryButton)
                     }
                     .padding(.bottom, 16)
@@ -395,7 +410,7 @@ public struct ChannelView: View {
                 .font(.title2)
                 .foregroundStyle(.secondary)
             Text("No results for \"\(trimmedSearchQuery)\"")
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Button("Clear search") {
@@ -416,13 +431,13 @@ public struct ChannelView: View {
     ) -> some View {
         VStack(spacing: 12) {
             Text(message)
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
             if let retry {
                 Button("Retry") { retry() }
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier(AccessibilityID.Channel.retryButton(tab.rawValue))
             }
@@ -520,32 +535,42 @@ public struct ChannelView: View {
                         Color.clear
                             .aspectRatio(16 / 9, contentMode: .fit)
                             .overlay(ThumbnailFillView(primaryURL: playlist.thumbnailURL).clipped())
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .clipShape(
+                                RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
+                            )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                                RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
+                                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 1)
                             )
                             .overlay(alignment: .bottomTrailing) {
                                 if let count = playlist.videoCount {
                                     Text("\(count) videos")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.white)
+                                        .font(DesignTokens.Typography.caption2Semibold)
+                                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 3)
-                                        .background(.black.opacity(0.72), in: Capsule())
+                                        .background(
+                                            DesignTokens.Overlay.mediaScrim(
+                                                opacity: DesignTokens.Overlay.badgeOpacity),
+                                            in: Capsule()
+                                        )
                                         .padding(6)
                                 }
                             }
                             .overlay(alignment: .bottomLeading) {
                                 Image(systemName: "rectangle.stack.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.white)
+                                    .font(.system(size: playlistBadgeIconSize, weight: .semibold))
+                                    .foregroundStyle(DesignTokens.Overlay.onMediaText)
                                     .padding(6)
-                                    .background(.black.opacity(0.55), in: Circle())
+                                    .background(
+                                        DesignTokens.Overlay.mediaScrim(
+                                            opacity: DesignTokens.Overlay.iconBadgeOpacity),
+                                        in: Circle()
+                                    )
                                     .padding(6)
                             }
                         Text(playlist.title.isEmpty ? "Playlist" : playlist.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(DesignTokens.Typography.subheadlineSemibold)
                             .foregroundStyle(.primary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
@@ -569,29 +594,31 @@ public struct ChannelView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Description")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
                 if let desc = channel.description?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
                     Text(desc)
-                        .font(.body)
+                        .font(DesignTokens.Typography.body)
                         .foregroundStyle(.primary.opacity(0.9))
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("No description")
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                         .foregroundStyle(.secondary)
                 }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(
+                .ultraThinMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
             )
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Channel information")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
                 if let handle = channel.handle, !handle.isEmpty {
                     aboutRow("Handle", value: handle)
                 }
@@ -620,40 +647,42 @@ public struct ChannelView: View {
                             set: { setNotificationsMuted(!$0, channelId: channel.id) }
                         )
                     )
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                     .accessibilityIdentifier(AccessibilityID.Channel.notificationsToggle)
                 }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(
+                .ultraThinMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
             )
 
             if !channel.links.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Links")
-                        .font(.headline)
+                        .font(DesignTokens.Typography.headline)
                     ForEach(Array(channel.links.enumerated()), id: \.element.id) { index, link in
                         Link(destination: link.url) {
                             HStack(spacing: 8) {
                                 Image(systemName: AppSymbol.link)
-                                    .font(.caption.weight(.semibold))
+                                    .font(DesignTokens.Typography.captionSemibold)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(link.title)
-                                        .font(.subheadline.weight(.medium))
+                                        .font(DesignTokens.Typography.subheadline.weight(.medium))
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                     Text(link.url.host ?? link.url.absoluteString)
-                                        .font(.caption)
+                                        .font(DesignTokens.Typography.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 8)
                                 Image(systemName: AppSymbol.arrowUpRight)
-                                    .font(.caption.weight(.semibold))
+                                    .font(DesignTokens.Typography.captionSemibold)
                                     .foregroundStyle(.secondary)
                             }
                             .contentShape(Rectangle())
@@ -664,9 +693,11 @@ public struct ChannelView: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(
+                    .ultraThinMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
+                )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
                 )
             }
@@ -680,11 +711,11 @@ public struct ChannelView: View {
     private func aboutRow(_ label: LocalizedStringKey, value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 12)
             Text(value)
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.trailing)
         }
@@ -738,23 +769,22 @@ public struct ChannelView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(channel.title)
-                        .font(.title2)
-                        .fontWeight(.semibold)
+                        .font(DesignTokens.Typography.channelTitle)
                         .accessibilityIdentifier(AccessibilityID.Channel.title)
                     if let handle = channel.handle, !handle.isEmpty {
                         Text(handle)
-                            .font(.subheadline.weight(.medium))
+                            .font(DesignTokens.Typography.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                     if let stats = channel.statsLine {
                         Text(stats)
-                            .font(.subheadline)
+                            .font(DesignTokens.Typography.subheadline)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier(AccessibilityID.Channel.stats)
                     }
                     if let desc = channel.description, !desc.isEmpty {
                         Text(desc)
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                     }
@@ -766,7 +796,7 @@ public struct ChannelView: View {
                         Task { await toggleSubscription(channel) }
                     } label: {
                         Text(isSubscribed ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe"))
-                            .font(.subheadline.weight(.semibold))
+                            .font(DesignTokens.Typography.subheadlineSemibold)
                             .padding(.horizontal, 6)
                     }
                     .buttonStyle(.borderedProminent)
@@ -827,11 +857,14 @@ public struct ChannelView: View {
             }
         } label: {
             Image(systemName: notificationsMuted ? AppSymbol.bellSlash : AppSymbol.bell)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: bellIconSize, weight: .semibold))
                 .foregroundStyle(notificationsMuted ? Color.secondary : Color.primary)
                 .frame(width: 34, height: 34)
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8))
+                // 34pt visual disc, 44pt hit area (header row is already 72pt tall).
+                .frame(width: DesignTokens.Layout.minTapTarget, height: DesignTokens.Layout.minTapTarget)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(notificationsMuted ? "Notifications off" : "Notifications on"))
         .accessibilityIdentifier(AccessibilityID.Channel.notificationMenu)

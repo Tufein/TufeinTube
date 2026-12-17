@@ -15,6 +15,9 @@ public struct PlaylistView: View {
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
+    @ScaledMetric(relativeTo: .largeTitle) private var errorStateIconSize: CGFloat = 54
     @State private var vm: PlaylistViewModel
     @State private var selectedVideo: Video?
     @State private var channelDestination: ChannelDestination?
@@ -358,10 +361,12 @@ public struct PlaylistView: View {
                     Color.clear
                         .frame(width: 120, height: 68)
                         .overlay(ThumbnailFillView(primaryURL: coverURL).clipped())
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
+                        )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
+                                .strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 1)
                         )
                         .accessibilityElement()
                         .accessibilityLabel(Text("Playlist cover"))
@@ -369,22 +374,22 @@ public struct PlaylistView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(playlistTitle)
-                        .font(.headline)
+                        .font(DesignTokens.Typography.headline)
                         .lineLimit(2)
                         .accessibilityIdentifier(AccessibilityID.Playlist.headerTitle)
                     Text("\(videoCount) video\(videoCount == 1 ? "" : "s")")
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier(AccessibilityID.Playlist.headerCount)
                     if let owner = vm.details?.ownerName, !owner.isEmpty {
                         Text(owner)
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     if let views = vm.details?.viewCountText, !views.isEmpty {
                         Text(views)
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -393,7 +398,7 @@ public struct PlaylistView: View {
             }
             if let description = vm.details?.description, !description.isEmpty {
                 Text(description)
-                    .font(.footnote)
+                    .font(DesignTokens.Typography.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .accessibilityIdentifier(AccessibilityID.Playlist.headerDescription)
@@ -408,7 +413,9 @@ public struct PlaylistView: View {
 
     private var reorderToggleButton: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) { isReordering.toggle() }
+            DesignTokens.Motion.perform(
+                reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)
+            ) { isReordering.toggle() }
         } label: {
             Label(
                 isReordering ? "Done" : "Reorder",
@@ -421,7 +428,7 @@ public struct PlaylistView: View {
     private var reorderContent: some View {
         VStack(spacing: 0) {
             Text("Drag to reorder — or use the arrow buttons")
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
@@ -433,11 +440,11 @@ public struct PlaylistView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(video.title)
-                                .font(.subheadline.weight(.semibold))
+                                .font(DesignTokens.Typography.subheadlineSemibold)
                                 .lineLimit(2)
                             if !video.channelTitle.isEmpty {
                                 Text(video.channelTitle)
-                                    .font(.caption)
+                                    .font(DesignTokens.Typography.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -447,6 +454,11 @@ public struct PlaylistView: View {
                             moveReorderItem(at: index, by: -1)
                         } label: {
                             Image(systemName: AppSymbol.arrowUp)
+                                .frame(
+                                    width: DesignTokens.Layout.minTapTarget,
+                                    height: DesignTokens.Layout.minTapTarget
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(index == 0)
@@ -456,6 +468,11 @@ public struct PlaylistView: View {
                             moveReorderItem(at: index, by: 1)
                         } label: {
                             Image(systemName: AppSymbol.arrowDown)
+                                .frame(
+                                    width: DesignTokens.Layout.minTapTarget,
+                                    height: DesignTokens.Layout.minTapTarget
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(index + 1 >= vm.videos.count)
@@ -500,12 +517,12 @@ public struct PlaylistView: View {
     private var playlistErrorState: some View {
         VStack(spacing: 14) {
             Image(systemName: AppSymbol.warning)
-                .font(.system(size: 54))
+                .font(.system(size: errorStateIconSize))
                 .foregroundStyle(.secondary)
             Text("Couldn't load this playlist")
-                .font(.headline)
+                .font(DesignTokens.Typography.headline)
             Text("Check your connection and try again.")
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
             Button("Retry") {
                 vm.error = nil
@@ -605,10 +622,10 @@ public struct PlaylistView: View {
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: AppSymbol.stackLayers)
-                .font(.system(size: 60))
+                .font(.system(size: emptyStateIconSize))
                 .foregroundStyle(.secondary)
             Text("No videos in this playlist")
-                .font(.headline)
+                .font(DesignTokens.Typography.headline)
                 .foregroundStyle(.secondary)
             Button("Refresh") { vm.load(playlistId: playlistId, refresh: true) }
                 .buttonStyle(.bordered)

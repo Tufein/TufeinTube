@@ -33,47 +33,56 @@ struct ShortsCardView: View {
         ZStack(alignment: .bottom) {
             ThumbnailFillView(primaryURL: primaryURL, fallbackURLs: video.thumbnailFallbackURLs)
 
-            // Dark gradient + title overlay at the bottom.
+            // Dark gradient + title overlay at the bottom. Per-cell view: the
+            // Overlay/Surface token constants adapt to appearance without a
+            // per-cell appTheme environment read.
             LinearGradient(
-                colors: [.clear, .black.opacity(0.45), .black.opacity(0.88)],
+                colors: DesignTokens.Overlay.mediaGradientColors,
                 startPoint: .center,
                 endPoint: .bottom
             )
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(video.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .font(DesignTokens.Typography.captionSemibold)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .lineLimit(2)
                     let metadata = [video.formattedViewCount, video.relativeUploadLabel ?? ""]
                         .filter { !$0.isEmpty }
                         .joined(separator: " \u{00B7} ")
                     if !metadata.isEmpty {
                         Text(metadata)
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.72))
+                            .font(DesignTokens.Typography.caption2)
+                            .foregroundStyle(
+                                DesignTokens.Overlay.onMediaText(
+                                    opacity: DesignTokens.Overlay.secondaryTextOpacity)
+                            )
                             .lineLimit(1)
                     }
                 }
                 .padding(10)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.13), lineWidth: 1)
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
+                .strokeBorder(DesignTokens.Surface.border(opacity: 0.13), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+        .shadow(color: DesignTokens.Overlay.mediaShadow, radius: 8, y: 4)
         .overlay(alignment: .topTrailing) {
             let dur = video.formattedDuration
             if !dur.isEmpty {
                 Text(dur)
-                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .font(DesignTokens.Typography.durationBadge)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2.5)
                     .background(.ultraThinMaterial, in: Capsule())
-                    .background(Color.black.opacity(0.45), in: Capsule())
-                    .foregroundStyle(.white)
+                    .background(
+                        DesignTokens.Overlay.mediaScrim(
+                            opacity: DesignTokens.Overlay.durationBadgeOpacity),
+                        in: Capsule()
+                    )
+                    .foregroundStyle(DesignTokens.Overlay.onMediaText)
                     .padding(7)
             }
         }

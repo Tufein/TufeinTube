@@ -17,6 +17,13 @@ public struct HomeView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSizeSmall: CGFloat = 54
+    @ScaledMetric(relativeTo: .body) private var brandPlayGlyphSize: CGFloat = 10
+    @ScaledMetric(relativeTo: .body) private var topBarIconSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .body) private var signInIconSize: CGFloat = 15
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -83,7 +90,7 @@ public struct HomeView: View {
             chipBar
             #if !os(tvOS)
             Rectangle()
-                .fill(Color.white.opacity(0.08))
+                .fill(DesignTokens.Surface.border(opacity: 0.08))
                 .frame(height: 0.75)
             #endif
             contentArea
@@ -186,12 +193,12 @@ public struct HomeView: View {
             // Brand mark: red YouTube play capsule with mint orbit dot + TufeinTube wordmark
             HStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.small, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color(red: 1.0, green: 0.04, blue: 0.24),
-                                    Color(red: 0.86, green: 0.0, blue: 0.18),
+                                    DesignTokens.Brand.playCapsuleGradientStart,
+                                    DesignTokens.Brand.playCapsuleGradientEnd,
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -200,29 +207,29 @@ public struct HomeView: View {
                         .frame(width: 30, height: 21)
                         .overlay {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
+                                .font(.system(size: brandPlayGlyphSize, weight: .bold))
+                                .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         }
-                        .shadow(color: Color.red.opacity(0.45), radius: 6, y: 2)
+                        .shadow(color: DesignTokens.Brand.playCapsuleShadow, radius: 6, y: 2)
                     Circle()
-                        .fill(Color(red: 0.37, green: 0.92, blue: 0.83))
+                        .fill(DesignTokens.Brand.accentOnMedia)
                         .frame(width: 6, height: 6)
                         .offset(x: 2, y: -2)
                 }
 
                 Text("TufeinTube")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .font(DesignTokens.Typography.brandWordmark)
                     .foregroundStyle(.primary)
 
                 Text("AD-FREE")
-                    .font(.system(size: 9, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+                    .font(DesignTokens.Typography.brandBadge)
+                    .foregroundStyle(appTheme.brandAccent)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2.5)
                     .background(.ultraThinMaterial, in: Capsule())
                     .overlay(
                         Capsule()
-                            .strokeBorder(Color(red: 0.37, green: 0.92, blue: 0.83).opacity(0.45), lineWidth: 0.75)
+                            .strokeBorder(appTheme.brandAccent.opacity(0.45), lineWidth: 0.75)
                     )
             }
 
@@ -234,7 +241,7 @@ public struct HomeView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: AppSymbol.search)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: topBarIconSize, weight: .semibold))
                     Text("Search")
                         .font(.caption.weight(.medium))
                 }
@@ -244,8 +251,10 @@ public struct HomeView: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                        .strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.8)
                 )
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
 
@@ -267,11 +276,11 @@ public struct HomeView: View {
                             image.resizable().scaledToFill()
                         } else {
                             Circle()
-                                .fill(Color.white.opacity(0.12))
+                                .fill(DesignTokens.Surface.fill(opacity: 0.12))
                                 .overlay(
                                     Image(systemName: "person.fill")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+                                        .font(.system(size: topBarIconSize, weight: .semibold))
+                                        .foregroundStyle(appTheme.brandAccent)
                                 )
                         }
                     }
@@ -279,21 +288,24 @@ public struct HomeView: View {
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .strokeBorder(Color(red: 0.37, green: 0.92, blue: 0.83).opacity(0.7), lineWidth: 1.2)
+                            .strokeBorder(appTheme.brandAccent.opacity(0.7), lineWidth: 1.2)
                     )
                 } else {
                     Image(systemName: "person.crop.circle.badge.plus")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+                        .font(.system(size: signInIconSize, weight: .semibold))
+                        .foregroundStyle(appTheme.brandAccent)
                         .frame(width: 32, height: 32)
                         .background(.ultraThinMaterial, in: Circle())
                         .overlay(
                             Circle()
-                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                                .strokeBorder(DesignTokens.Surface.border(opacity: 0.18), lineWidth: 0.8)
                         )
                 }
             }
             .buttonStyle(.plain)
+            // 31/32pt visual avatar, 44pt hit area (Library icon-button pattern).
+            .frame(width: DesignTokens.Layout.minTapTarget, height: DesignTokens.Layout.minTapTarget)
+            .contentShape(Rectangle())
             .accessibilityLabel(auth.isSignedIn ? Text("Account") : Text("Sign in with Google"))
         }
         .padding(.horizontal, 16)
@@ -332,7 +344,9 @@ public struct HomeView: View {
             // Keep the selected chip in view when the section changes by swipe (#159) or
             // App Intent, not by tapping the chip.
             .onChange(of: selectedSection) { _, section in
-                withAnimation { proxy.scrollTo(section.id, anchor: .center) }
+                DesignTokens.Motion.perform(reduceMotion: reduceMotion) {
+                    proxy.scrollTo(section.id, anchor: .center)
+                }
             }
         }
         .accessibilityIdentifier("home.chipBar")
@@ -356,7 +370,7 @@ public struct HomeView: View {
         let isFocused = focusedSection == section
         return Button(action: action) {
             Text(section.title)
-                .font(.headline)
+                .font(DesignTokens.Typography.headline)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
                 .background(
@@ -371,9 +385,15 @@ public struct HomeView: View {
                 .focusEffectDisabled()
         }
         .buttonStyle(.borderless)
-        .scaleEffect(isFocused ? 1.12 : 1.0)
-        .animation(.easeInOut(duration: 0.15), value: focusedSection)
-        .animation(.easeInOut(duration: 0.15), value: selectedSection)
+        .scaleEffect(DesignTokens.Motion.focusScale(isFocused: isFocused, reduceMotion: reduceMotion))
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, DesignTokens.Motion.focus),
+            value: focusedSection
+        )
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, DesignTokens.Motion.focus),
+            value: selectedSection
+        )
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityLabel(section.title)
         .accessibilityIdentifier("chip.\(section.title)")
@@ -381,7 +401,7 @@ public struct HomeView: View {
         #else
         return Button(action: action) {
             Text(section.title)
-                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                .font(DesignTokens.Typography.subheadline.weight(isSelected ? .semibold : .medium))
                 .padding(.horizontal, 15)
                 .padding(.vertical, 7.5)
                 .background {
@@ -390,35 +410,41 @@ public struct HomeView: View {
                             .fill(
                                 LinearGradient(
                                     colors: [
-                                        Color.white,
-                                        Color(red: 0.86, green: 0.97, blue: 0.95),
+                                        DesignTokens.Brand.selectedChipGradientStart,
+                                        DesignTokens.Brand.selectedChipGradientEnd,
                                     ],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
                             )
-                            .shadow(color: Color(red: 0.37, green: 0.92, blue: 0.83).opacity(0.38), radius: 8, y: 2)
+                            .shadow(color: appTheme.brandAccent.opacity(0.38), radius: 8, y: 2)
                     } else {
                         Capsule()
                             .fill(.ultraThinMaterial)
                             .overlay(
                                 Capsule()
-                                    .fill(Color.white.opacity(0.05))
+                                    .fill(DesignTokens.Surface.fill(opacity: 0.05))
                             )
                             .overlay(
                                 Capsule()
-                                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8)
+                                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.15), lineWidth: 0.8)
                             )
                     }
                 }
                 .foregroundStyle(
                     isSelected
-                        ? Color(red: 0.03, green: 0.05, blue: 0.09)
+                        ? DesignTokens.Brand.selectedChipText
                         : Color.primary.opacity(0.92)
                 )
+                // Visual pill stays compact; the 44pt frame is the hit area.
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .animation(.easeInOut(duration: 0.18), value: selectedSection)
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.18)),
+            value: selectedSection
+        )
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         #endif
     }
@@ -444,7 +470,9 @@ public struct HomeView: View {
                 guard let index = sections.firstIndex(of: selectedSection) else { return }
                 let next = index + (dx < 0 ? 1 : -1)
                 guard sections.indices.contains(next) else { return }
-                withAnimation(.easeInOut(duration: 0.2)) { select(sections[next]) }
+                DesignTokens.Motion.perform(
+                    reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)
+                ) { select(sections[next]) }
             }
     }
     #endif
@@ -488,10 +516,10 @@ public struct HomeView: View {
     private var homeSignedOutPrompt: some View {
         VStack(spacing: 16) {
             Image(systemName: AppSymbol.personCircleQuestion)
-                .font(.system(size: 60))
+                .font(.system(size: emptyStateIconSize))
                 .foregroundStyle(.secondary)
             Text("Sign in to see your feed")
-                .font(.headline)
+                .font(DesignTokens.Typography.headline)
                 .foregroundStyle(.secondary)
             Button("Sign In") { showSignIn = true }
                 .buttonStyle(.borderedProminent)
@@ -590,16 +618,16 @@ public struct HomeView: View {
             }
             VStack(spacing: 14) {
                 Image(systemName: homeVM.error != nil ? AppSymbol.warning : AppSymbol.tvPlay)
-                    .font(.system(size: 54))
+                    .font(.system(size: emptyStateIconSizeSmall))
                     .foregroundStyle(.secondary)
                 Text(homeVM.error != nil ? "Couldn't load your feed" : "Nothing here yet")
-                    .font(.title3.weight(.semibold))
+                    .font(DesignTokens.Typography.title)
                 Text(
                     homeVM.error != nil
                         ? "Check your connection and try again."
                         : "Pull to refresh or tap below to try again."
                 )
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 Button(homeVM.error != nil ? "Retry" : "Refresh") {
@@ -629,11 +657,11 @@ public struct HomeView: View {
             Image(systemName: AppSymbol.warning)
                 .foregroundStyle(.orange)
             Text("Couldn't refresh your feed.")
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Button("Retry") { homeVM.load() }
-                .font(.caption.weight(.semibold))
+                .font(DesignTokens.Typography.captionSemibold)
                 .accessibilityIdentifier(AccessibilityID.Home.refreshRetryButton)
         }
         .padding(.horizontal)
@@ -784,7 +812,7 @@ public struct HomeView: View {
                                 ?? "All Channels",
                             systemImage: "line.3.horizontal.decrease.circle"
                         )
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                     }
                     .accessibilityIdentifier("home.subscriptionsChannelFilter")
                     Spacer()
@@ -855,7 +883,7 @@ public struct HomeView: View {
                         ForEach(rowGroups) { group in
                             if let title = group.title, !title.isEmpty {
                                 Text(title)
-                                    .font(.headline)
+                                    .font(DesignTokens.Typography.headline)
                                     .padding(.horizontal)
                                     .padding(.top, 16)
                                     .padding(.bottom, 4)
@@ -975,16 +1003,16 @@ public struct HomeView: View {
                 .foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Current Queue")
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                     .fontWeight(.medium)
                     .foregroundStyle(.primary)
                 Text("\(queueVideosCount) video\(queueVideosCount == 1 ? "" : "s")")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             Image(systemName: "chevron.right")
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal)
@@ -1005,12 +1033,12 @@ public struct HomeView: View {
         VStack(spacing: 16) {
             if sectionVM.isAuthRequired && !auth.isSignedIn {
                 Image(systemName: AppSymbol.personCircleWarning)
-                    .font(.system(size: 60))
+                    .font(.system(size: emptyStateIconSize))
                     .foregroundStyle(.secondary)
                 Text("Sign in to see this section")
                     .font(.title3)
                 Text("Your Google account is required.")
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("Sign In") { showSignIn = true }
@@ -1018,13 +1046,13 @@ public struct HomeView: View {
             } else if !auth.isSignedIn && (selectedSection.type == .subscriptions || selectedSection.type == .channels)
             {
                 Image(systemName: "person.badge.plus")
-                    .font(.system(size: 60))
+                    .font(.system(size: emptyStateIconSize))
                     .foregroundStyle(.secondary)
                 Text("Follow channels to see their latest videos here")
                     .font(.title3)
                     .multilineTextAlignment(.center)
                 Text("Search for a channel and tap Follow.")
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                     .foregroundStyle(.secondary)
                 Button("Search") {
                     NotificationCenter.default.post(name: .navigateToSearch, object: nil)
@@ -1032,7 +1060,7 @@ public struct HomeView: View {
                 .buttonStyle(.borderedProminent)
             } else {
                 Image(systemName: AppSymbol.tvPlay)
-                    .font(.system(size: 60))
+                    .font(.system(size: emptyStateIconSize))
                     .foregroundStyle(.secondary)
                 Text("Nothing here yet")
                     .font(.title3)
@@ -1099,7 +1127,7 @@ struct ContinueWatchingShelf: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Continue watching")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
                 Spacer()
             }
             .padding(.horizontal)
@@ -1128,6 +1156,9 @@ private struct ContinueWatchingCard: View {
     let onSelect: () -> Void
     let onRemove: () -> Void
 
+    // Per-cell view: token constants only, no per-cell appTheme environment read.
+    @ScaledMetric(relativeTo: .body) private var removeGlyphSize: CGFloat = 10
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ThumbnailFillView(
@@ -1138,13 +1169,14 @@ private struct ContinueWatchingCard: View {
             .overlay(alignment: .bottom) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Rectangle().fill(Color.black.opacity(0.45))
+                        Rectangle()
+                            .fill(DesignTokens.Overlay.mediaScrim(opacity: DesignTokens.Overlay.progressTrackOpacity))
                         Rectangle()
                             .fill(
                                 LinearGradient(
                                     colors: [
-                                        Color(red: 1.0, green: 0.0, blue: 0.22),
-                                        Color(red: 0.37, green: 0.92, blue: 0.83),
+                                        DesignTokens.Brand.progressGradientStart,
+                                        DesignTokens.Brand.progressGradientEnd,
                                     ],
                                     startPoint: .leading,
                                     endPoint: .trailing
@@ -1155,22 +1187,28 @@ private struct ContinueWatchingCard: View {
                 }
                 .frame(height: 3.5)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.medium, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.medium, style: .continuous)
+                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 1)
             )
             .overlay(alignment: .topTrailing) {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: removeGlyphSize, weight: .bold))
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .frame(width: 24, height: 24)
                         .background(.ultraThinMaterial, in: Circle())
-                        .background(Color.black.opacity(0.45), in: Circle())
+                        .background(
+                            DesignTokens.Overlay.mediaScrim(opacity: DesignTokens.Overlay.progressTrackOpacity),
+                            in: Circle()
+                        )
+                        // 24pt visual glyph disc, 44pt hit area centered on it.
+                        .frame(width: DesignTokens.Layout.minTapTarget, height: DesignTokens.Layout.minTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(6)
+                .padding(2)
                 .accessibilityLabel(Text("Remove from Continue Watching"))
                 .accessibilityIdentifier("continueWatching.remove.\(item.id)")
             }
@@ -1178,12 +1216,12 @@ private struct ContinueWatchingCard: View {
             .onTapGesture(perform: onSelect)
 
             Text(item.video.title.isEmpty ? "Short" : item.video.title)
-                .font(.subheadline.weight(.semibold))
+                .font(DesignTokens.Typography.subheadlineSemibold)
                 .foregroundStyle(.primary)
                 .lineLimit(2)
             if !item.video.channelTitle.isEmpty {
                 Text(item.video.channelTitle)
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
