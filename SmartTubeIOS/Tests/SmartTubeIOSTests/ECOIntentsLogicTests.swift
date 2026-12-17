@@ -101,6 +101,50 @@ struct ECOIntentsLogicTests {
         }
     }
 
+    @Test("Continue Watching Spotlight identifiers play that specific video")
+    func continueWatchingSpotlightIdentifier() {
+        // `continue:ID` must play the tapped video (resuming from its saved position),
+        // not the parameter-less `.continueWatching` route, which would always resume
+        // only the most recently watched video.
+        let identifier = SpotlightRouteIdentifier.continueWatchingIdentifier(forVideoID: "dQw4w9WgXcQ")
+        #expect(identifier == "continue:dQw4w9WgXcQ")
+        #expect(SpotlightRouteIdentifier.route(for: identifier) == .video(id: "dQw4w9WgXcQ"))
+        #expect(SpotlightRouteIdentifier.route(for: identifier) != .continueWatching)
+        for invalid in ["continue:", "continue:abc def", "continue:abc\ndef", "continue"] {
+            #expect(SpotlightRouteIdentifier.route(for: invalid) == nil)
+        }
+    }
+
+    @Test("Safari-extracted video IDs round-trip through Watch Later and queue action routes")
+    func safariActionRouteRoundTrip() throws {
+        // Mirrors the URL forms content.js/background.js extract IDs from (see
+        // SafariExtensionURLCoverageTests): every extracted ID, percent-encoded into
+        // the smarttube://watchlater/add?v= / queue/add?v= query, must parse back to
+        // the matching action route on the app side.
+        for pageURL in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42",
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+            "https://www.youtube.com/live/dQw4w9WgXcQ?si=abc",
+            "https://www.youtube.com/embed/dQw4w9WgXcQ",
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ",
+        ] {
+            let page = try #require(URL(string: pageURL))
+            let videoID = try #require(YouTubeLinkHandler.videoID(from: page))
+            #expect(videoID == "dQw4w9WgXcQ")
+
+            let watchLaterURL = try #require(URL(string: "smarttube://watchlater/add?v=\(videoID)"))
+            #expect(SmartTubeRoute(url: watchLaterURL) == .addToWatchLater(id: videoID))
+            #expect(SmartTubeRoute.addToWatchLater(id: videoID).url == watchLaterURL)
+
+            let queueURL = try #require(URL(string: "smarttube://queue/add?v=\(videoID)"))
+            #expect(SmartTubeRoute(url: queueURL) == .addToQueue(id: videoID))
+            #expect(SmartTubeRoute.addToQueue(id: videoID).url == queueURL)
+        }
+    }
+
     @Test("every BrowseSection type round-trips through section routes")
     func sectionRoutesRoundTrip() {
         for type in BrowseSection.SectionType.allCases {

@@ -132,6 +132,13 @@ public struct HomeWidgetRenderData: Equatable, Sendable {
     public var gridItems: [HomeWidgetSnapshot.Item] {
         homeItems.isEmpty ? continueWatching : homeItems
     }
+
+    /// Item shown by the circular accessory family: the first resumable Continue Watching
+    /// entry (so the progress ring has a fraction to show), else any Continue Watching
+    /// entry, else the featured Home item.
+    public var circularItem: HomeWidgetSnapshot.Item? {
+        continueWatching.first(where: \.isResumable) ?? continueWatching.first ?? featuredItem
+    }
 }
 
 public struct HomeWidgetStore: Sendable {

@@ -176,9 +176,17 @@ public enum SmartTubeRoute: Equatable, Sendable {
 // MARK: - Spotlight item identifiers
 //
 // Spotlight results are indexed under unique identifiers (`video:ID`, `channel:ID`,
-// `watchlater:ID`, `queue:ID`) that map back to a SmartTubeRoute when tapped.
+// `watchlater:ID`, `queue:ID`, `continue:ID`) that map back to a SmartTubeRoute when tapped.
 
 public enum SpotlightRouteIdentifier {
+    /// Identifier for a Continue Watching result. Tapping it plays that specific video
+    /// (resuming from its saved position) via the `.video` route — deliberately not the
+    /// parameter-less `.continueWatching` route, which would always resume only the most
+    /// recently watched video regardless of which result was tapped.
+    public static func continueWatchingIdentifier(forVideoID videoID: String) -> String {
+        "continue:\(videoID)"
+    }
+
     public static func route(for identifier: String) -> SmartTubeRoute? {
         let parts = identifier.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2, !parts[1].isEmpty else { return nil }
@@ -186,7 +194,7 @@ public enum SpotlightRouteIdentifier {
         let disallowed = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
         guard value.unicodeScalars.allSatisfy({ !disallowed.contains($0) }) else { return nil }
         switch parts[0] {
-        case "video", "watchlater", "queue": return .video(id: value)
+        case "video", "watchlater", "queue", "continue": return .video(id: value)
         case "channel": return .channel(id: value)
         default: return nil
         }

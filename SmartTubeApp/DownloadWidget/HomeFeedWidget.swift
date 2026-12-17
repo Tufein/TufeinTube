@@ -17,8 +17,11 @@ import WidgetKit
 // small:  1 video, the whole widget is the link
 // medium: 1 video, full width
 // large:  2×3 grid
+// extraLarge (iPad): 3×2 grid
 // accessoryRectangular: first video + channel/up-next, whole widget taps first video
 // accessoryInline: first video title, whole widget taps first video
+// accessoryCircular: progress ring for the first resumable Continue Watching item
+//   (falling back to the featured video), whole widget taps that video
 
 struct HomeFeedWidget: Widget {
     var body: some WidgetConfiguration {
@@ -28,8 +31,8 @@ struct HomeFeedWidget: Widget {
         .configurationDisplayName("TufeinTube Home")
         .description("Videos from your Home page. Tap one to play it.")
         .supportedFamilies([
-            .systemSmall, .systemMedium, .systemLarge,
-            .accessoryRectangular, .accessoryInline,
+            .systemSmall, .systemMedium, .systemLarge, .systemExtraLarge,
+            .accessoryRectangular, .accessoryInline, .accessoryCircular,
         ])
         .contentMarginsDisabled()
     }
@@ -46,15 +49,20 @@ struct HomeFeedEntry: TimelineEntry {
 
     let date: Date
     let items: [Item]
+    /// Item for the circular accessory family: a resumable Continue Watching entry when
+    /// one exists, otherwise the featured video. Nil only in the empty state.
+    let circularItem: Item?
     let openHomeURL: URL
 
     init(
         date: Date,
         items: [Item],
+        circularItem: Item? = nil,
         openHomeURL: URL = HomeWidgetRenderData.empty.openHomeURL
     ) {
         self.date = date
         self.items = items
+        self.circularItem = circularItem
         self.openHomeURL = openHomeURL
     }
 
@@ -64,8 +72,10 @@ struct HomeFeedEntry: TimelineEntry {
 struct HomeFeedProvider: TimelineProvider {
     func placeholder(in context: Context) -> HomeFeedEntry {
         let sample = HomeWidgetSnapshot.Item(
-            id: "placeholder", title: "Video title", channelTitle: "Channel", duration: 600, isLive: false)
-        return HomeFeedEntry(date: Date(), items: Array(repeating: .init(video: sample, thumbnail: nil), count: 6))
+            id: "placeholder", title: "Video title", channelTitle: "Channel", duration: 600, isLive: false,
+            progress: 0.4)
+        let items = Array(repeating: HomeFeedEntry.Item(video: sample, thumbnail: nil), count: 6)
+        return HomeFeedEntry(date: Date(), items: items, circularItem: items.first)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (HomeFeedEntry) -> Void) {
@@ -84,11 +94,15 @@ struct HomeFeedProvider: TimelineProvider {
         guard let store = HomeWidgetStore.shared, let snapshot = store.load() else { return .empty }
         let renderData = HomeWidgetRenderData(snapshot: snapshot)
         let renderedItems = renderData.homeItems.isEmpty ? renderData.continueWatching : renderData.homeItems
-        let items = renderedItems.map { item in
+        func entryItem(_ item: HomeWidgetSnapshot.Item) -> HomeFeedEntry.Item {
             HomeFeedEntry.Item(video: item, thumbnail: UIImage(contentsOfFile: store.thumbnailURL(for: item.id).path))
         }
+        // The circular family shows Continue Watching progress even when Home items exist,
+        // so it resolves its item from the render data rather than the main list.
+        let circularItem = renderData.circularItem.map(entryItem)
         return HomeFeedEntry(
-            date: snapshot.updatedAt, items: items, openHomeURL: renderData.openHomeURL)
+            date: snapshot.updatedAt, items: renderedItems.map(entryItem), circularItem: circularItem,
+            openHomeURL: renderData.openHomeURL)
     }
 }
 
@@ -99,17 +113,19 @@ struct HomeFeedWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     private var isAccessoryFamily: Bool {
-        family == .accessoryRectangular || family == .accessoryInline
+        family == .accessoryRectangular || family == .accessoryInline || family == .accessoryCircular
     }
 
     var body: some View {
         Group {
-            if entry.items.isEmpty {
+            if entry.items.isEmpty && entry.circularItem == nil {
                 switch family {
                 case .accessoryInline:
                     accessoryInlineEmptyState
                 case .accessoryRectangular:
                     accessoryRectangularEmptyState
+                case .accessoryCircular:
+                    accessoryCircularEmptyState
                 default:
                     emptyState
                 }
@@ -119,10 +135,14 @@ struct HomeFeedWidgetView: View {
                     // Full-bleed: one video is the whole widget (the wide one too).
                     VideoTile(item: entry.items[0], size: .large)
                         .widgetURL(entry.items[0].video.watchURL)
+                case .systemExtraLarge:
+                    grid(columns: 3, rows: 2, size: .small)
                 case .accessoryRectangular:
                     accessoryRectangular(entry.items)
                 case .accessoryInline:
                     accessoryInline(entry.items[0])
+                case .accessoryCircular:
+                    accessoryCircular(entry.circularItem ?? entry.items.first)
                 default:
                     grid(columns: 2, rows: 3, size: .small)
                 }
@@ -175,6 +195,10 @@ struct HomeFeedWidgetView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+            } else if first.video.isResumable, let progress = first.video.progress {
+                Text("\(Int((progress * 100).rounded()))% watched")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
             } else if first.video.isLive {
                 Text("LIVE")
                     .font(.caption2.weight(.bold))
@@ -195,6 +219,59 @@ struct HomeFeedWidgetView: View {
             systemImage: item.video.isLive ? "dot.radiowaves.left.and.right" : "play.rectangle.fill"
         )
         .widgetURL(item.video.watchURL)
+    }
+
+    /// Circular accessory: a progress ring around a play glyph for resumable items, or a
+    /// plain play ring for the featured (not yet started) video. Both tap through to the
+    /// video's `smarttube://watch?v=` route, which resumes from the saved position.
+    @ViewBuilder private func accessoryCircular(_ item: HomeFeedEntry.Item?) -> some View {
+        if let item {
+            if item.video.isResumable, let progress = item.video.progress {
+                Gauge(value: progress) {
+                    Image(systemName: "play.fill")
+                } currentValueLabel: {
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                } minValueLabel: {
+                    EmptyView()
+                } maxValueLabel: {
+                    EmptyView()
+                }
+                .gaugeStyle(.accessoryCircular)
+                .accessibilityLabel(Text(item.video.title))
+                .widgetURL(item.video.watchURL)
+            } else {
+                Gauge(value: 0) {
+                    Image(systemName: "play.fill")
+                } currentValueLabel: {
+                    Image(systemName: "play.fill")
+                } minValueLabel: {
+                    EmptyView()
+                } maxValueLabel: {
+                    EmptyView()
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .accessibilityLabel(Text(item.video.title))
+                .widgetURL(item.video.watchURL)
+            }
+        } else {
+            accessoryCircularEmptyState
+        }
+    }
+
+    private var accessoryCircularEmptyState: some View {
+        Gauge(value: 0) {
+            Image(systemName: "play.fill")
+        } currentValueLabel: {
+            Image(systemName: "play.fill")
+        } minValueLabel: {
+            EmptyView()
+        } maxValueLabel: {
+            EmptyView()
+        }
+        .gaugeStyle(.accessoryCircularCapacity)
+        .accessibilityLabel(Text("Open TufeinTube"))
+        .widgetURL(entry.openHomeURL)
     }
 
     private var accessoryRectangularEmptyState: some View {

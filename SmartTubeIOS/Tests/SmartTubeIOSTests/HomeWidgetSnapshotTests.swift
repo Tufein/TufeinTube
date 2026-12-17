@@ -258,4 +258,33 @@ struct HomeWidgetSnapshotTests {
         #expect(empty.openHomeURL == SmartTubeRoute.section(.home).url)
         #expect(SmartTubeRoute(url: empty.openHomeURL) == .section(.home))
     }
+
+    @Test("circular accessory item prefers resumable Continue Watching, then featured, then nil")
+    func circularItemSelection() {
+        func item(_ id: String, progress: Double? = nil) -> HomeWidgetSnapshot.Item {
+            HomeWidgetSnapshot.Item(
+                id: id, title: id, channelTitle: "C", duration: nil, isLive: false, progress: progress)
+        }
+        // Home present + a resumable Continue Watching entry: the ring shows Continue Watching.
+        let mixed = HomeWidgetRenderData(
+            snapshot: HomeWidgetSnapshot(
+                items: [item("home")], continueWatching: [item("done", progress: 1), item("resume", progress: 0.5)],
+                updatedAt: Date()))
+        #expect(mixed.circularItem?.id == "resume")
+        #expect(mixed.circularItem?.isResumable == true)
+
+        // Continue Watching present but none resumable: still Continue Watching before Home.
+        let staleResume = HomeWidgetRenderData(
+            snapshot: HomeWidgetSnapshot(
+                items: [item("home")], continueWatching: [item("done", progress: 1)], updatedAt: Date()))
+        #expect(staleResume.circularItem?.id == "done")
+
+        // No Continue Watching: fall back to the featured Home item (plain play ring).
+        let homeOnly = HomeWidgetRenderData(
+            snapshot: HomeWidgetSnapshot(items: [item("home")], updatedAt: Date()))
+        #expect(homeOnly.circularItem?.id == "home")
+        #expect(homeOnly.circularItem?.isResumable == false)
+
+        #expect(HomeWidgetRenderData.empty.circularItem == nil)
+    }
 }

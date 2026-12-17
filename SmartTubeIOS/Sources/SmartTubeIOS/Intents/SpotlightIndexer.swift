@@ -9,10 +9,10 @@ private let spotlightLog = Logger(subsystem: appSubsystem, category: "Spotlight"
 
 // MARK: - SpotlightIndexer
 //
-// Puts recently watched videos, Watch Later/queue items and subscribed channels into
-// system search (Spotlight). Tapping a result opens the app with a
+// Puts recently watched videos, Continue Watching items, Watch Later/queue items and
+// subscribed channels into system search (Spotlight). Tapping a result opens the app with a
 // CSSearchableItemActionType user activity whose identifier ("video:ID" / "channel:ID" /
-// "watchlater:ID" / "queue:ID") maps to a SmartTubeRoute.
+// "watchlater:ID" / "queue:ID" / "continue:ID") maps to a SmartTubeRoute.
 //
 // Indexing is incremental: the ids already indexed are remembered, so a launch only adds
 // what is new (and downloads only those thumbnails) and removes what dropped out.
@@ -25,12 +25,15 @@ public final class SpotlightIndexer {
     static let channelsDomain = "com.void.smarttube.channels"
     static let watchLaterDomain = "com.void.smarttube.watchlater"
     static let queueDomain = "com.void.smarttube.queue"
+    static let continueWatchingDomain = "com.void.smarttube.continuewatching"
     static let maxHistoryItems = 50
     static let maxChannelItems = 300
     static let maxWatchLaterItems = 100
     static let maxQueueItems = 100
+    static let maxContinueWatchingItems = ContinueWatchingBuilder.maxItems
 
     private let defaults: UserDefaults
+    private var continueWatchingTask: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -48,6 +51,12 @@ public final class SpotlightIndexer {
 
     /// Keeps the newest `maxHistoryItems` watched videos indexed. Empty clears them all
     /// (history cleared or turned off).
+    ///
+    /// Also drives the Continue Watching domain (see `syncContinueWatchingFromStores`):
+    /// AppEntry already calls this on local-history changes, on `historyState` changes and
+    /// on sign-out (passing no videos when history is off), so Continue Watching clearing
+    /// stays consistent with history sync without new call sites. Incognito plays are never
+    /// recorded into `LocalWatchHistoryStore`, so they never reach either domain.
     public func syncHistory(_ videos: [Video]) {
         let top = Array(videos.filter { !$0.isShort }.prefix(Self.maxHistoryItems))
         sync(
@@ -57,6 +66,46 @@ public final class SpotlightIndexer {
                     id: "video:\(video.id)", title: video.title, detail: video.channelTitle,
                     thumbnail: video.thumbnailURL, keywords: [video.channelTitle])
             })
+        scheduleContinueWatchingSync(historyEnabled: !videos.isEmpty)
+    }
+
+    /// Keeps up to `maxContinueWatchingItems` resumable videos indexed under
+    /// `continue:ID` identifiers. Pass an empty list to clear (history off/cleared,
+    /// sign-out — mirroring `syncHistory`).
+    public func syncContinueWatching(_ items: [ContinueWatchingItem]) {
+        let top = Array(items.prefix(Self.maxContinueWatchingItems))
+        sync(
+            domain: Self.continueWatchingDomain, key: "spotlight.indexedContinueWatching",
+            items: top.map { item in
+                Item(
+                    id: SpotlightRouteIdentifier.continueWatchingIdentifier(forVideoID: item.video.id),
+                    title: item.video.title, detail: item.video.channelTitle,
+                    thumbnail: item.video.thumbnailURL,
+                    keywords: [item.video.channelTitle, "Continue Watching"])
+            })
+    }
+
+    /// Joins the local watch-history entries with saved resume positions (the same
+    /// stores behind the Continue Watching shelf) and refreshes its Spotlight entries.
+    public func syncContinueWatchingFromStores() async {
+        let entries = LocalWatchHistoryStore.shared.entries
+        let states = await VideoStateStore.shared.inProgress(limit: Self.maxContinueWatchingItems)
+        guard !Task.isCancelled else { return }
+        let items = ContinueWatchingBuilder.build(
+            entries: entries, states: states, limit: Self.maxContinueWatchingItems)
+        syncContinueWatching(items)
+    }
+
+    private func scheduleContinueWatchingSync(historyEnabled: Bool) {
+        continueWatchingTask?.cancel()
+        continueWatchingTask = nil
+        guard historyEnabled else {
+            syncContinueWatching([])
+            return
+        }
+        continueWatchingTask = Task { [weak self] in
+            await self?.syncContinueWatchingFromStores()
+        }
     }
 
     /// Keeps up to `maxWatchLaterItems` Watch Later videos indexed. Pass an empty list on
