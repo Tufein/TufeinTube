@@ -21,6 +21,8 @@ private final class SpyDelegate: SponsorBlockDelegate {
     var playbackEndCalled = false
     var showControlsCalled = false
     var snapCalled: Double? = nil
+    /// Strong reference so SponsorBlockSkipManager's weak `player` stays alive in tests.
+    let retainedPlayer = AVPlayer()
 
     init(sponsorBlockEnabled: Bool = true) {
         var s = AppSettings()
@@ -146,5 +148,134 @@ struct SponsorBlockSkipManagerTests {
         #expect(manager.sponsorSegments.isEmpty)
         #expect(manager.currentToastSegment == nil)
         #expect(manager.isSkippingSegment == false)
+        #expect(manager.activeSkipEnd == nil)
+    }
+
+    // MARK: - 6. Auto-skip undo + report parity (PL-07)
+
+    @MainActor
+    private func makeSkipManager(
+        segments: [SponsorSegment]
+    ) -> (SponsorBlockSkipManager, SpyDelegate) {
+        let manager = SponsorBlockSkipManager()
+        let delegate = SpyDelegate()
+        manager.delegate = delegate
+        manager.player = delegate.retainedPlayer
+        manager.sponsorSegments = segments
+        var settings = AppSettings()
+        settings.sponsorBlockEnabled = true
+        settings.sponsorBlockActions[.sponsor] = .skip
+        delegate.settings = settings
+        return (manager, delegate)
+    }
+
+    @Test("auto-skip populates recentAutoSkip and activeSkipEnd for undo")
+    @MainActor func autoSkipPopulatesRecentAutoSkip() {
+        let seg = SponsorSegment(start: 10, end: 30, category: .sponsor)
+        let (manager, delegate) = makeSkipManager(segments: [seg])
+        withExtendedLifetime(delegate) {
+            let triggered = manager.checkSponsorSkip(at: 15)
+            #expect(triggered == true)
+            #expect(manager.recentAutoSkip == seg)
+            #expect(manager.activeSkipEnd == 30)
+            #expect(manager.currentToastSegment == nil)
+        }
+    }
+
+    @Test("undoAutoSkip seeks back to segment start and clears recentAutoSkip")
+    @MainActor func undoAutoSkipSeeksBack() {
+        let seg = SponsorSegment(start: 10, end: 30, category: .sponsor)
+        let (manager, delegate) = makeSkipManager(segments: [seg])
+        withExtendedLifetime(delegate) {
+            manager.checkSponsorSkip(at: 15)
+            #expect(manager.recentAutoSkip == seg)
+
+            manager.undoAutoSkip()
+
+            #expect(manager.recentAutoSkip == nil)
+            #expect(manager.activeSkipEnd == 30, "undo keeps the in-flight guard until segment end")
+            #expect(delegate.seekCalled == 10)
+            #expect(manager.isSkippingSegment == true, "undo must not clear the in-flight guard")
+        }
+    }
+
+    @Test("re-checking at the undone position does not re-trigger a skip")
+    @MainActor func recheckAfterUndoDoesNotReskip() {
+        let seg = SponsorSegment(start: 10, end: 30, category: .sponsor)
+        let (manager, delegate) = makeSkipManager(segments: [seg])
+        withExtendedLifetime(delegate) {
+            manager.checkSponsorSkip(at: 15)
+            manager.undoAutoSkip()
+            #expect(manager.recentAutoSkip == nil)
+
+            // Simulate the time observer re-checking once playback resumes inside
+            // the undone segment: activeSkipEnd must suppress an immediate re-skip.
+            let triggered = manager.checkSponsorSkip(at: 10)
+            #expect(triggered == true)
+            #expect(manager.recentAutoSkip == nil)
+            #expect(manager.activeSkipEnd == 30)
+
+            // Once playback reaches the segment end, the guard clears normally.
+            manager.checkSponsorSkip(at: 30)
+            #expect(manager.activeSkipEnd == nil)
+        }
+    }
+
+    @Test("undoAutoSkip is a no-op when nothing was auto-skipped")
+    @MainActor func undoWithoutRecentIsNoOp() {
+        let (manager, delegate) = makeSkipManager(segments: [])
+        withExtendedLifetime(delegate) {
+            manager.undoAutoSkip()
+            #expect(manager.recentAutoSkip == nil)
+            #expect(delegate.seekCalled == nil)
+        }
+    }
+
+    @Test("reportIncorrectSegment returns false for a segment with no apiUUID")
+    @MainActor func reportWithoutUUIDReturnsFalse() async {
+        let manager = SponsorBlockSkipManager()
+        let seg = SponsorSegment(start: 10, end: 30, category: .sponsor, apiUUID: nil)
+        #expect(await manager.reportIncorrectSegment(seg) == false)
+    }
+
+    @Test("reportIncorrectSegment forwards apiUUID to the injected reporter")
+    @MainActor func reportForwardsUUID() async {
+        let spy = ReportSpy()
+        let manager = SponsorBlockSkipManager()
+        manager.reportIncorrectHandler = { uuid in await spy.record(uuid) }
+        let seg = SponsorSegment(start: 10, end: 30, category: .sponsor, apiUUID: "uuid-abc")
+
+        let result = await manager.reportIncorrectSegment(seg)
+
+        #expect(result == true)
+        #expect(await spy.uuids == ["uuid-abc"])
+    }
+
+    @Test("reportIncorrectSegment returns false when no reporter is injected")
+    @MainActor func reportWithoutHandlerReturnsFalse() async {
+        let manager = SponsorBlockSkipManager()
+        let seg = SponsorSegment(start: 10, end: 30, category: .sponsor, apiUUID: "uuid-abc")
+        #expect(await manager.reportIncorrectSegment(seg) == false)
+    }
+
+    @Test("reset() also clears recentAutoSkip")
+    @MainActor func resetClearsRecentAutoSkip() {
+        let seg = SponsorSegment(start: 10, end: 30, category: .sponsor)
+        let (manager, delegate) = makeSkipManager(segments: [seg])
+        withExtendedLifetime(delegate) {
+            manager.checkSponsorSkip(at: 15)
+            #expect(manager.recentAutoSkip == seg)
+            manager.reset()
+            #expect(manager.recentAutoSkip == nil)
+        }
+    }
+}
+
+private actor ReportSpy {
+    private(set) var uuids: [String] = []
+
+    func record(_ uuid: String) -> Bool {
+        uuids.append(uuid)
+        return true
     }
 }

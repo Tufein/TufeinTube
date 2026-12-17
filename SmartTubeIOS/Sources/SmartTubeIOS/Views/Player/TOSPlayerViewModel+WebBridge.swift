@@ -130,6 +130,11 @@ extension TOSPlayerViewModel {
             #endif
             if playerState == .playing {
                 notePlaybackPlayingForBackgroundForcePlay()
+                // Some resumes happen through the embed's own controls (not play()),
+                // which resets playbackRate; re-apply the effective saved speed.
+                if abs(settings.playbackSpeed - 1.0) > 0.001 {
+                    setPlaybackRate(settings.playbackSpeed)
+                }
                 CFNotificationCenterPostNotification(
                     CFNotificationCenterGetDarwinNotifyCenter(),
                     CFNotificationName("com.void.smarttube.tosplayer.playing" as CFString),

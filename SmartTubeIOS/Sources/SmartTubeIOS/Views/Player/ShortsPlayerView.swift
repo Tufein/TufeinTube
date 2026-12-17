@@ -332,6 +332,25 @@ public struct ShortsPlayerView: View {
                     break
                 }
             }
+            // Keep Shorts playback policy and SponsorBlock decisions in sync with
+            // live Settings changes instead of the settings snapshot from onAppear.
+            .onChange(of: store.settings.loopEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.autoplayEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.shuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.queueRepeatMode) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.queueShuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockActions) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockMinSegmentDuration) { _, _ in
+                vm.updateSettings(store.settings)
+            }
+            .onChange(of: store.settings.sponsorBlockExcludedChannels) { _, _ in
+                vm.updateSettings(store.settings)
+            }
+            .onChange(of: store.settings.playbackSpeed) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.preferredQuality) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.incognitoModeEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
             #if os(iOS)
             .onChange(of: vm.playerState) { _, newState in
                 if newState == .ended {

@@ -56,12 +56,15 @@ final class AudioTrackManager {
     }
 
     /// Switches to `track`, or resets to the HLS default when `nil`.
-    /// Persists the language code in `AppSettings`.
+    /// Persists the language code in `AppSettings` unless `persistPreference` is false
+    /// (used when re-applying an external Settings change).
     /// For the YT-EXT-AUDIO-CONTENT-ID HLS path (no audioSelectionGroup), fires
     /// onHLSLanguageChange so the caller can reload the AVPlayerItem with the right language.
-    func selectAudioTrack(_ track: AudioTrack?) {
+    func selectAudioTrack(_ track: AudioTrack?, persistPreference: Bool = true) {
         selectedAudioTrack = track
-        delegate?.settings.preferredAudioLanguage = track?.languageCode
+        if persistPreference {
+            delegate?.settings.preferredAudioLanguage = track?.languageCode
+        }
         if let group = audioSelectionGroup {
             guard let item = player.currentItem else { return }
             if let track, let option = audioOptionsByID[track.id] {
@@ -242,32 +245,8 @@ final class AudioTrackManager {
             self.availableAudioTracks = tracks
 
             let preferred = self.delegate?.settings.preferredAudioLanguage
-            let autoSelect: AudioTrack? = {
-                if let lang = preferred {
-                    if lang == "original" {
-                        return tracks.first(where: \.isOriginal) ?? tracks.first
-                    }
-                    if let exact = tracks.first(where: { $0.languageCode == lang }) { return exact }
-                    let base = lang.components(separatedBy: "-").first ?? lang
-                    return tracks.first(where: { $0.languageCode.hasPrefix(base) })
-                        ?? tracks.first(where: \.isOriginal)
-                }
-                for deviceLang in Locale.preferredLanguages {
-                    if let exact = tracks.first(where: { $0.languageCode == deviceLang }) { return exact }
-                    let base = deviceLang.components(separatedBy: "-").first ?? deviceLang
-                    if let match = tracks.first(where: { $0.languageCode.hasPrefix(base) }) { return match }
-                }
-                if let original = tracks.first(where: \.isOriginal) { return original }
-                let englishPrefixes = ["en-", "en_"]
-                if let english = tracks.first(where: { $0.languageCode == "en" })
-                    ?? tracks.first(where: { lang in
-                        englishPrefixes.contains(where: { lang.languageCode.hasPrefix($0) })
-                    })
-                {
-                    return english
-                }
-                return tracks.first
-            }()
+            let autoSelect = Self.preferredTrack(
+                from: tracks, preferred: preferred, deviceLanguages: Locale.preferredLanguages)
             self.selectedAudioTrack = autoSelect
             if let autoSelect, let option = optionMap[autoSelect.id] {
                 item.select(option, in: group)
@@ -276,5 +255,39 @@ final class AudioTrackManager {
                 "Audio tracks: \(tracks.map(\.name).joined(separator: ", ")) — auto-selected: \(autoSelect?.name ?? "default")"
             )
         }
+    }
+
+    /// Pure auto-selection waterfall shared by `loadAudioTracks` and live
+    /// preference re-application (Settings change while a video is playing).
+    static func preferredTrack(
+        from tracks: [AudioTrack],
+        preferred: String?,
+        deviceLanguages: [String] = Locale.preferredLanguages
+    ) -> AudioTrack? {
+        guard !tracks.isEmpty else { return nil }
+        if let lang = preferred, !lang.isEmpty {
+            if lang == "original" {
+                return tracks.first(where: \.isOriginal) ?? tracks.first
+            }
+            if let exact = tracks.first(where: { $0.languageCode == lang }) { return exact }
+            let base = lang.components(separatedBy: "-").first ?? lang
+            return tracks.first(where: { $0.languageCode.hasPrefix(base) })
+                ?? tracks.first(where: \.isOriginal)
+        }
+        for deviceLang in deviceLanguages {
+            if let exact = tracks.first(where: { $0.languageCode == deviceLang }) { return exact }
+            let base = deviceLang.components(separatedBy: "-").first ?? deviceLang
+            if let match = tracks.first(where: { $0.languageCode.hasPrefix(base) }) { return match }
+        }
+        if let original = tracks.first(where: \.isOriginal) { return original }
+        let englishPrefixes = ["en-", "en_"]
+        if let english = tracks.first(where: { $0.languageCode == "en" })
+            ?? tracks.first(where: { lang in
+                englishPrefixes.contains(where: { lang.languageCode.hasPrefix($0) })
+            })
+        {
+            return english
+        }
+        return tracks.first
     }
 }

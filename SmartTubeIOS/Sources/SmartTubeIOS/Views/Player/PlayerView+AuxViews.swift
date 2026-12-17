@@ -317,18 +317,23 @@ import AVKit
 
 /// Wraps `AVRoutePickerView` (the iOS AirPlay button) in a SwiftUI-compatible view.
 struct AirPlayRoutePickerView: UIViewRepresentable {
+    /// Caller-supplied accessibility identifier set directly on the underlying
+    /// `AVRoutePickerView` (SwiftUI's modifier would land on the wrapper instead).
+    var accessibilityIdentifier: String = "player.airPlayButton"
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
         picker.tintColor = .white
         picker.activeTintColor = UIColor.systemBlue
-        // Set the identifier directly on the UIKit view so XCUITest can find it.
-        // The SwiftUI `.accessibilityIdentifier()` modifier applies to the hosting
-        // wrapper view, not to AVRoutePickerView itself.
-        picker.accessibilityIdentifier = "player.airPlayButton"
+        picker.accessibilityIdentifier = accessibilityIdentifier
         picker.isAccessibilityElement = true
         picker.accessibilityTraits = [.button]
         return picker
     }
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+        if uiView.accessibilityIdentifier != accessibilityIdentifier {
+            uiView.accessibilityIdentifier = accessibilityIdentifier
+        }
+    }
 }
 #endif

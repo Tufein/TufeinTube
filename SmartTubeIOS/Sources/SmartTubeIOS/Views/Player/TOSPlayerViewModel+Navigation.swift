@@ -213,9 +213,10 @@ extension TOSPlayerViewModel {
     func fetchRelatedVideos() async {
         let videoId = videoId
         let cached = await VideoPreloadCache.shared.consume(videoId: videoId)
+        applyDeArrowBranding(cached.deArrowBranding)
         if let cachedNextInfo = cached.nextInfo {
             let isStale = cached.staleFields.contains(.nextInfo)
-            relatedVideos = filter(cachedNextInfo.relatedVideos, videoId: videoId)
+            relatedVideos = await enrichWithCachedDeArrow(filter(cachedNextInfo.relatedVideos, videoId: videoId))
             chapters = cachedNextInfo.chapters
             applyWatchMetadata(cachedNextInfo)
             tosLog.notice(
@@ -227,11 +228,15 @@ extension TOSPlayerViewModel {
                 guard let self else { return }
                 guard let fresh = try? await self.api.fetchNextInfo(videoId: videoId) else { return }
                 await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
+                let updated = await MainActor.run {
+                    self.filter(fresh.relatedVideos, videoId: videoId)
+                }
+                let enriched = await self.enrichWithCachedDeArrow(updated)
                 await MainActor.run {
-                    let updated = self.filter(fresh.relatedVideos, videoId: videoId)
-                    tosLog.notice("[navigation] revalidated — \(updated.count) related video(s) for \(videoId)")
-                    if !updated.isEmpty { self.relatedVideos = updated }
-                    self.chapters = fresh.chapters
+                    let freshChapters = fresh.chapters
+                    tosLog.notice("[navigation] revalidated — \(enriched.count) related video(s) for \(videoId)")
+                    if !enriched.isEmpty { self.relatedVideos = enriched }
+                    self.chapters = freshChapters
                     self.applyWatchMetadata(fresh)
                 }
             }
@@ -244,7 +249,7 @@ extension TOSPlayerViewModel {
             return
         }
         await VideoPreloadCache.shared.store(nextInfo: fresh, for: videoId)
-        relatedVideos = filter(fresh.relatedVideos, videoId: videoId)
+        relatedVideos = await enrichWithCachedDeArrow(filter(fresh.relatedVideos, videoId: videoId))
         chapters = fresh.chapters
         applyWatchMetadata(fresh)
         tosLog.notice(
@@ -261,8 +266,20 @@ extension TOSPlayerViewModel {
         guard let result = try? await api.search(query: videoTitle) else { return }
         let videos = filter(result.videos, videoId: videoId)
         guard !videos.isEmpty else { return }
-        relatedVideos = Array(videos.prefix(25))
+        relatedVideos = await enrichWithCachedDeArrow(Array(videos.prefix(25)))
         tosLog.notice("[navigation] search fallback — \(self.relatedVideos.count) video(s)")
+    }
+
+    /// Attaches cache-backed DeArrow branding to related `Video` copies using a
+    /// single non-mutating cache read (no per-card network fetches).
+    private func enrichWithCachedDeArrow(_ videos: [Video]) async -> [Video] {
+        guard !videos.isEmpty else { return videos }
+        let brandings = await VideoPreloadCache.shared.cachedDeArrowBrandings(for: videos.map(\.id))
+        guard !brandings.isEmpty else { return videos }
+        return videos.map { video in
+            guard let branding = brandings[video.id] else { return video }
+            return DeArrowPresentation.applying(branding, to: video)
+        }
     }
 
     /// Copies the authoritative `/next` metadata into the vm. Only fills gaps:

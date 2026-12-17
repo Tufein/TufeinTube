@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import SmartTubeIOSCore
+
 #if !os(tvOS)
 @testable import SmartTubeIOS
 #endif
@@ -479,6 +480,34 @@ struct ShortsWatchHistoryTransitionTests {
 
         let entry = LocalWatchHistoryStore.shared.entries.first { $0.video.id == videoId }
         #expect(entry != nil)
+        #expect(entry?.video.isShort == true)
+    }
+
+    @Test("transitionWatchHistory records real Short metadata for local history")
+    func transitionRecordsRealMetadata() {
+        let suite = "ShortsHistoryMetadata-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            Issue.record("Unable to create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let local = LocalWatchHistoryStore(defaults: defaults)
+        let mute = ShortsMutePreferenceStore(defaults: defaults)
+        let vm = ShortsEmbedPlayerViewModel(api: InnerTubeAPI(), mutePreferenceStore: mute, historyStore: local)
+        var settings = AppSettings()
+        settings.historyState = .enabled
+        vm.updateSettings(settings)
+        let video = Video(
+            id: "short-real-1", title: "Actual Short Title", channelTitle: "Actual Channel",
+            channelId: "UC-actual", thumbnailURL: URL(string: "https://i.ytimg.com/vi/short-real-1/hq.jpg"),
+            isShort: true)
+        vm.transitionWatchHistory(to: video.id, videoMetadata: video)
+
+        let entry = local.entries.first { $0.video.id == video.id }
+        #expect(entry?.video.title == "Actual Short Title")
+        #expect(entry?.video.channelTitle == "Actual Channel")
+        #expect(entry?.video.channelId == "UC-actual")
+        #expect(entry?.video.thumbnailURL?.absoluteString == "https://i.ytimg.com/vi/short-real-1/hq.jpg")
         #expect(entry?.video.isShort == true)
     }
 }

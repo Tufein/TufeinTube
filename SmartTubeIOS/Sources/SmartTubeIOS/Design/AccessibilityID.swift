@@ -154,6 +154,31 @@ public enum AccessibilityID {
         public static let emptyState = "settings.blockedKeywords.emptyState"
     }
 
+    public enum Player {
+        public static let skipToast = "player.skipToast"
+        public static let undoAutoSkipToast = "player.undoAutoSkipToast"
+        public static let reportSegmentButton = "player.reportSegmentButton"
+    }
+
+    public enum TOSPlayer {
+        public static let airPlayButton = "tosPlayer.airPlayButton"
+        public static let speedMenuCustomRow = "tosPlayer.speedMenu.customRow"
+        public static let speedEditor = "tosPlayer.speedEditor"
+        public static let speedEditorAddField = "tosPlayer.speedEditor.addField"
+        public static let speedEditorAddButton = "tosPlayer.speedEditor.addButton"
+        public static let speedEditorError = "tosPlayer.speedEditor.error"
+        public static let fatalErrorBanner = "tosPlayer.fatalErrorBanner"
+        public static let fatalErrorCloseButton = "tosPlayer.fatalErrorCloseButton"
+
+        public static func speedEditorRemoveButton(_ speed: Double) -> String {
+            "tosPlayer.speedEditor.remove.\(String(format: "%.2f", speed))"
+        }
+    }
+
+    public enum Shorts {
+        public static let muteButton = "shorts.muteButton"
+    }
+
     public enum CustomSpeeds {
         public static let addField = "settings.customSpeeds.addField"
         public static let addButton = "settings.customSpeeds.addButton"

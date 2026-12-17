@@ -68,6 +68,22 @@ extension ShortsPlayerView {
                 }
                 .accessibilityIdentifier("shorts.backButton")
                 Spacer()
+                #if os(iOS)
+                // Mute/unmute toggle — persists across Shorts and is honored
+                // after the muted autoplay bootstrap (PL-08).
+                Button {
+                    vm.toggleMuted()
+                } label: {
+                    Image(systemName: vm.isMuted ? AppSymbol.mute : AppSymbol.volumeUp)
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .padding(12)
+                        .background(.black.opacity(0.4))
+                        .clipShape(Circle())
+                }
+                .accessibilityIdentifier(AccessibilityID.Shorts.muteButton)
+                .accessibilityLabel(vm.isMuted ? "Unmute" : "Mute")
+                #endif
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)

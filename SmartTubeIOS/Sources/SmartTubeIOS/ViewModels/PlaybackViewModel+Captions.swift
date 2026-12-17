@@ -28,8 +28,23 @@ extension PlaybackViewModel {
         if let match = tracks.first(where: { $0.languageCode == code })
             ?? tracks.first(where: { $0.languageCode.hasPrefix(base) })
         {
+            guard selectedCaption?.id != match.id else { return }
             captionsManager.selectCaption(match, currentTime: currentTime)
         }
         // No match: leave captions off rather than forcing a wrong language.
+    }
+
+    /// Re-applies a live Settings change to `preferredCaptionLanguage` for the
+    /// already-loaded video. Clearing the preference turns captions off.
+    func reapplyCaptionPreferenceIfChanged(from previous: String?) {
+        guard previous != settings.preferredCaptionLanguage else { return }
+        guard let code = settings.preferredCaptionLanguage, !code.isEmpty else {
+            if selectedCaption != nil {
+                captionsManager.selectCaption(nil, currentTime: currentTime)
+            }
+            return
+        }
+        guard !availableCaptions.isEmpty else { return }
+        autoApplyCaptionPreference(tracks: availableCaptions)
     }
 }

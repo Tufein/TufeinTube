@@ -18,9 +18,9 @@ public protocol SponsorBlockDelegate: AnyObject {
 
 // MARK: - SponsorBlockSkipManager
 
-/// Owns `sponsorSegments`, `currentToastSegment`, and `isSkippingSegment`.
-/// Called from the PlaybackViewModel time observer; all logic migrated from
-/// PlaybackViewModel+SponsorBlock.swift.
+/// Owns `sponsorSegments`, `currentToastSegment`, `recentAutoSkip`, and
+/// `isSkippingSegment`. Called from the PlaybackViewModel time observer; logic
+/// parity with TOSPlayerViewModel+SponsorBlock.swift (auto-skip undo + report).
 @MainActor
 @Observable
 public final class SponsorBlockSkipManager {
@@ -29,6 +29,14 @@ public final class SponsorBlockSkipManager {
 
     public var sponsorSegments: [SponsorSegment] = []
     public var currentToastSegment: SponsorSegment? = nil
+    /// The segment an auto-skip most recently jumped past, while its
+    /// "Skipped — Undo" toast is visible. Cleared after a few seconds or
+    /// immediately by `undoAutoSkip()`.
+    public var recentAutoSkip: SponsorSegment?
+    /// End time of the segment most recently auto-skipped. While `time < activeSkipEnd`
+    /// the decision engine treats a skip as in-progress, so undoing back to the segment
+    /// start does not immediately re-trigger an auto-skip (mirrors TOS `activeSkipEnd`).
+    public private(set) var activeSkipEnd: Double?
     /// True while a SponsorBlock auto-skip seek is in-flight. Guards against the
     /// periodic time observer re-triggering before the seek completes.
     public private(set) var isSkippingSegment: Bool = false
@@ -37,6 +45,11 @@ public final class SponsorBlockSkipManager {
 
     @ObservationIgnored public weak var delegate: (any SponsorBlockDelegate)?
     @ObservationIgnored public var player: AVPlayer?
+    /// Reports a segment's SponsorBlock `apiUUID` and returns whether the vote
+    /// was accepted. Injected by PlaybackViewModel so Core remains independent of
+    /// transport choices while tests can stub the network.
+    @ObservationIgnored public var reportIncorrectHandler: (@Sendable (String) async -> Bool)?
+    @ObservationIgnored private var undoAutoSkipDismissTask: Task<Void, Never>?
 
     // MARK: - Init
 
@@ -47,6 +60,10 @@ public final class SponsorBlockSkipManager {
     public func reset() {
         sponsorSegments = []
         currentToastSegment = nil
+        recentAutoSkip = nil
+        activeSkipEnd = nil
+        undoAutoSkipDismissTask?.cancel()
+        undoAutoSkipDismissTask = nil
         isSkippingSegment = false
     }
 
@@ -57,6 +74,7 @@ public final class SponsorBlockSkipManager {
     /// Returns true if an auto-seek was triggered.
     @discardableResult
     public func checkSponsorSkip(at time: TimeInterval) -> Bool {
+        if let end = activeSkipEnd, time >= end { activeSkipEnd = nil }
         guard let delegate else {
             currentToastSegment = nil
             return false
@@ -66,7 +84,7 @@ public final class SponsorBlockSkipManager {
             at: time,
             segments: sponsorSegments,
             settings: delegate.settings,
-            isSkipInProgress: isSkippingSegment,
+            isSkipInProgress: isSkippingSegment || activeSkipEnd != nil,
             duration: effectiveDuration
         )
         switch decision {
@@ -80,9 +98,11 @@ public final class SponsorBlockSkipManager {
             currentToastSegment = nil
             delegate.handlePlaybackEnd()
             return true
-        case .skip(let target, _):
+        case .skip(let target, let segment):
             currentToastSegment = nil
             isSkippingSegment = true
+            activeSkipEnd = segment.end
+            showUndoAutoSkipToast(for: segment)
             guard let player else { return true }
             player.seek(
                 to: CMTime(seconds: target, preferredTimescale: 600),
@@ -113,5 +133,38 @@ public final class SponsorBlockSkipManager {
         }
         delegate?.seek(to: seg.end)
         delegate?.showControls()
+    }
+
+    /// Seeks back to the start of the most recently auto-skipped segment and
+    /// dismisses the undo toast. `isSkippingSegment` is intentionally left
+    /// untouched: once the undone seek lands inside the segment, the decision
+    /// engine's in-progress guard prevents an immediate re-skip.
+    public func undoAutoSkip() {
+        guard let segment = recentAutoSkip else { return }
+        recentAutoSkip = nil
+        undoAutoSkipDismissTask?.cancel()
+        undoAutoSkipDismissTask = nil
+        delegate?.seek(to: segment.start)
+    }
+
+    /// Reports a segment as incorrect to SponsorBlock. Returns false without a
+    /// network call for synthetic segments with no `apiUUID` or when no reporter
+    /// has been injected.
+    public func reportIncorrectSegment(_ segment: SponsorSegment) async -> Bool {
+        guard let uuid = segment.apiUUID, !uuid.isEmpty, let report = reportIncorrectHandler else {
+            return false
+        }
+        return await report(uuid)
+    }
+
+    private func showUndoAutoSkipToast(for segment: SponsorSegment) {
+        recentAutoSkip = segment
+        undoAutoSkipDismissTask?.cancel()
+        undoAutoSkipDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            guard let self, self.recentAutoSkip == segment else { return }
+            self.recentAutoSkip = nil
+        }
     }
 }

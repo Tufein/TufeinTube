@@ -51,6 +51,24 @@ enum TOSPlayerError: Equatable {
         default: return false
         }
     }
+
+    /// Localized user-facing message for fatal errors. Nil for non-fatal errors
+    /// (YouTube's own error surface remains authoritative for those).
+    var fatalMessage: String? {
+        guard isFatal else { return nil }
+        switch self {
+        case .embeddingDisabled:
+            return String(localized: "This video can't be played here.", bundle: .module)
+        case .notFound:
+            return String(localized: "This video isn't available.", bundle: .module)
+        case .webViewLoadFailed:
+            return String(localized: "Couldn't load this video.", bundle: .module)
+        case .signInRequired:
+            return String(localized: "YouTube asked to sign in before playing this video.", bundle: .module)
+        case .iframeError:
+            return String(localized: "This video can't be played right now.", bundle: .module)
+        }
+    }
 }
 
 // MARK: - TOSPlayerViewModel
@@ -68,6 +86,23 @@ enum TOSPlayerError: Equatable {
 final class TOSPlayerViewModel: NSObject {
 
     // MARK: - Public state
+
+    /// Last rate sent to the embedded <video> via `setPlaybackRate` (diagnostics/tests).
+    private(set) var lastRequestedPlaybackRate: Double?
+    /// Persisted DeArrow branding resolved from VideoPreloadCache for this video.
+    var deArrowBranding: DeArrowService.BrandingInfo?
+    /// Community title when DeArrow is enabled and a cached override exists.
+    var displayTitle: String {
+        DeArrowPresentation.displayTitle(
+            originalTitle: videoTitle, branding: deArrowBranding, enabled: settings.deArrowEnabled)
+    }
+    /// Community thumbnail when DeArrow is enabled and a timestamp exists;
+    /// otherwise the original thumbnail URL.
+    var displayThumbnailURL: URL? {
+        DeArrowPresentation.thumbnailURL(
+            videoId: videoId, branding: deArrowBranding, enabled: settings.deArrowEnabled)
+            ?? thumbnailURL
+    }
 
     var playerState: YTPlayerState = .unstarted
     var currentTime: Double = 0
@@ -603,12 +638,26 @@ final class TOSPlayerViewModel: NSObject {
         var effective = newSettings
         effective.playbackSpeed = newSettings.playbackSpeed(forChannelId: channelId)
         settings = effective
-        if abs(previousEffectiveSpeed - effective.playbackSpeed) > 0.001,
-            playerState == .playing || playerState == .buffering
-        {
-            setPlaybackRate(effective.playbackSpeed)
+        if abs(previousEffectiveSpeed - effective.playbackSpeed) > 0.001 {
+            applyEffectivePlaybackRate()
         }
         refreshIdleTimerForPlayback()
+    }
+
+    /// Pushes the effective playback speed into the embed even while paused/
+    /// ready — not only during active playback — so a resume keeps the chosen
+    /// rate instead of falling back to 1×. Skips ended videos (next play/ready
+    /// reapplies the saved preference).
+    private func applyEffectivePlaybackRate() {
+        guard playerState != .ended else { return }
+        setPlaybackRate(settings.playbackSpeed)
+    }
+
+    /// Stores the cache-backed DeArrow branding for this video. `displayTitle`
+    /// and `displayThumbnailURL` honor the live `deArrowEnabled` setting.
+    func applyDeArrowBranding(_ branding: DeArrowService.BrandingInfo?) {
+        guard let branding else { return }
+        deArrowBranding = branding
     }
 
     /// Keeps the screen awake while playing when "Keep Screen On While Playing" is
@@ -709,6 +758,9 @@ final class TOSPlayerViewModel: NSObject {
                 "play",
                 "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.play();}return {found: !!v, iframes: ifr, paused: v ? v.paused : null};})();"
             )
+            // Re-assert the user's effective speed on every resume, not just at
+            // the initial "ready" event (the embed can reset/vary playbackRate).
+            self.setPlaybackRate(self.settings.playbackSpeed)
             // Defense-in-depth: a late-landing pause (e.g. WebKit stall handling or a
             // delayed pauseAllMediaPlayback) can still clobber the resume a few
             // hundred ms later. Verify playback stuck and re-assert play only if this
@@ -843,6 +895,7 @@ final class TOSPlayerViewModel: NSObject {
     }
 
     func setPlaybackRate(_ rate: Double) {
+        lastRequestedPlaybackRate = rate
         eval(
             "setPlaybackRate(\(rate))",
             "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.playbackRate=\(rate);}return {found: !!v, iframes: ifr, playbackRate: v ? v.playbackRate : null};})();"

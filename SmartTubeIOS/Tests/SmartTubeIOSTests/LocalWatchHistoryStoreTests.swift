@@ -77,4 +77,28 @@ struct LocalWatchHistoryStoreTests {
         #expect(store.videos.first?.title == "Title a")
         #expect(store.videos.first?.notInterestedToken == nil)
     }
+
+    @Test("re-recording with real metadata upgrades a placeholder entry")
+    func recordUpgradesPlaceholderMetadata() {
+        let (store, defaults, suite) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let placeholder = Video(id: "short-1", title: "", channelTitle: "", isShort: true)
+        store.record(placeholder)
+        let real = Video(
+            id: "short-1", title: "Real Short Title", channelTitle: "Real Channel",
+            channelId: "UC-real", thumbnailURL: URL(string: "https://example.com/thumb.jpg"), isShort: true)
+        store.record(real)
+        let entry = store.entries.first { $0.video.id == "short-1" }
+        #expect(entry?.video.title == "Real Short Title")
+        #expect(entry?.video.channelTitle == "Real Channel")
+        #expect(entry?.video.channelId == "UC-real")
+        #expect(entry?.video.thumbnailURL?.absoluteString == "https://example.com/thumb.jpg")
+
+        // A later partial record preserves existing non-empty display fields.
+        store.record(Video(id: "short-1", title: "", channelTitle: "", isShort: true))
+        let preserved = store.entries.first { $0.video.id == "short-1" }
+        #expect(preserved?.video.title == "Real Short Title")
+        #expect(preserved?.video.channelTitle == "Real Channel")
+        #expect(preserved?.video.thumbnailURL?.absoluteString == "https://example.com/thumb.jpg")
+    }
 }

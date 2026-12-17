@@ -270,7 +270,7 @@ struct TOSWatchPageView: View {
             } else if isUpcomingVideo {
                 upcomingBadge
             }
-            Text(vm?.videoTitle ?? currentVideo.title)
+            Text(vm?.displayTitle ?? currentVideo.title)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(3)
@@ -1169,9 +1169,16 @@ private extension TOSWatchPageView {
     // MARK: Related row
 
     func relatedRow(_ related: Video) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        let deArrowEnabled = store.settings.deArrowEnabled
+        let displayTitle = DeArrowPresentation.displayTitle(
+            originalTitle: related.title, deArrowTitle: related.deArrowTitle, enabled: deArrowEnabled)
+        let displayThumbnail =
+            DeArrowPresentation.thumbnailURL(
+                videoId: related.id, timestamp: related.deArrowThumbnailTimestamp, enabled: deArrowEnabled)
+            ?? related.thumbnailURL
+        return HStack(alignment: .top, spacing: 10) {
             ThumbnailFillView(
-                primaryURL: related.thumbnailURL ?? related.highQualityThumbnailURL,
+                primaryURL: displayThumbnail ?? related.highQualityThumbnailURL,
                 fallbackURLs: related.thumbnailFallbackURLs
             )
             .frame(width: 148, height: 83)
@@ -1195,7 +1202,7 @@ private extension TOSWatchPageView {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(related.title)
+                Text(displayTitle)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(2)

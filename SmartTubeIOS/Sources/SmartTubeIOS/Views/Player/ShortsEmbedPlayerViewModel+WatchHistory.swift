@@ -24,7 +24,7 @@ extension ShortsEmbedPlayerViewModel {
     /// session for `newVideoId`. Must be called BEFORE `loadShort(video:)` resets
     /// `currentTime`/`duration`/`videoId` to the new Short's (zeroed) values — see
     /// Task 7, Step 3.
-    func transitionWatchHistory(to newVideoId: String) {
+    func transitionWatchHistory(to newVideoId: String, videoMetadata: Video? = nil) {
         guard HistoryRecordingPolicy.allowsRecording(settings: settings) else {
             // VX-01: global incognito / history disabled — drop any previous session
             // without flushing and never open a new one.
@@ -40,8 +40,9 @@ extension ShortsEmbedPlayerViewModel {
         tracker.setHistorySuppressed(false)
         // #150 parity: record the Short in on-device history when history is allowed
         // (skip standby pre-warm VMs that haven't been promoted to playback).
-        // channelId is still the outgoing Short here — cleared until saveProgress.
-        recordLocalHistoryIfAllowed(videoId: newVideoId, channelIdOverride: nil)
+        // The real Short metadata (title/channel/thumbnail/id) is supplied by loadShort
+        // so the history card isn't a blank "Short" placeholder.
+        recordLocalHistoryIfAllowed(videoId: newVideoId, videoMetadata: videoMetadata)
         let outgoingVideoId = videoId
         let flush = tracker.transition(
             to: newVideoId, cpn: InnerTubeAPI.generateCPN(),
@@ -77,7 +78,8 @@ extension ShortsEmbedPlayerViewModel {
         }
         // Covers a standby VM that was promoted via activate() without a fresh
         // transitionWatchHistory() call.
-        recordLocalHistoryIfAllowed(videoId: videoId, channelIdOverride: channelId)
+        recordLocalHistoryIfAllowed(
+            videoId: videoId, channelIdOverride: channelId, videoMetadata: currentVideoMetadata)
         let pos = currentTime
         let dur = duration
         Task {
@@ -87,14 +89,26 @@ extension ShortsEmbedPlayerViewModel {
     }
 
     /// Records the currently playing Short in the local watch-history store.
-    /// Standby pre-warm VMs are skipped until promoted.
-    func recordLocalHistoryIfAllowed(videoId: String, channelIdOverride: String?) {
+    /// Standby pre-warm VMs are skipped until promoted. Uses the real Short
+    /// metadata when available so LocalWatchHistoryStore doesn't end up with a
+    /// placeholder title.
+    func recordLocalHistoryIfAllowed(
+        videoId: String, channelIdOverride: String? = nil, videoMetadata: Video? = nil
+    ) {
         guard HistoryRecordingPolicy.allowsLocalHistory(settings: settings) else { return }
         guard !isStandby, !videoId.isEmpty else { return }
-        LocalWatchHistoryStore.shared.record(
-            Video(
-                id: videoId, title: "Short", channelTitle: "", channelId: channelIdOverride,
-                isShort: true))
+        var record: Video
+        if let metadata = videoMetadata, metadata.id == videoId {
+            record = metadata
+        } else {
+            record = Video(
+                id: videoId, title: "", channelTitle: "", channelId: channelIdOverride, isShort: true)
+        }
+        if record.channelId == nil, let channelIdOverride, !channelIdOverride.isEmpty {
+            record.channelId = channelIdOverride
+        }
+        record.isShort = true
+        historyStore.record(record)
     }
 }
 #endif  // !os(tvOS)

@@ -108,6 +108,8 @@ public struct TOSPlayerView: View {
     /// Drives `chaptersOverlay` (see moreButton's Chapters row) — same rationale as
     /// showCommentsSheet above (#10).
     @State private var showChaptersSheet = false
+    /// Drives the custom playback-speed editor overlay opened from the speed Menu.
+    @State private var showSpeedEditor = false
     /// Feedback alert for "Report Incorrect Segment" (#67) on either SponsorBlock toast.
     @State private var reportSegmentAlert: DownloadAlertItem?
 
@@ -483,6 +485,18 @@ public struct TOSPlayerView: View {
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                                 .animation(.easeOut(duration: 0.2), value: showChaptersSheet)
                         }
+
+                        // MARK: Custom speed editor (VX-06, opened from speed menu)
+                        if showSpeedEditor {
+                            TOSSpeedEditorOverlay(vm: vm) { showSpeedEditor = false }
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .animation(.easeOut(duration: 0.2), value: showSpeedEditor)
+                        }
+
+                        // MARK: Fatal error banner (local surface; RootView owns fallback routing)
+                        if let error = vm.playerError, let message = error.fatalMessage {
+                            fatalErrorBanner(message: message)
+                        }
                     }
                     .playerSizing(watchPage: watchPageLayout)
                     #if os(iOS)
@@ -549,9 +563,13 @@ public struct TOSPlayerView: View {
                     isLandscapeLocked || store.settings.landscapeAlwaysPlay || physicallyLandscape
                 #endif
             }
-            // VX-06 / PL-04: propagate live settings changes (audio-only, custom
-            // speeds, preferred audio/caption, caption style, fade-out, etc.)
-            // into the TOS view model without re-opening the player.
+            // VX-06 / PL-04 / W2: propagate live settings changes into the TOS view
+            // model without re-opening the player. The embedded IFrame controls
+            // quality, audio tracks and captions itself, so audio/caption/caption-style
+            // hooks only keep vm.settings current (they are intentionally not claimed
+            // as playback features for TOS). Speed, DeArrow display, SponsorBlock
+            // decisions, loop/queue/autoplay policy, PiP/background flags and history
+            // policy are honored by the TOS pipeline.
             .onChange(of: store.settings.audioOnlyMode) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.preferredAudioLanguage) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.preferredCaptionLanguage) { _, _ in vm.updateSettings(store.settings) }
@@ -564,6 +582,22 @@ public struct TOSPlayerView: View {
             .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.hidePlayerTopControls) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.hideSponsorToasts) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.pipEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.backgroundPlaybackEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.loopEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.autoplayEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.shuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.queueShuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.queueRepeatMode) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockActions) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockMinSegmentDuration) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockExcludedChannels) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.preferredQuality) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.rememberQualityPerChannel) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.channelPreferredQualities) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.deArrowEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.keepScreenOnEnabled) { _, _ in vm.updateSettings(store.settings) }
             // Pause the embedded <video> element when this view leaves the hierarchy.
             //
             // On macOS: fires on Esc or fallback — always pause + checkpoint.
@@ -748,6 +782,13 @@ public struct TOSPlayerView: View {
                         vm.isPictureInPictureActive ? Text("Exit Picture in Picture") : Text("Picture in Picture"))
                 }
 
+                // AirPlay route picker (ECO-04) — reuses the shared AVRoutePickerView
+                // wrapper with a TOS-specific accessibility identifier so it cannot
+                // collide with the AVPlayer button's `player.airPlayButton` id.
+                AirPlayRoutePickerView(accessibilityIdentifier: AccessibilityID.TOSPlayer.airPlayButton)
+                    .frame(width: 36, height: 36)
+                    .accessibilityLabel("AirPlay")
+
                 // Landscape lock — lets the user force landscape playback without
                 // disabling their device's portrait orientation lock. Ported from
                 // PlayerView+ControlElements.swift (the old AVPlayer pipeline) —
@@ -807,14 +848,22 @@ public struct TOSPlayerView: View {
                 Button {
                     store.settings.setPlaybackSpeed(speed, forChannelId: vm.channelId)
                     vm.applyPlaybackSpeed(speed)
+                    vm.updateSettings(store.settings)
                 } label: {
                     if abs(vm.settings.playbackSpeed - speed) < 0.01 {
-                        Label(speedLabel(for: speed), systemImage: "checkmark")
+                        Label(speedLabel(for: speed), systemImage: AppSymbol.checkmark)
                     } else {
                         Text(speedLabel(for: speed))
                     }
                 }
             }
+            Divider()
+            Button {
+                showSpeedEditor = true
+            } label: {
+                Label("Custom Speed…", systemImage: AppSymbol.sliderHorizontal)
+            }
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.speedMenuCustomRow)
         } label: {
             Text(speedLabel(for: vm.settings.playbackSpeed))
                 .font(.system(size: 15, weight: .semibold))
@@ -831,6 +880,36 @@ public struct TOSPlayerView: View {
 
     private func speedLabel(for speed: Double) -> String {
         PlaybackSpeedFormatter.label(for: speed)
+    }
+
+    /// Local fatal-error surface for the TOS player. Routing/fallback remains owned
+    /// by RootView; this only makes the failure legible when TOS stays on screen.
+    private func fatalErrorBanner(message: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.78)
+                .ignoresSafeArea()
+            VStack(spacing: 12) {
+                Image(systemName: AppSymbol.warning)
+                    .font(.title2)
+                    .foregroundStyle(.yellow)
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                Button("Close") {
+                    #if os(iOS)
+                    tosState.stop()
+                    #else
+                    onFallback()
+                    #endif
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier(AccessibilityID.TOSPlayer.fatalErrorCloseButton)
+            }
+            .padding(24)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.fatalErrorBanner)
     }
 
     // MARK: - More menu (Like/Dislike, Sleep Timer, Share, Comments)

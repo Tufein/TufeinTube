@@ -48,4 +48,26 @@ extension PlaybackViewModel {
     func reloadHLSItemH264Capped(seekTo time: TimeInterval) async {
         await qualityManager.reloadHLSItemH264Capped(seekTo: time)
     }
+
+    /// Re-applies a live Settings change to the default quality preference on the
+    /// current HLS item via ABR hints (no item replacement). No-op while loading
+    /// or for items without HLS manifest; per-video picks are unaffected.
+    func applyPreferredQualityHintIfChanged(from previous: AppSettings.VideoQuality) {
+        guard previous != settings.preferredQuality,
+            currentVideo != nil,
+            !isLoading,
+            player.currentItem != nil
+        else { return }
+        guard let item = player.currentItem else { return }
+        if let maxH = settings.preferredQuality.maxHeight {
+            let height = CGFloat(maxH)
+            item.preferredMaximumResolution = CGSize(width: height * 4, height: height)
+            item.preferredPeakBitRate = peakBitRate(for: maxH)
+            qualityLog.notice("[quality] live preferredQuality change → \(maxH)p ABR hints applied")
+        } else {
+            item.preferredMaximumResolution = .zero
+            item.preferredPeakBitRate = 0
+            qualityLog.notice("[quality] live preferredQuality change → Auto ABR hints cleared")
+        }
+    }
 }

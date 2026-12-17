@@ -334,6 +334,9 @@ public final class TOSPlayerStateStore {
         vm?.pause()
         vm?.saveProgress()
         vm?.clearNowPlayingInfo()
+        // Cancel in-flight fetches, release the idle-timer assertion, and stop any
+        // lingering PiP before dropping the last reference to the view model.
+        vm?.cancel()
         vm?.onPlayNext = nil
         vm?.onPlayPrevious = nil
         vm = nil

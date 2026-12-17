@@ -470,6 +470,29 @@ public actor VideoPreloadCache {
         touch(videoId)
     }
 
+    // MARK: - Non-mutating cache reads
+
+    /// Returns cached DeArrow branding for `videoId` without touching LRU
+    /// order, disk, or the network. Stale values are returned (SWR-eligible) so
+    /// list/card surfaces can display them without triggering a fetch per card.
+    public func cachedDeArrowBranding(for videoId: String) -> DeArrowService.BrandingInfo? {
+        guard !DebugFlags.cachingDisabled else { return nil }
+        return deArrowCache[videoId]?.value
+    }
+
+    /// Batch form of `cachedDeArrowBranding(for:)` — one actor hop for a list of
+    /// related videos, still with zero mutation/network side effects.
+    public func cachedDeArrowBrandings(for videoIds: [String]) -> [String: DeArrowService.BrandingInfo] {
+        guard !DebugFlags.cachingDisabled else { return [:] }
+        var result: [String: DeArrowService.BrandingInfo] = [:]
+        for videoId in videoIds {
+            if let branding = deArrowCache[videoId]?.value {
+                result[videoId] = branding
+            }
+        }
+        return result
+    }
+
     /// Stores the WKWebView-extracted HLS master manifest URL for a video.
     /// TTL matches the `expire=` lifetime of signed manifest URLs (~6h) with a 2h safety margin.
     /// NOT subject to consume() eviction — survives across multiple load() calls.

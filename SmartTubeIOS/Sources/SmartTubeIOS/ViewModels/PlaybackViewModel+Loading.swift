@@ -41,6 +41,7 @@ extension PlaybackViewModel {
         // Cancel any previous in-flight load so we never have two concurrent API
         // fetches for the same (or different) video running at the same time.
         loadTask?.cancel()
+        cancelAudioOnlyTransition()
         #if canImport(WebKit)
         // fix10: preserve the pre-warm task when the same video is re-tapped after stop().
         // racePathB will await earlyTask.value and get the result when extraction completes
@@ -155,6 +156,7 @@ extension PlaybackViewModel {
         currentTime = 0
         duration = 0
         error = nil
+        audioOnlyItemActive = false
         playerInfo = nil
         controlsVisible = false
         controlsTimer?.cancel()
@@ -163,6 +165,7 @@ extension PlaybackViewModel {
         chapters = []
         captionsManager.reset()
         audioManager.reset()
+        sponsorBlockManager.reset()
         endCards = []
 
         // Push the currently playing video onto the history stack before switching
@@ -1196,6 +1199,7 @@ extension PlaybackViewModel {
             }
         }
         player.pause()
+        cancelAudioOnlyTransition()
         // fix12: Do NOT call player.replaceCurrentItem(with: nil) — keep the AVPlayerItem
         // alive so load() can detect and reuse it if the same video is re-opened within
         // a short window. Saves the ~1.27s exhaustiveRetry race for hot same-video replays.

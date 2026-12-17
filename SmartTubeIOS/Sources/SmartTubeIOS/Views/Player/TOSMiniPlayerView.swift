@@ -18,6 +18,16 @@ import SmartTubeIOSCore
 struct TOSMiniPlayerView: View {
     @Environment(TOSPlayerStateStore.self) private var tosState
 
+    /// DeArrow-aware title/thumbnail fall back to the raw Video metadata when
+    /// the view model has no cached community override (or DeArrow is off).
+    private var displayTitle: String {
+        tosState.vm?.displayTitle ?? tosState.currentVideo?.title ?? ""
+    }
+
+    private var displayThumbnailURL: URL? {
+        tosState.vm?.displayThumbnailURL ?? tosState.currentVideo?.thumbnailURL
+    }
+
     var body: some View {
         // Read the PiP flag here in body so Observation tracks it and SwiftUI
         // re-invokes TOSMiniPlayerLayerView.updateUIView when PiP ends (the closure
@@ -68,7 +78,7 @@ struct TOSMiniPlayerView: View {
                                 .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
                         )
                         .accessibilityHidden(true)
-                    } else if let thumb = tosState.currentVideo?.thumbnailURL {
+                    } else if let thumb = displayThumbnailURL {
                         AsyncImage(url: thumb) { phase in
                             switch phase {
                             case .success(let image):
@@ -86,7 +96,7 @@ struct TOSMiniPlayerView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(tosState.currentVideo?.title ?? "")
+                        Text(displayTitle)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .foregroundStyle(.primary)
@@ -138,7 +148,7 @@ struct TOSMiniPlayerView: View {
     /// Keeps YouTube's embedded controls (and its play/pause button) hidden.
     @ViewBuilder
     private func miniPlayerArtwork() -> some View {
-        if let thumb = tosState.currentVideo?.thumbnailURL {
+        if let thumb = displayThumbnailURL {
             AsyncImage(url: thumb) { phase in
                 if case .success(let image) = phase {
                     image.resizable().scaledToFill()

@@ -732,34 +732,90 @@ extension PlayerView {
             Spacer()
             HStack {
                 Spacer()
-                if let seg = vm.currentToastSegment {
-                    Button("Skip \(seg.category.displayName)") {
-                        vm.skipToastSegment()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(seg.category.color)
-                    #if os(tvOS)
-                    // When the skip-toast button is focused, D-pad left/right must still
-                    // seek. Without this modifier the move event is consumed by the button
-                    // and the ConditionalMoveCommand on the player body never fires
-                    // (it is intentionally disabled while the toast is active so that the
-                    // focus engine can see the button). Adding onMoveCommand here gives
-                    // the button a way to pass the direction through to seeking.
-                    .onMoveCommand { direction in
-                        switch direction {
-                        case .left: vm.seekRelative(seconds: -Double(store.settings.seekBackSeconds))
-                        case .right: vm.seekRelative(seconds: Double(store.settings.seekForwardSeconds))
-                        default: break
+                if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings) {
+                    VStack(alignment: .trailing, spacing: 8) {
+                        if let seg = vm.recentAutoSkip {
+                            undoAutoSkipToast(seg)
+                        }
+                        if let seg = vm.currentToastSegment {
+                            skipToast(seg)
                         }
                     }
-                    .focused($skipToastButtonFocused)
-                    #endif
                     .padding()
                     .transition(.move(edge: .trailing))
                 }
             }
         }
         .animation(.easeInOut, value: vm.currentToastSegment?.id)
+        .animation(.easeInOut, value: vm.recentAutoSkip?.id)
+    }
+
+    private func skipToast(_ seg: SponsorSegment) -> some View {
+        HStack(spacing: 8) {
+            reportSegmentButton(seg)
+            Button("Skip \(seg.category.displayName)") {
+                vm.skipToastSegment()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(seg.category.color)
+            #if os(tvOS)
+            // When the skip-toast button is focused, D-pad left/right must still
+            // seek. Without this modifier the move event is consumed by the button
+            // and the ConditionalMoveCommand on the player body never fires
+            // (it is intentionally disabled while the toast is active so that the
+            // focus engine can see the button). Adding onMoveCommand here gives
+            // the button a way to pass the direction through to seeking.
+            .onMoveCommand { direction in
+                switch direction {
+                case .left:
+                    vm.seekRelative(seconds: -Double(store.settings.seekBackSeconds))
+                case .right:
+                    vm.seekRelative(seconds: Double(store.settings.seekForwardSeconds))
+                default:
+                    break
+                }
+            }
+            .focused($skipToastButtonFocused)
+            #endif
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Player.skipToast)
+    }
+
+    private func undoAutoSkipToast(_ seg: SponsorSegment) -> some View {
+        HStack(spacing: 8) {
+            reportSegmentButton(seg)
+            Button("Skipped \(seg.category.displayName) — Undo") {
+                vm.undoAutoSkip()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(seg.category.color)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Player.undoAutoSkipToast)
+    }
+
+    private func reportSegmentButton(_ seg: SponsorSegment) -> some View {
+        Button {
+            reportSegment(seg)
+        } label: {
+            Image(systemName: AppSymbol.flag)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("Report Incorrect Segment")
+        .accessibilityIdentifier(AccessibilityID.Player.reportSegmentButton)
+    }
+
+    private func reportSegment(_ seg: SponsorSegment) {
+        Task { @MainActor in
+            let ok = await vm.reportIncorrectSegment(seg)
+            sponsorReportAlertItem = DownloadAlertItem(
+                title: ok ? "Reported" : "Could Not Report",
+                message: ok
+                    ? "Thanks for the feedback — this segment has been reported to SponsorBlock."
+                    : "The report couldn't be sent. Please try again later."
+            )
+        }
     }
 
     // Returns true when the error is an IP/VPN block (APIError.ipBlocked).

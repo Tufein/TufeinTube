@@ -29,5 +29,24 @@ final class TOSPlayerStateStoreTests: XCTestCase {
         store.stop()  // must not crash when vm is already nil
         XCTAssertNil(store.vm)
     }
+
+    func testStop_CancelsInFlightViewModelTasks() throws {
+        let store = TOSPlayerStateStore()
+        let video = Video(id: "testCancelId", title: "Test", channelTitle: "Test Channel")
+        store.play(video: video, api: InnerTubeAPI())
+        let vm = try XCTUnwrap(store.vm)
+        let task = Task {
+            while !Task.isCancelled {
+                await Task.yield()
+            }
+        }
+        vm.sponsorTask = task
+
+        store.stop()
+
+        XCTAssertTrue(task.isCancelled)
+        XCTAssertNil(store.vm)
+        XCTAssertEqual(store.presentation, .hidden)
+    }
 }
 #endif

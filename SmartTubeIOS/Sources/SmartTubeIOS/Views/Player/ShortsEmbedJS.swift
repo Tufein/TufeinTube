@@ -223,10 +223,22 @@ enum ShortsEmbedJS {
 
                 if (!_autoUnmuted && !video.paused && t > 0.1) {
                     _autoUnmuted = true;
-                    video.muted = false;
-                    var ytPlayer = document.getElementById('movie_player');
-                    if (ytPlayer && typeof ytPlayer.unMute === 'function') { ytPlayer.unMute(); }
-                    postMsg({type: 'autoUnmuted', t: t, muted: video.muted});
+                    if (window.__tufeinPrefersMuted === true) {
+                        // Honor a persisted Shorts mute preference set via the
+                        // native mute toggle — do not auto-unmute after the
+                        // muted autoplay bootstrap.
+                        video.muted = true;
+                        var ytPlayer = document.getElementById('movie_player');
+                        if (ytPlayer && typeof ytPlayer.mute === 'function') { ytPlayer.mute(); }
+                        postMsg({type: 'autoMuteHonored', t: t, muted: video.muted});
+                    } else {
+                        video.muted = false;
+                        var ytPlayerUnmute = document.getElementById('movie_player');
+                        if (ytPlayerUnmute && typeof ytPlayerUnmute.unMute === 'function') {
+                            ytPlayerUnmute.unMute();
+                        }
+                        postMsg({type: 'autoUnmuted', t: t, muted: video.muted});
+                    }
                 }
 
                 postMsg({type: 'tick', t: t, state: s});

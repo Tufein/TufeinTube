@@ -156,6 +156,11 @@ enum AppSymbol {
     static let download = "arrow.down.to.line"
     static let watchLater = "clock.badge"
     static let audioOnly = "waveform.circle"
+    static let flag = "flag"
+    static let minusCircle = "minus.circle"
+    static let mute = "speaker.slash.fill"
+    static let volumeUp = "speaker.wave.2.fill"
+    static let sliderHorizontal = "slider.horizontal.3"
 
     // MARK: - Status / info
     static let warning = "exclamationmark.triangle.fill"

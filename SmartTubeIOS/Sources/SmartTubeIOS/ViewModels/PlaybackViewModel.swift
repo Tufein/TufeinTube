@@ -105,6 +105,11 @@ public final class PlaybackViewModel {
         get { sponsorBlockManager.currentToastSegment }
         set { sponsorBlockManager.currentToastSegment = newValue }
     }
+    /// The segment most recently auto-skipped, while its undo toast is visible.
+    public internal(set) var recentAutoSkip: SponsorSegment? {
+        get { sponsorBlockManager.recentAutoSkip }
+        set { sponsorBlockManager.recentAutoSkip = newValue }
+    }
     public internal(set) var availableCaptions: [CaptionTrack] {
         get { captionsManager.availableCaptions }
         set { captionsManager.availableCaptions = newValue }
@@ -200,6 +205,9 @@ public final class PlaybackViewModel {
     /// `true` when an actual audio-only AVPlayerItem (not HLS) is the current item.
     /// Used by `toggleAudioOnlyLive` to decide whether to reload HLS on turn-off.
     var audioOnlyItemActive: Bool = false
+    /// In-flight live audio-only stream swap (cancelled/epoch-guarded on rapid toggles).
+    var audioOnlyTransitionTask: Task<Void, Never>?
+    var audioOnlyTransitionEpoch: Int = 0
 
     // MARK: - Captions (forwarded to CaptionsManager)
     // MARK: - Audio tracks (forwarded to AudioTrackManager)
@@ -546,6 +554,9 @@ public final class PlaybackViewModel {
         // Wire delegates (self is now fully initialised).
         sbm.delegate = self
         sbm.player = player
+        sbm.reportIncorrectHandler = { [sponsorBlock] uuid in
+            await sponsorBlock.reportIncorrect(uuid: uuid)
+        }
         aqm.delegate = self
         atm.delegate = self
 
@@ -576,8 +587,18 @@ public final class PlaybackViewModel {
     public var currentVideoId: String? { currentVideo?.id }
 
     public func updateSettings(_ newSettings: AppSettings) {
+        let previous = settings
+        let previousAudioOnly = isAudioOnlyMode
         baseSettings = newSettings
         syncEffectiveSettings()
+        if isAudioOnlyMode != previousAudioOnly {
+            applyAudioOnlyChangeIfNeeded(from: previousAudioOnly)
+        }
+        reapplyCaptionPreferenceIfChanged(from: previous.preferredCaptionLanguage)
+        reapplyAudioPreferenceIfChanged(from: previous.preferredAudioLanguage)
+        applyPreferredQualityHintIfChanged(from: previous.preferredQuality)
+        applyCachedDeArrowIfNewlyEnabled(previousEnabled: previous.deArrowEnabled)
+        tracker.setHistorySuppressed(!HistoryRecordingPolicy.allowsRecording(settings: settings))
     }
 
     /// Recomputes `settings` for the current video's channel from the raw
@@ -596,6 +617,22 @@ public final class PlaybackViewModel {
             if player.rate != rate {
                 player.rate = rate
             }
+        }
+    }
+
+    private func applyAudioOnlyChangeIfNeeded(from previousAudioOnly: Bool) {
+        guard isAudioOnlyMode != previousAudioOnly else { return }
+        guard currentVideo != nil, playerInfo != nil, player.currentItem != nil, !isLoading else { return }
+        applyAudioOnlyModeChange(isAudioOnlyMode, seekTo: currentTime)
+    }
+
+    private func applyCachedDeArrowIfNewlyEnabled(previousEnabled: Bool) {
+        guard !previousEnabled, settings.deArrowEnabled, let videoId = currentVideo?.id else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard let branding = await VideoPreloadCache.shared.cachedDeArrowBranding(for: videoId) else { return }
+            guard let video = self.currentVideo, video.id == videoId else { return }
+            self.currentVideo = DeArrowPresentation.applying(branding, to: video)
         }
     }
 }

@@ -805,6 +805,24 @@ extension PlayerView {
         .onChange(of: store.settings.channelPreferredQualities) { _, _ in vm.updateSettings(store.settings) }
         .onChange(of: store.settings.sleepTimerFadeOutEnabled) { _, _ in vm.updateSettings(store.settings) }
         .onChange(of: store.settings.holdForSpeedRate) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.backgroundPlaybackEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.incognitoModeEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.sponsorBlockEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.sponsorBlockActions) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.sponsorBlockMinSegmentDuration) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.sponsorBlockExcludedChannels) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.loopEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.autoplayEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.shuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.queueShuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.queueRepeatMode) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.preferredQuality) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.deArrowEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .onChange(of: store.settings.pipEnabled) { _, _ in vm.updateSettings(store.settings) }
+        .alert(item: $sponsorReportAlertItem) { item in
+            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+        }
         #if os(iOS)
         // Create the PiP controller the first time the player actually starts
         // playing — AVPlayer must have a ready item for isPictureInPicturePossible

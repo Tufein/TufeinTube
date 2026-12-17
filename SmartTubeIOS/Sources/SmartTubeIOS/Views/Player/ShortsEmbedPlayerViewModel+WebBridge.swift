@@ -103,6 +103,13 @@ extension ShortsEmbedPlayerViewModel {
                 CFNotificationName("com.void.smarttube.shortsplayer.ready" as CFString),
                 nil, nil, true
             )
+            // Honor the persisted mute preference after the muted autoplay
+            // bootstrap. When unmuted (default), JS's existing auto-unmute
+            // handles it; when muted, set the iframe preference flag now so the
+            // auto-unmute poll does not unmute the Short.
+            if isMuted {
+                applyMutedPreferenceToWebView()
+            }
             // Kick off SponsorBlock segment loading for this Short — parity with
             // TOSPlayerViewModel+WebBridge.swift's "ready" case.
             sponsorTask?.cancel()
@@ -128,10 +135,11 @@ extension ShortsEmbedPlayerViewModel {
                 break
             }
             if playerState == .paused {
+                showEmbedControls()
                 showControls()
                 cancelControlsHide()
                 shortsLog.notice(
-                    "[\(self.logTag, privacy: .public)] [ytCallback] stateChange → paused videoId=\(self.videoId, privacy: .public)"
+                    "[\(self.logTag, privacy: .public)] [ytCallback] stateChange → paused — showEmbedControls + showControls called videoId=\(self.videoId, privacy: .public)"
                 )
                 CFNotificationCenterPostNotification(
                     CFNotificationCenterGetDarwinNotifyCenter(),
@@ -139,6 +147,9 @@ extension ShortsEmbedPlayerViewModel {
                     nil, nil, true
                 )
             } else {
+                if playerState == .playing {
+                    hideEmbedControls()
+                }
                 shortsLog.notice(
                     "[\(self.logTag, privacy: .public)] [ytCallback] stateChange → \(raw) videoId=\(self.videoId, privacy: .public)"
                 )
@@ -177,6 +188,14 @@ extension ShortsEmbedPlayerViewModel {
             let stillMuted = (json["muted"] as? Bool) ?? true
             shortsLog.notice(
                 "[\(self.logTag, privacy: .public)] [ytCallback] 🔊 auto-unmuted at t=\(unmutedAt, format: .fixed(precision: 2))s — video.muted now \(stillMuted, privacy: .public) videoId=\(self.videoId, privacy: .public)"
+            )
+
+        case "autoMuteHonored":
+            // Persisted mute preference kept the Short muted after the muted
+            // autoplay bootstrap (PL-08).
+            let mutedAt = (json["t"] as? Double) ?? -1
+            shortsLog.notice(
+                "[\(self.logTag, privacy: .public)] [ytCallback] 🔇 mute preference honored at t=\(mutedAt, format: .fixed(precision: 2))s — video stayed muted videoId=\(self.videoId, privacy: .public)"
             )
 
         case "tick":

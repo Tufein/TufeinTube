@@ -115,6 +115,22 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     /// swipe) and `saveProgress()` (called on dismiss) — see
     /// ShortsEmbedPlayerViewModel+WatchHistory.swift, Task 7.
     let tracker: WatchtimeTracker
+    /// Persisted mute preference (PL-08), injectable for tests.
+    let mutePreferenceStore: ShortsMutePreferenceStore
+    /// Local watch-history store (injectable so tests don't touch `.shared`).
+    let historyStore: LocalWatchHistoryStore
+    /// Metadata of the Short currently loaded (kept for local history recording).
+    private(set) var currentVideoMetadata: Video?
+
+    // MARK: - Mute preference
+    //
+    // The embed always bootstraps muted for autoplay; after start, the persisted
+    // preference is honored via `applyMutedPreferenceToWebView()` + JS flag.
+
+    var isMuted: Bool {
+        get { mutePreferenceStore.isMuted }
+        set { mutePreferenceStore.isMuted = newValue }
+    }
 
     // MARK: - Internal
 
@@ -155,9 +171,15 @@ final class ShortsEmbedPlayerViewModel: NSObject {
 
     // MARK: - Init
 
-    init(api: InnerTubeAPI) {
+    init(
+        api: InnerTubeAPI,
+        mutePreferenceStore: ShortsMutePreferenceStore = .shared,
+        historyStore: LocalWatchHistoryStore = .shared
+    ) {
         self.api = api
         self.tracker = WatchtimeTracker(api: api)
+        self.mutePreferenceStore = mutePreferenceStore
+        self.historyStore = historyStore
         ShortsEmbedPlayerViewModel.nextInstanceId += 1
         self.instanceId = ShortsEmbedPlayerViewModel.nextInstanceId
 
@@ -240,7 +262,11 @@ final class ShortsEmbedPlayerViewModel: NSObject {
 
     /// Called from `ShortsPlayerView.onAppear`. Mirrors `TOSPlayerViewModel.updateSettings(_:)`.
     func updateSettings(_ newSettings: AppSettings) {
+        let previousSpeed = settings.playbackSpeed
         settings = newSettings
+        if abs(previousSpeed - newSettings.playbackSpeed) > 0.001, isReady, !isStandby {
+            setPlaybackRate(newSettings.playbackSpeed)
+        }
     }
 
     // MARK: - Loading
@@ -251,7 +277,8 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     /// spike. Resets all per-video `@Observable` state before loading, per the design
     /// spec's Data Flow section.
     func loadShort(video: Video) {
-        transitionWatchHistory(to: video.id)
+        transitionWatchHistory(to: video.id, videoMetadata: video)
+        currentVideoMetadata = video
 
         sponsorTask?.cancel()
         sponsorTask = nil
@@ -505,6 +532,30 @@ final class ShortsEmbedPlayerViewModel: NSObject {
             "setPlaybackRate(\(rate))",
             "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.playbackRate=\(rate);}return {found: !!v, iframes: ifr, playbackRate: v ? v.playbackRate : null};})();"
         )
+    }
+
+    // MARK: - Mute bridge (PL-08)
+
+    /// Sets and persists the Shorts mute preference, then applies it to the embed.
+    func setMuted(_ muted: Bool) {
+        mutePreferenceStore.setMuted(muted)
+        applyMutedPreferenceToWebView()
+        shortsLog.notice("[\(self.logTag, privacy: .public)] [mute] setMuted=\(muted, privacy: .public)")
+    }
+
+    func toggleMuted() {
+        setMuted(!isMuted)
+    }
+
+    /// Pushes the persisted mute preference into the embedded `<video>` /
+    /// `movie_player` and records the preference flag inside the iframe so the
+    /// JS poll auto-unmute honors it after the muted autoplay bootstrap.
+    func applyMutedPreferenceToWebView() {
+        let muted = isMuted
+        let flag = muted ? "true" : "false"
+        let js =
+            "(function(){window.__tufeinPrefersMuted=\(flag);var v=document.querySelector('video');if(v){v.muted=\(flag);}var p=document.getElementById('movie_player');if(p){if(\(flag)&&typeof p.mute==='function'){p.mute();}else if(!\(flag)&&typeof p.unMute==='function'){p.unMute();}}return {found: !!v, muted: v?v.muted:null, prefMuted: window.__tufeinPrefersMuted};})();"
+        eval(muted ? "setMuted(on)" : "setMuted(off)", js)
     }
 
     // MARK: - Private helpers
