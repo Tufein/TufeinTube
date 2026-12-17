@@ -309,241 +309,277 @@ public struct TOSPlayerView: View {
         }
         #endif
         return AnyView(
-            GeometryReader { geo in
-                let watchPageLayout: Bool = {
-                    #if os(iOS)
-                    geo.size.width <= geo.size.height && verticalSizeClass != .compact
-                    #else
-                    false
-                    #endif
-                }()
-                let gesturePolicy = GesturePolicy(settings: store.settings)
-                VStack(spacing: 0) {
-                    ZStack(alignment: .topLeading) {
-                        // Full-bleed black background. `.ignoresSafeArea()` is applied to
-                        // this layer (and to the WKWebView layer below) individually —
-                        // NOT to the GeometryReader itself — so `geo.safeAreaInsets`
-                        // continues to report the real device insets (status bar /
-                        // Dynamic Island / home indicator), and non-ignoring children
-                        // below (topRightControls, backButton, sponsorToast) are laid
-                        // out with their origin already past that inset. topRightControls
-                        // additionally adds `geo.safeAreaInsets.top` to clear macOS's
-                        // titlebar chrome (see backButton's doc comment for why iOS must
-                        // NOT do the same). (Mirrors the working pattern in
-                        // PlayerView+Lifecycle.swift's playerContentView.)
-                        Color.black.ignoresSafeArea()
-
-                        // MARK: WKWebView layer
-                        // Defer the IFrame load until the WKWebView is actually in a visible
-                        // window. The cover-present animation that brings the TOS player onto
-                        // screen (triggered by the --uitesting-deeplink-video arg) sets the
-                        // WKWebView's document.hidden=true while it animates in. YouTube's
-                        // player-config check has a 5s server-side timeout; if the page is
-                        // still hidden when the check runs, it times out → error 153 every
-                        // time. Waiting for the window-ready callback ensures the IFrame loads
-                        // against a visible page.
-                        #if os(iOS)
-                        YouTubeWebPlayerView(
-                            webView: vm.webView,
-                            isPictureInPictureActive: { vm.isPictureInPictureActive },
-                            onWindowReady: { [weak vm = vm] in
-                                vm?.startIfNeededWhenWindowReady()
-                            }
-                        )
-                        .ignoresSafeArea()
-                        #else
-                        YouTubeWebPlayerView(
-                            webView: vm.webView,
-                            onWindowReady: { [weak vm = vm] in
-                                vm?.startIfNeededWhenWindowReady()
-                            }
-                        )
-                        .ignoresSafeArea()
-                        #endif
-
-                        #if os(iOS)
-                        // Keep WebKit visible for YouTube's player checks, but cover its
-                        // white startup paints with a video-appropriate background.
-                        if !vm.isReady {
-                            Color.black
-                                .ignoresSafeArea()
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                        #endif
-
-                        #if os(macOS)
-                        // MARK: Top-right control cluster — more menu (like/dislike, sleep
-                        // timer, share) + playback speed picker. See topRightControls for why
-                        // these are native Menus rather than ports of the standard player's
-                        // custom overlay views. On iOS both live in the back-button row
-                        // instead (see backButton()) — there's no on-screen back button here
-                        // to anchor them to on macOS.
-                        if InterfaceClutterPolicy.showsPlayerTopControls(settings: store.settings) {
-                            topRightControls(topInset: geo.safeAreaInsets.top, vm: vm)
-                        }
-                        #endif
-
-                        #if os(iOS)
-                        // MARK: Swipe-left/right navigation overlay (iOS only)
-                        // Mirrors PlayerSwipeGestureOverlay's left/right behaviour for the
-                        // AVPlayer pipeline. Restricted to the top portion of the screen so
-                        // YouTube's own bottom scrubber/control-bar drags are unaffected.
-                        TOSSwipeNavigationOverlay(
-                            onSwipeLeft: { vm.playNext() },
-                            onSwipeRight: { vm.playPrevious() },
-                            onVerticalDragChanged: { isLeftHalf, translationY, viewHeight in
-                                handleVerticalDrag(
-                                    isLeftHalf: isLeftHalf, translationY: translationY, viewHeight: viewHeight)
-                            },
-                            onVerticalDragEnded: {
-                                endVerticalDrag()
-                            },
-                            onEdgeSwipeExit: {
-                                // #328: distinct from the back button's minimize() — this
-                                // matches the mini-player's ✕ (tosState.stop()), fully
-                                // ending playback rather than continuing it in the background.
-                                tosState.stop()
-                            },
-                            onDoubleTap: { normalizedX in
-                                handleDoubleTap(normalizedX: normalizedX, policy: gesturePolicy, vm: vm)
-                            },
-                            onLongPressStart: {
-                                handleHoldSpeedStart(policy: gesturePolicy, vm: vm)
-                            },
-                            onLongPressEnd: {
-                                handleHoldSpeedEnd(vm: vm)
-                            },
-                            doubleTapEnabled: gesturePolicy.doubleTapSeekEnabled,
-                            longPressEnabled: gesturePolicy.holdForSpeedEnabled,
-                            edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
-                            swipeThreshold: CGFloat(gesturePolicy.swipeThreshold),
-                            verticalActivationHeight: watchPageLayout
-                                ? geo.safeAreaInsets.top + geo.size.width * 9.0 / 16.0
-                                : nil
-                        )
-                        .ignoresSafeArea()
-                        .accessibilityHidden(true)
-
-                        // MARK: Brightness/volume/seek/speed gesture HUD (#19, VX-05)
-                        if let gestureHUD {
-                            GestureAdjustmentHUD(info: gestureHUD, style: store.settings.gestureHUDStyle)
-                                .transition(.opacity)
-                        }
-
-                        // MARK: Hidden system-volume control (#19) — see SystemVolumeControl's
-                        // doc comment for why this indirection through a real MPVolumeView is
-                        // the only way to change the device's volume from an app.
-                        SystemVolumeControl(pendingVolume: $pendingVolume)
-                            .frame(width: 0, height: 0)
-                            .accessibilityHidden(true)
-
-                        // MARK: Back button (iOS only)
-                        // Safe here — full-screen modal has no OS chrome above it. Tapping
-                        // minimizes to the mini-player so audio continues (unlike macOS where
-                        // Esc fully dismisses). A small fixed padding is enough to clear the
-                        // status bar — see backButton's doc comment for why `topInset` must
-                        // NOT be added here too.
-                        if InterfaceClutterPolicy.showsPlayerTopControls(settings: store.settings) {
-                            backButton(vm: vm)
-                                .opacity(controlsVisible ? 1 : 0)
-                                .allowsHitTesting(controlsVisible)
-                        }
-                        #endif
-
-                        // MARK: SponsorBlock skip toast (bottom-left)
-                        if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings),
-                            let seg = vm.currentToastSegment
-                        {
-                            sponsorToast(for: seg, vm: vm)
-                        }
-
-                        // MARK: SponsorBlock undo-auto-skip toast (#20)
-                        if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings),
-                            let seg = vm.recentAutoSkip
-                        {
-                            undoAutoSkipToast(for: seg, vm: vm)
-                        }
-
-                        // MARK: Comments overlay (triggered from moreButton)
-                        if showCommentsSheet {
-                            commentsOverlay(vm: vm)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                                .animation(.easeOut(duration: 0.2), value: showCommentsSheet)
-                        }
-
-                        // MARK: Chapters overlay (triggered from moreButton)
-                        if showChaptersSheet {
-                            chaptersOverlay(vm: vm)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                                .animation(.easeOut(duration: 0.2), value: showChaptersSheet)
-                        }
-                    }
-                    .playerSizing(watchPage: watchPageLayout)
-                    #if os(iOS)
-                    if watchPageLayout {
-                        TOSWatchPageView(video: currentVideo)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .transition(.opacity)
-                    }
-                    #endif
-                }
-                .animation(.easeInOut(duration: 0.28), value: watchPageLayout)
-            }
-            // Invisible AX label exposing player state for UI tests.
-            // Mirrors player.titleLabel / player.probeStreamResult on PlayerView.
-            // foregroundColor(.clear) keeps the text in the AX tree with a readable
-            // label while being visually transparent. opacity(0/0.001) and frame(1,1)
-            // both cause macOS 26 AX to return an empty label.
-            .overlay(alignment: .topTrailing) {
-                Text(
-                    vm.playerState == .playing || vm.playerState == .buffering
-                        ? "playing"
-                        : vm.playerState == .paused
-                            ? "paused"
-                            : vm.playerState == .ended ? "ended" : "unstarted"
+            applyReportAlert(
+                to: applyIOSLifecycleObservers(
+                    to: applyRestoreAndFallback(
+                        to: applyOnDisappearModifier(
+                            to: applySettingsObservers(
+                                to: applyOnAppearModifier(to: playerBaseView(vm: vm), vm: vm),
+                                vm: vm
+                            ),
+                            vm: vm
+                        ),
+                        vm: vm
+                    ),
+                    vm: vm
                 )
-                .foregroundColor(.clear)  // visually invisible; AX still reads text
-                .font(.caption2)
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("tosPlayer.stateLabel")
-                .accessibilityHidden(false)
-            }
-            .onAppear {
-                vm.updateSettings(store.settings)
-                // #51/#78: without this, WatchtimeTracker's pings carry no auth
-                // header even for signed-in users, so playback through the TOS
-                // player (the iOS default since 4.6) never registers in YouTube's
-                // watch history — same root cause already fixed for PlaybackViewModel
-                // in PlayerView+Lifecycle.swift, never ported to TOS.
-                let accessToken = authService.accessToken
-                let sapisid = authService.sapisid
-                Task { @MainActor in
-                    await vm.prepareAuthentication(token: accessToken, sapisid: sapisid)
-                    vm.startIfNeeded()
-                }
-                // The IFrame load is deferred to YouTubeWebPlayerView's window-ready
-                // callback (see UIViewRepresentable Coordinator in this file), which
-                // fires once the WKWebView is in a key window after the cover-present
-                // animation has finished. Calling startIfNeededWhenWindowReady from
-                // a Task @MainActor here was unreliable — the Task was being
-                // cancelled by SwiftUI's re-render cycle before the sleep
-                // completed. The window callback uses DispatchQueue.main.asyncAfter
-                // inside the view model, which isn't subject to view-lifecycle
-                // cancellation. startIfNeeded() (without "WhenWindowReady") is a
-                // no-op fallback kept for safety in case the callback is missed.
+            )
+        )
+    }
+
+    private func playerBaseView(vm: TOSPlayerViewModel) -> some View {
+        GeometryReader { geo in
+            let watchPageLayout: Bool = {
                 #if os(iOS)
-                // Show controls briefly on first appear so the back button is tappable
-                // without the user having to tap the player area first. The 4s auto-hide
-                // in showControls() then fades them out. Subsequent reveals happen via
-                // the embedded player's surface-tap message or on videoId change.
-                showControls()
-                UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-                let physicallyLandscape = UIDevice.current.orientation.isLandscape
-                OrientationManager.shared.playerIsActive =
-                    isLandscapeLocked || store.settings.landscapeAlwaysPlay || physicallyLandscape
+                geo.size.width <= geo.size.height && verticalSizeClass != .compact
+                #else
+                false
+                #endif
+            }()
+            let gesturePolicy = GesturePolicy(settings: store.settings)
+            VStack(spacing: 0) {
+                playerSurface(vm: vm, geo: geo, watchPageLayout: watchPageLayout, gesturePolicy: gesturePolicy)
+                #if os(iOS)
+                if watchPageLayout {
+                    TOSWatchPageView(video: currentVideo)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                }
                 #endif
             }
+            .animation(.easeInOut(duration: 0.28), value: watchPageLayout)
+        }
+        // Invisible AX label exposing player state for UI tests.
+        // Mirrors player.titleLabel / player.probeStreamResult on PlayerView.
+        // foregroundColor(.clear) keeps the text in the AX tree with a readable
+        // label while being visually transparent. opacity(0/0.001) and frame(1,1)
+        // both cause macOS 26 AX to return an empty label.
+        .overlay(alignment: .topTrailing) {
+            Text(
+                vm.playerState == .playing || vm.playerState == .buffering
+                    ? "playing"
+                    : vm.playerState == .paused
+                        ? "paused"
+                        : vm.playerState == .ended ? "ended" : "unstarted"
+            )
+            .foregroundColor(.clear)  // visually invisible; AX still reads text
+            .font(.caption2)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("tosPlayer.stateLabel")
+            .accessibilityHidden(false)
+        }
+    }
+
+    private func playerSurface(
+        vm: TOSPlayerViewModel, geo: GeometryProxy, watchPageLayout: Bool, gesturePolicy: GesturePolicy
+    ) -> some View {
+        return ZStack(alignment: .topLeading) {
+            // Full-bleed black background. `.ignoresSafeArea()` is applied to
+            // this layer (and to the WKWebView layer below) individually —
+            // NOT to the GeometryReader itself — so `geo.safeAreaInsets`
+            // continues to report the real device insets (status bar /
+            // Dynamic Island / home indicator), and non-ignoring children
+            // below (topRightControls, backButton, sponsorToast) are laid
+            // out with their origin already past that inset. topRightControls
+            // additionally adds `geo.safeAreaInsets.top` to clear macOS's
+            // titlebar chrome (see backButton's doc comment for why iOS must
+            // NOT do the same). (Mirrors the working pattern in
+            // PlayerView+Lifecycle.swift's playerContentView.)
+            Color.black.ignoresSafeArea()
+
+            // MARK: WKWebView layer
+            // Defer the IFrame load until the WKWebView is actually in a visible
+            // window. The cover-present animation that brings the TOS player onto
+            // screen (triggered by the --uitesting-deeplink-video arg) sets the
+            // WKWebView's document.hidden=true while it animates in. YouTube's
+            // player-config check has a 5s server-side timeout; if the page is
+            // still hidden when the check runs, it times out → error 153 every
+            // time. Waiting for the window-ready callback ensures the IFrame loads
+            // against a visible page.
+            #if os(iOS)
+            YouTubeWebPlayerView(
+                webView: vm.webView,
+                isPictureInPictureActive: { vm.isPictureInPictureActive },
+                onWindowReady: { [weak vm = vm] in
+                    vm?.startIfNeededWhenWindowReady()
+                }
+            )
+            .ignoresSafeArea()
+            #else
+            YouTubeWebPlayerView(
+                webView: vm.webView,
+                onWindowReady: { [weak vm = vm] in
+                    vm?.startIfNeededWhenWindowReady()
+                }
+            )
+            .ignoresSafeArea()
+            #endif
+
+            #if os(iOS)
+            // Keep WebKit visible for YouTube's player checks, but cover its
+            // white startup paints with a video-appropriate background.
+            if !vm.isReady {
+                Color.black
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            #endif
+
+            #if os(macOS)
+            // MARK: Top-right control cluster — more menu (like/dislike, sleep
+            // timer, share) + playback speed picker. See topRightControls for why
+            // these are native Menus rather than ports of the standard player's
+            // custom overlay views. On iOS both live in the back-button row
+            // instead (see backButton()) — there's no on-screen back button here
+            // to anchor them to on macOS.
+            if InterfaceClutterPolicy.showsPlayerTopControls(settings: store.settings) {
+                topRightControls(topInset: geo.safeAreaInsets.top, vm: vm)
+            }
+            #endif
+
+            #if os(iOS)
+            // MARK: Swipe-left/right navigation overlay (iOS only)
+            // Mirrors PlayerSwipeGestureOverlay's left/right behaviour for the
+            // AVPlayer pipeline. Restricted to the top portion of the screen so
+            // YouTube's own bottom scrubber/control-bar drags are unaffected.
+            TOSSwipeNavigationOverlay(
+                onSwipeLeft: { vm.playNext() },
+                onSwipeRight: { vm.playPrevious() },
+                onVerticalDragChanged: { isLeftHalf, translationY, viewHeight in
+                    handleVerticalDrag(
+                        isLeftHalf: isLeftHalf, translationY: translationY, viewHeight: viewHeight)
+                },
+                onVerticalDragEnded: {
+                    endVerticalDrag()
+                },
+                onEdgeSwipeExit: {
+                    // #328: distinct from the back button's minimize() — this
+                    // matches the mini-player's ✕ (tosState.stop()), fully
+                    // ending playback rather than continuing it in the background.
+                    tosState.stop()
+                },
+                onDoubleTap: { normalizedX in
+                    handleDoubleTap(normalizedX: normalizedX, policy: gesturePolicy, vm: vm)
+                },
+                onLongPressStart: {
+                    handleHoldSpeedStart(policy: gesturePolicy, vm: vm)
+                },
+                onLongPressEnd: {
+                    handleHoldSpeedEnd(vm: vm)
+                },
+                doubleTapEnabled: gesturePolicy.doubleTapSeekEnabled,
+                longPressEnabled: gesturePolicy.holdForSpeedEnabled,
+                edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
+                swipeThreshold: CGFloat(gesturePolicy.swipeThreshold),
+                verticalActivationHeight: watchPageLayout
+                    ? geo.safeAreaInsets.top + geo.size.width * 9.0 / 16.0
+                    : nil
+            )
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+
+            // MARK: Brightness/volume/seek/speed gesture HUD (#19, VX-05)
+            if let gestureHUD {
+                GestureAdjustmentHUD(info: gestureHUD, style: store.settings.gestureHUDStyle)
+                    .transition(.opacity)
+            }
+
+            // MARK: Hidden system-volume control (#19) — see SystemVolumeControl's
+            // doc comment for why this indirection through a real MPVolumeView is
+            // the only way to change the device's volume from an app.
+            SystemVolumeControl(pendingVolume: $pendingVolume)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+
+            // MARK: Back button (iOS only)
+            // Safe here — full-screen modal has no OS chrome above it. Tapping
+            // minimizes to the mini-player so audio continues (unlike macOS where
+            // Esc fully dismisses). A small fixed padding is enough to clear the
+            // status bar — see backButton's doc comment for why `topInset` must
+            // NOT be added here too.
+            if InterfaceClutterPolicy.showsPlayerTopControls(settings: store.settings) {
+                backButton(vm: vm)
+                    .opacity(controlsVisible ? 1 : 0)
+                    .allowsHitTesting(controlsVisible)
+            }
+            #endif
+
+            // MARK: SponsorBlock skip toast (bottom-left)
+            if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings),
+                let seg = vm.currentToastSegment
+            {
+                sponsorToast(for: seg, vm: vm)
+            }
+
+            // MARK: SponsorBlock undo-auto-skip toast (#20)
+            if InterfaceClutterPolicy.showsSponsorToasts(settings: store.settings),
+                let seg = vm.recentAutoSkip
+            {
+                undoAutoSkipToast(for: seg, vm: vm)
+            }
+
+            // MARK: Comments overlay (triggered from moreButton)
+            if showCommentsSheet {
+                commentsOverlay(vm: vm)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .animation(.easeOut(duration: 0.2), value: showCommentsSheet)
+            }
+
+            // MARK: Chapters overlay (triggered from moreButton)
+            if showChaptersSheet {
+                chaptersOverlay(vm: vm)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .animation(.easeOut(duration: 0.2), value: showChaptersSheet)
+            }
+        }
+        .playerSizing(watchPage: watchPageLayout)
+    }
+
+    private func applyOnAppearModifier<Content: View>(to view: Content, vm: TOSPlayerViewModel) -> some View {
+        view.onAppear {
+            handleOnAppear(vm: vm)
+        }
+    }
+
+    private func handleOnAppear(vm: TOSPlayerViewModel) {
+        vm.updateSettings(store.settings)
+        // #51/#78: without this, WatchtimeTracker's pings carry no auth
+        // header even for signed-in users, so playback through the TOS
+        // player (the iOS default since 4.6) never registers in YouTube's
+        // watch history — same root cause already fixed for PlaybackViewModel
+        // in PlayerView+Lifecycle.swift, never ported to TOS.
+        let accessToken = authService.accessToken
+        let sapisid = authService.sapisid
+        Task { @MainActor in
+            await vm.prepareAuthentication(token: accessToken, sapisid: sapisid)
+            vm.startIfNeeded()
+        }
+        // The IFrame load is deferred to YouTubeWebPlayerView's window-ready
+        // callback (see UIViewRepresentable Coordinator in this file), which
+        // fires once the WKWebView is in a key window after the cover-present
+        // animation has finished. Calling startIfNeededWhenWindowReady from
+        // a Task @MainActor here was unreliable — the Task was being
+        // cancelled by SwiftUI's re-render cycle before the sleep
+        // completed. The window callback uses DispatchQueue.main.asyncAfter
+        // inside the view model, which isn't subject to view-lifecycle
+        // cancellation. startIfNeeded() (without "WhenWindowReady") is a
+        // no-op fallback kept for safety in case the callback is missed.
+        #if os(iOS)
+        // Show controls briefly on first appear so the back button is tappable
+        // without the user having to tap the player area first. The 4s auto-hide
+        // in showControls() then fades them out. Subsequent reveals happen via
+        // the embedded player's surface-tap message or on videoId change.
+        showControls()
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        let physicallyLandscape = UIDevice.current.orientation.isLandscape
+        OrientationManager.shared.playerIsActive =
+            isLandscapeLocked || store.settings.landscapeAlwaysPlay || physicallyLandscape
+        #endif
+    }
+
+    private func applySettingsObservers<Content: View>(to view: Content, vm: TOSPlayerViewModel) -> some View {
+        view
             // VX-06 / PL-04: propagate live settings changes (audio-only, custom
             // speeds, preferred audio/caption, caption style, fade-out, etc.)
             // into the TOS view model without re-opening the player.
@@ -559,6 +595,10 @@ public struct TOSPlayerView: View {
             .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.hidePlayerTopControls) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.hideSponsorToasts) { _, _ in vm.updateSettings(store.settings) }
+    }
+
+    private func applyOnDisappearModifier<Content: View>(to view: Content, vm: TOSPlayerViewModel) -> some View {
+        view
             // Pause the embedded <video> element when this view leaves the hierarchy.
             //
             // On macOS: fires on Esc or fallback — always pause + checkpoint.
@@ -575,51 +615,61 @@ public struct TOSPlayerView: View {
             // silently lost the watch position (resume-from-last-position and "continue
             // watching"/history never worked for TOS sessions — see WatchtimeTracker).
             .onDisappear {
-                #if os(iOS)
-                controlsHideTask?.cancel()
-                UIDevice.current.endGeneratingDeviceOrientationNotifications()
-                OrientationManager.shared.playerIsActive = false
-                // On iOS, only pause when fully stopped — not when minimizing to mini-player.
-                // TOSPlayerStateStore.stop() already calls vm.pause() + vm.saveProgress()
-                // before releasing the vm, so we only log here in that case.
-                guard tosState.presentation == .hidden else {
-                    tosViewLog.notice(
-                        "[TOSPlayerView] onDisappear — minimizing to mini-player, audio continues (videoId=\(self.video.id, privacy: .public))"
-                    )
-                    return
-                }
-                vm.cancel()
-                tosViewLog.notice(
-                    "[TOSPlayerView] onDisappear — fully stopped (videoId=\(self.video.id, privacy: .public)) — stop() already paused & checkpointed"
-                )
-                #else
-                tosViewLog.notice(
-                    "[TOSPlayerView] onDisappear — videoId=\(self.video.id, privacy: .public) playerState=\(String(describing: vm.playerState), privacy: .public) currentTime=\(vm.currentTime, format: .fixed(precision: 1))s — pausing & checkpointing"
-                )
-                vm.pause()
-                vm.saveProgress()
-                #endif
+                handleOnDisappear(vm: vm)
             }
-            #if os(macOS)
-            // Esc key closes the player. This is the ONLY dismissal path on macOS — every
-            // on-screen back/close button tried so far ("X", then a back-chevron)
-            // ended up rendered on/near the OS-level titlebar chrome (traffic lights,
-            // sidebar toggle, native back chevron) no matter how its position was
-            // anchored, because that chrome floats above the content view's z-order —
-            // SwiftUI layout from inside this view simply can't steer reliably clear
-            // of it. TOSPlayerView is presented as a conditional full-window overlay
-            // (RootView: `if let video = browseVM.deepLinkedVideo`), not pushed onto a
-            // NavigationStack, so the window's own titlebar "Back" chevron belongs to
-            // the browse content underneath and does not affect this overlay at all —
-            // Esc is genuinely the only way in.
-            .onExitCommand {
-                browseVM.deepLinkedVideo = nil
-                dismiss()
-            }
-            #endif
-            // Restore saved watch position asynchronously.
-            // We seek once the player reports .playing or .paused (i.e. after onReady fires)
-            // so the IFrame API is ready to accept seekTo() calls.
+    }
+
+    private func handleOnDisappear(vm: TOSPlayerViewModel) {
+        #if os(iOS)
+        controlsHideTask?.cancel()
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        OrientationManager.shared.playerIsActive = false
+        // On iOS, only pause when fully stopped — not when minimizing to mini-player.
+        // TOSPlayerStateStore.stop() already calls vm.pause() + vm.saveProgress()
+        // before releasing the vm, so we only log here in that case.
+        guard tosState.presentation == .hidden else {
+            tosViewLog.notice(
+                "[TOSPlayerView] onDisappear — minimizing to mini-player, audio continues (videoId=\(self.video.id, privacy: .public))"
+            )
+            return
+        }
+        vm.cancel()
+        tosViewLog.notice(
+            "[TOSPlayerView] onDisappear — fully stopped (videoId=\(self.video.id, privacy: .public)) — stop() already paused & checkpointed"
+        )
+        #else
+        tosViewLog.notice(
+            "[TOSPlayerView] onDisappear — videoId=\(self.video.id, privacy: .public) playerState=\(String(describing: vm.playerState), privacy: .public) currentTime=\(vm.currentTime, format: .fixed(precision: 1))s — pausing & checkpointing"
+        )
+        vm.pause()
+        vm.saveProgress()
+        #endif
+    }
+
+    private func applyRestoreAndFallback<Content: View>(to view: Content, vm: TOSPlayerViewModel) -> some View {
+        #if os(macOS)
+        // Esc key closes the player. This is the ONLY dismissal path on macOS — every
+        // on-screen back/close button tried so far ("X", then a back-chevron)
+        // ended up rendered on/near the OS-level titlebar chrome (traffic lights,
+        // sidebar toggle, native back chevron) no matter how its position was
+        // anchored, because that chrome floats above the content view's z-order —
+        // SwiftUI layout from inside this view simply can't steer reliably clear
+        // of it. TOSPlayerView is presented as a conditional full-window overlay
+        // (RootView: `if let video = browseVM.deepLinkedVideo`), not pushed onto a
+        // NavigationStack, so the window's own titlebar "Back" chevron belongs to
+        // the browse content underneath and does not affect this overlay at all —
+        // Esc is genuinely the only way in.
+        let withExit = view.onExitCommand {
+            browseVM.deepLinkedVideo = nil
+            dismiss()
+        }
+        #else
+        let withExit = view
+        #endif
+        // Restore saved watch position asynchronously.
+        // We seek once the player reports .playing or .paused (i.e. after onReady fires)
+        // so the IFrame API is ready to accept seekTo() calls.
+        return withExit
             .task(id: vm.videoId) {
                 let saved = await VideoStateStore.shared.state(for: vm.videoId)?.position ?? 0
                 guard saved > 1 else { return }
@@ -642,7 +692,11 @@ public struct TOSPlayerView: View {
                 tosViewLog.notice("[TOSPlayerView] ⚠️ fatal error — triggering fallback to standard player")
                 onFallback()
             }
-            #if os(iOS)
+    }
+
+    private func applyIOSLifecycleObservers<Content: View>(to view: Content, vm: TOSPlayerViewModel) -> some View {
+        #if os(iOS)
+        return view
             .onChange(of: vm.surfaceTapRevision) { _, _ in
                 if vm.surfaceTapControlsVisible {
                     showControls()
@@ -674,11 +728,15 @@ public struct TOSPlayerView: View {
                 guard phase == .active else { return }
                 vm.handleForeground()
             }
-            #endif
-            .alert(item: $reportSegmentAlert) { item in
-                Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
-            }
-        )
+        #else
+        return view
+        #endif
+    }
+
+    private func applyReportAlert<Content: View>(to view: Content) -> some View {
+        view.alert(item: $reportSegmentAlert) { item in
+            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+        }
     }
 
     #if os(iOS)
