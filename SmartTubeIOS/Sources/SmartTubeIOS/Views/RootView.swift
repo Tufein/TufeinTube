@@ -259,6 +259,27 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - Tab keyboard shortcuts (UX-07)
+
+extension AppSection {
+    /// Hardware-keyboard tab shortcut in tab order: ⌘1 Home, ⌘2 Search,
+    /// ⌘3 Library, ⌘4 Settings. Command-only, so typing digits or "f" into a
+    /// text field (e.g. Search) is never intercepted.
+    var tabShortcutKey: Character {
+        switch self {
+        case .home: return "1"
+        case .search: return "2"
+        case .library: return "3"
+        case .settings: return "4"
+        }
+    }
+
+    /// Inverse of `tabShortcutKey`; `nil` for any key that is not a tab shortcut.
+    static func section(forTabShortcutKey key: Character) -> AppSection? {
+        allCases.first { $0.tabShortcutKey == key }
+    }
+}
+
 // MARK: - MainTabView  (iOS / iPadOS)
 
 // Propagates the bottom safe-area inset (tab bar + home indicator) from inside a
@@ -271,12 +292,73 @@ private struct TabBarBottomInsetKey: PreferenceKey {
     }
 }
 
+/// UX-07: adopt the system adaptive tab style where the OS provides it.
+/// `.sidebarAdaptable` renders a sidebar in regular width (iPad / Stage
+/// Manager) and a tab bar in compact width (iPhone), so iPhone layout is
+/// unchanged. Deployment targets are iOS 17 / macOS 14 / tvOS 17, where the
+/// style does not exist — the guard keeps the plain TabView there (iPad on
+/// iOS 17 keeps today's bottom tab bar). This deliberately stays a `TabView`
+/// (no parallel NavigationSplitView root) so selection, `.tag`s, tab
+/// accessibility identifiers and UI-test navigation state are identical in
+/// both styles.
+private struct AdaptiveSidebarTabStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, tvOS 18.0, *) {
+            content.tabViewStyle(.sidebarAdaptable)
+        } else {
+            content
+        }
+    }
+}
+
+/// Invisible ⌘1–⌘4 / ⌘F shortcut buttons (UX-07).
+///
+/// Zero-frame, hit-testing-disabled and accessibility-hidden, so they never
+/// appear in the accessibility tree or affect UI-test element queries. They
+/// only register hardware-keyboard equivalents. All shortcuts use the
+/// Command modifier alone, so plain typing (including in the Search field)
+/// is unaffected. `keyboardShortcut` is unavailable on tvOS, where this
+/// shell is not used anyway (`MainTVTabView` has its own navigation), so the
+/// buttons compile out there.
+private struct TabKeyboardShortcutButtons: View {
+    var onSelectSection: (AppSection) -> Void
+    var onSearch: () -> Void
+
+    var body: some View {
+        #if os(tvOS)
+        EmptyView()
+        #else
+        Group {
+            ForEach(AppSection.allCases) { section in
+                Button {
+                    onSelectSection(section)
+                } label: {
+                    EmptyView()
+                }
+                .keyboardShortcut(KeyEquivalent(section.tabShortcutKey), modifiers: .command)
+                .accessibilityHidden(true)
+            }
+            Button {
+                onSearch()
+            } label: {
+                EmptyView()
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .accessibilityHidden(true)
+        }
+        .frame(width: 0, height: 0)
+        .allowsHitTesting(false)
+        #endif
+    }
+}
+
 struct MainTabView: View {
     @State private var searchVM = SearchViewModel()
     @State private var selectedTab: AppSection = .home
     @State private var tabBarBottomInset: CGFloat = 0
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(SettingsStore.self) private var store
     #if os(iOS)
     @Environment(PlayerStateStore.self) private var playerState
@@ -285,6 +367,41 @@ struct MainTabView: View {
     @Environment(BrowseViewModel.self) private var browseVM
     @State private var showSrcSwapSpike = false
     #endif
+
+    /// Largest bottom inset a sidebar layout can legitimately report — the
+    /// Face ID home indicator (34 pt; iPad reports less). In sidebar mode
+    /// (`.sidebarAdaptable`, regular width) there is no bottom tab bar, so the
+    /// captured inset should already collapse to at most this. The cap guards
+    /// against a phantom tab-bar-sized value surviving a compact → regular
+    /// transition (e.g. iPad rotation / Stage Manager resize): without it the
+    /// mini player would float a tab-bar height above the bottom edge.
+    static let maximumSidebarBottomInset: CGFloat = 34
+
+    static func resolvedMiniPlayerBottomInset(
+        captured: CGFloat,
+        isRegularWidth: Bool,
+        sidebarAdaptableAvailable: Bool
+    ) -> CGFloat {
+        guard sidebarAdaptableAvailable, isRegularWidth else { return captured }
+        return min(max(captured, 0), maximumSidebarBottomInset)
+    }
+
+    /// Mini-player spacer height. In compact width (and on iOS 17 fallback,
+    /// where regular-width iPad still shows a bottom tab bar) this is the
+    /// captured tab-bar inset unchanged. In sidebar mode it is the capped
+    /// home-indicator inset, so the mini player sits at the safe-area bottom
+    /// of the detail column with no phantom tab-bar space. Needs a device
+    /// check on iPadOS 18+ sidebar / split-view widths (see limitations).
+    private var effectiveTabBarBottomInset: CGFloat {
+        let sidebarAdaptableAvailable: Bool = {
+            if #available(iOS 18.0, macOS 15.0, tvOS 18.0, *) { return true }
+            return false
+        }()
+        return Self.resolvedMiniPlayerBottomInset(
+            captured: tabBarBottomInset,
+            isRegularWidth: horizontalSizeClass == .regular,
+            sidebarAdaptableAvailable: sidebarAdaptableAvailable)
+    }
 
     var body: some View {
         #if os(iOS)
@@ -337,6 +454,9 @@ struct MainTabView: View {
                                 )
                         }
                     }
+                    // In sidebar mode (UX-07) the captured inset collapses to the
+                    // home-indicator inset only — `effectiveTabBarBottomInset`
+                    // additionally caps any stale tab-bar-sized value.
                     .tabItem {
                         Label {
                             Text(LocalizedStringKey(section.rawValue), bundle: .module)
@@ -348,10 +468,27 @@ struct MainTabView: View {
                     .accessibilityIdentifier(AccessibilityID.MainTab.section(section.rawValue))
             }
         }
+        // UX-07: sidebar in regular width / tab bar in compact width on
+        // iOS 18+; plain TabView below that (see AdaptiveSidebarTabStyle).
+        // `TabBarLiquidGlassConfigurator` below simply finds no UITabBar in
+        // sidebar mode and no-ops; it applies again when compact width returns.
+        .modifier(AdaptiveSidebarTabStyle())
         .onPreferenceChange(TabBarBottomInsetKey.self) { tabBarBottomInset = $0 }
         #if os(iOS)
         .background(TabBarLiquidGlassConfigurator(disableLiquidGlass: store.settings.disableLiquidGlass))
         #endif
+        // UX-07 keyboard navigation (⌘1–⌘4, ⌘F): tab shortcuts set the same
+        // `selectedTab` selection the `.navigateToSearch` / `.smartTubeOpenSection`
+        // receivers below use; ⌘F goes through the existing `.navigateToSearch`
+        // notification path (posted by HomeView/LibraryView buttons) rather
+        // than a parallel route. Safe while search is focused: Command-only.
+        .background {
+            TabKeyboardShortcutButtons(
+                onSelectSection: { selectedTab = $0 },
+                onSearch: {
+                    NotificationCenter.default.post(name: .navigateToSearch, object: nil)
+                })
+        }
         .animation(
             DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.25)),
             value: selectedTab
@@ -390,6 +527,9 @@ struct MainTabView: View {
         // iPhones), read from inside the NavigationStack where UITabBarController has
         // already baked it into the safe area. The transparent passthrough spacer below
         // the mini player ensures tab-bar items remain tappable.
+        // UX-07 sidebar mode has no bottom tab bar: `effectiveTabBarBottomInset`
+        // (capped home-indicator inset) keeps the mini player at the safe-area
+        // bottom of the detail column instead of floating over a phantom inset.
         .overlay(alignment: .bottom) {
             // Only one mini-player can be active at a time: AVPlayer and TOS are
             // mutually exclusive (onChange stops the other before starting the new one).
@@ -397,7 +537,7 @@ struct MainTabView: View {
                 VStack(spacing: 0) {
                     MiniPlayerView()
                     Color.clear
-                    .frame(height: tabBarBottomInset)
+                    .frame(height: effectiveTabBarBottomInset)
                     .allowsHitTesting(false)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -409,7 +549,7 @@ struct MainTabView: View {
                 VStack(spacing: 0) {
                     TOSMiniPlayerView()
                     Color.clear
-                    .frame(height: tabBarBottomInset)
+                    .frame(height: effectiveTabBarBottomInset)
                     .allowsHitTesting(false)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -626,6 +766,13 @@ struct MainSidebarView: View {
             if newId != tosPlayerFallbackVideoId {
                 tosPlayerFallbackVideoId = nil
             }
+        }
+        // UX-07 keyboard navigation (⌘1–⌘4, ⌘F), mirroring MainTabView iPad:
+        // macOS sidebar selection is the existing tab-selection path here.
+        .background {
+            TabKeyboardShortcutButtons(
+                onSelectSection: { selectedSection = $0 },
+                onSearch: { selectedSection = .search })
         }
     }
 }
