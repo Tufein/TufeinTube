@@ -66,7 +66,10 @@ not on the App Store or TestFlight.
   channel search, banner/links/richer About metadata, notification bell menu, and
   playlist cover/description, drag reorder and multi-add
 - Clear loading, empty, error and retry states across Home, Search, Library, Browse,
-  RSS, Channel, Playlist and Watch pages
+  RSS, Channel, Playlist and Watch pages; calm offline banner with retry-once
+  auto-retry when connectivity returns, and bounded playback reconnect recovery
+- Configurable watch-page action bar (order + visibility per action); live chat now
+  polls by continuation with backoff and hides cleanly when unavailable
 
 ### Notifications & integrations
 - Opt-in local upload notifications for subscribed/local channels, including a

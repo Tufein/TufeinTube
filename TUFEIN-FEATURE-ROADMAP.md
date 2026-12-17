@@ -364,3 +364,20 @@ De masterplanning en volledige backlog staan in [`TUFEIN-2.0-ROADMAP.md`](TUFEIN
 | ENG-06 | 🟡 | Logger-subsystemen/cache-seams/live settings opgeschoond; volledige WS4/WS5-decompositie blijft meerwerk. |
 
 **Nog steeds bewust open:** PL-11 (advertentiemeting op toestel), comment/playlist/server-bell API-acties zonder geverifieerde payloads, TOS-embedgrenzen (captions/audiotracks/kwaliteit/audio-only/DVR-venster), iPads volledige sidebar-root, alternatieve iconen, macOS/tvOS App Intents, toestel-rooktest/soak en de versiebump/tag. Zie [`TUFEIN-2.0-ROADMAP.md`](TUFEIN-2.0-ROADMAP.md) §5 en §10 voor de volledige lijst.
+
+
+---
+
+## 12. W3-uitwerkronde — Fluid (17 december 2026)
+
+Zie [`TUFEIN-FLUID-ROADMAP.md`](TUFEIN-FLUID-ROADMAP.md) voor de volledige planning en uitvoeringsstatus. Acht agents + i18n zijn geïntegreerd; catalogus **992 keys**.
+
+- **PL-01/ENG-04 🟡:** off-main/gecoalesceerde thumbnailpipeline, display-aware decode en begrensd reconnect-herstel; formele toestelsoak/metingen nog open.
+- **PL-11 🟡:** advertentiemetingprotocol in `docs/how-to/tos-ad-measurement.md`; meting zelf nog op toestel.
+- **YT-04 🟡:** instelbare watch-actiebalk (migratie-safe) toegevoegd; YouTube-eigen end-screen blijft embedbeperking.
+- **YT-07 🟡:** livechat pollt nu met continuation/`pollIntervalMs`/backoff; endpointverificatie op toestel nog open.
+- **UX-01/UX-08 🟡:** Home/Channel/Playlist/ShortsCard op semantische tokens met reduce-motion en contrasttests.
+- **UX-06 🟡:** speler volledig gelabeld (statuswaarden) en AccessibilityID’s centraal; legacy-restant blijft.
+- **UX-07 🟡:** `.sidebarAdaptable` + ⌘-navigatie; toestelcheck van sidebar-inzet/Liquid Glass nodig.
+- **S3/resilience:** offline-banner + retry-once auto-retry voor Browse/Search/Library; spelerherstel via `PlaybackReconnectPolicy`.
+- **ECO-02/ECO-03 ✅:** Spotlight Continue Watching, widget accessory/systemExtraLarge-families, Safari-contextacties (inert tot `contextMenus`-permissie in manifest).

@@ -1,5 +1,27 @@
 # TufeinTube — release notes
 
+## W3-ronde — Fluid (17 december 2026)
+
+- **Vloeiender scrollen:** thumbnaildownloads gecoalesceerd, decodering off-main en
+  display-aware decodegroottes; per-card logruis verwijderd.
+- **Netwerkherstel:** offline-banner in Browse/Search/Library, retry-once bij terugkeer
+  van het netwerk en begrensd playback-reconnect-herstel voor TOS/AVPlayer.
+- **iPad:** systeem-sidebar (`sidebarAdaptable`, iOS 18+) in regular width met tabbalk in
+  compact, plus ⌘1–⌘4/⌘F-navigatie.
+- **Design/accessibility:** semantische tokens op Home/Channel/Playlist/ShortsCard,
+  reduce-motion overal op aangeraakte schermen en volledige VoiceOver-labels met
+  statuswaarden op alle spelerknoppen.
+- **Watch page:** instelbare actiebalk (volgorde + zichtbaarheid) en livechat-polling
+  met continuation/backoff.
+- **Platform:** Spotlight “Verder kijken”, widget accessory-extraLarge/circular-families
+  en Safari-contextacties (na `contextMenus`-permissie in het manifest).
+- **Localisatie:** catalogus 992 keys (EN + NL). Zie `TUFEIN-FLUID-ROADMAP.md` voor de
+  status en eerlijke restpunten (toestelmetingen, embedgrenzen, maintainer-versiebump).
+
+---
+
+# TufeinTube — release notes
+
 ## W2-ronde — "Best App Ever" (17 december 2026, in ontwikkeling)
 
 - **Versie:** project staat nog op 5.6 (maintainer-bump naar 1.2.1 in Xcode UI); W2 is

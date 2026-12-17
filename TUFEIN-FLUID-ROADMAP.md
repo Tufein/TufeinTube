@@ -68,3 +68,22 @@ Elke agent werkt in een eigen worktree op een eigen branch vanaf `main`, bouwt a
 - **Volledige adaptive root** meerdere kolommen op iPad en macOS-toetsenbordcommando's zodra de sidebarAdaptable-slice op toestel is gevalideerd.
 - **PL-11 advertentiemeting** en **PL-01 soak** op Stefan's iPhone volgens het nieuwe meetprotocol; uitkomst bepaalt de README-claim.
 - **Maintainer:** versiebump 5.6 → 1.2.1/buildnummer in Xcode UI, `nl` in `knownRegions`, alternatieve iconen activeren, tag `v1.2.1` + GitHub-release.
+
+---
+
+## 5. Uitvoeringsstatus W3 (17 december 2026)
+
+Alle acht agents zijn afgerond en geïntegreerd op `main`; daarna is de EN/NL-catalogus bijgewerkt (948 → **992 keys**, 44 nieuwe EN/NL-entries, symboolgeneratie schoon). De SwiftLint-baseline is na de merges vernieuwd en `just lint` is groen. De definitieve eindpoort (`just ci` + builds + zip + iPhone-installatie) volgt direct na deze statusnotitie; de §3-vinkjes worden pas afgevinkt als die poort groen is.
+
+| Agent | Resultaat | Commit (werkbranch) |
+|---|---|---|
+| perf-fluid | Thumbnailpipeline off-main gedecodeerd, downloads gecoalesceerd per URL+bucket, display-aware decodegroottes, per-card logruis verwijderd; tests geschreven (eindrun op `main` bevestigt de suite) | `7eb3e14` |
+| network-resilience | `NetworkStatusMonitor` (injecteerbaar), offline/online-banner, retry-once-per-transition voor Browse/Search/Library | `63aff1a` |
+| adaptive-ipad | `.sidebarAdaptable` (iOS 18+/macOS 15+ met beschikbaarheidsguard), veilige miniplayer-inzet in sidebar-modus, ⌘1–⌘4/⌘F-navigatie | `45cd8e6` |
+| design-fluid | Semantische surfaces/typografie/motion-tokens; Home/Channel/Playlist/ShortsCard gemigreerd, identifiers byte-identiek | `bd1f7f8` |
+| accessibility-player | Alle icon-only spelerknoppen gelabeld met statuswaarden; raw identifiers in zeven bestanden vervangen door centrale constanten (byte-identiek) | `f42368e` |
+| playback-fluid | Pure `PlaybackReconnectPolicy` (max 3, backoff tot 30s), TOS/AVPlayer herstel bij netwerk-terug, advertentiemetingprotocol in `docs/how-to/tos-ad-measurement.md` | `c86ffe2` |
+| watch-extra | Instelbare watch-actiebalk (volgorde + zichtbaarheid, migratie-safe) en livechat-polling met continuation/`pollIntervalMs`/backoff | `d69db3f` |
+| platform-next | Spotlight Continue Watching, widget `.accessoryCircular` + `.systemExtraLarge`, Safari context-acties (wacht op `contextMenus`-permissie in manifest) | `1e3dbb0` |
+
+**Eerlijke restpunten na W3:** formele toestelmetingen (PL-11-advertenties, PL-01-soak, 15-min scrollbudgetten), livechat-endpointverificatie op toestel, sidebar-/AirPlay-/BGTask-gedrag op echt toestel, TOS-embedgrenzen (captions/audio/quality/audio-only, eigen YouTube-end-screen), API-blocked acties (comment edit/delete/pin, playlist cover/omschrijving bewerken, server-side bell-voorkeuren), alternatieve iconen en versiebump/tag (maintainer-actie in Xcode UI), plus de overgebleven legacy design-/accessibilitymigratie buiten de W3-bestandsscope.
