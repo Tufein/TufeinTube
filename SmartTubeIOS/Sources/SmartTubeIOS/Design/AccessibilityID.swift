@@ -96,6 +96,9 @@ public enum AccessibilityID {
         public static let disableLiquidGlassToggle = "settings.disableLiquidGlassToggle"
         public static let visibleSectionsLink = "settings.visibleSectionsLink"
 
+        public static let appIconPicker = "settings.appIconPicker"
+        public static let appIconUnavailableNote = "settings.appIconUnavailableNote"
+
         public static let watchPageShowDescriptionToggle = "settings.watchPageShowDescriptionToggle"
 
         public static let returnYouTubeDislikeToggle = "settings.returnYouTubeDislikeToggle"

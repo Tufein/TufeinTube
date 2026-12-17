@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+
 #if canImport(ImageIO)
 import ImageIO
 #endif
@@ -216,11 +217,13 @@ struct CachedAsyncImage<Placeholder: View>: View {
             }
             #if canImport(UIKit)
             guard let decoded = Self.downsampledImage(data: data) ?? UIImage(data: data) else {
-                onFailure?(); return
+                onFailure?()
+                return
             }
             #elseif canImport(AppKit)
             guard let decoded = Self.downsampledImage(data: data) ?? NSImage(data: data) else {
-                onFailure?(); return
+                onFailure?()
+                return
             }
             #endif
             ThumbnailImageCache.shared.insert(decoded, for: url)

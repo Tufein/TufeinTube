@@ -1,6 +1,6 @@
-import SmartTubeIOSCore
 import Darwin
 import Foundation
+import SmartTubeIOSCore
 import os.log
 
 #if targetEnvironment(simulator)
