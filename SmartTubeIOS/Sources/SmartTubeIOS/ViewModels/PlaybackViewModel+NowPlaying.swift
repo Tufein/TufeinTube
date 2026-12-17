@@ -131,6 +131,8 @@ extension PlaybackViewModel {
             setNowPlayingInfo(nil)
             return
         }
+        // Shared Core builder — identical dictionary to the TOS player; only the
+        // playback-rate source differs (AVPlayer rate here vs. settings there).
         let metadata = NowPlayingMetadata(
             title: video.title,
             artist: video.channelTitle,
@@ -141,25 +143,7 @@ extension PlaybackViewModel {
             isLive: video.isLive,
             assetURL: NowPlayingMetadata.watchURL(forVideoID: video.id),
             externalContentIdentifier: video.id)
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: metadata.title,
-            MPMediaItemPropertyArtist: metadata.artist,
-            MPNowPlayingInfoPropertyMediaType: NSNumber(value: MPNowPlayingInfoMediaType.video.rawValue),
-            MPNowPlayingInfoPropertyIsLiveStream: NSNumber(value: metadata.isLive),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: NSNumber(value: metadata.elapsed),
-            MPNowPlayingInfoPropertyPlaybackRate: NSNumber(value: metadata.playbackRate),
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: NSNumber(value: metadata.defaultPlaybackRate),
-        ]
-        if let duration = metadata.duration {
-            info[MPMediaItemPropertyPlaybackDuration] = NSNumber(value: duration)
-        }
-        if let assetURL = metadata.assetURL {
-            info[MPNowPlayingInfoPropertyAssetURL] = assetURL as NSURL
-        }
-        if let contentID = metadata.externalContentIdentifier {
-            info[MPNowPlayingInfoPropertyExternalContentIdentifier] = contentID
-        }
-        nowPlayingInfoCache = info
+        nowPlayingInfoCache = metadata.makeInfoDictionary()
 
         // Artwork — capture the current image by value so the MPMediaItemArtwork closure
         // never captures self. MediaPlayer calls the closure on its private serial queue;
@@ -214,11 +198,10 @@ extension PlaybackViewModel {
         let intervals = NowPlayingSkipIntervals(settings: settings)
         NowPlayingCommandCenter.ensureInstalled()
         NowPlayingCommandCenter.setPreferredIntervals(intervals)
-        nowPlayingInfoCache[MPNowPlayingInfoPropertyElapsedPlaybackTime] = NSNumber(
-            value: max(0, currentTime))
-        nowPlayingInfoCache[MPNowPlayingInfoPropertyPlaybackRate] = NSNumber(
-            value: isPlaying ? Double(player.rate) : 0.0)
-        nowPlayingInfoCache[MPNowPlayingInfoPropertyDefaultPlaybackRate] = NSNumber(value: 1.0)
+        NowPlayingMetadata.applyPlaybackInfo(
+            elapsed: currentTime,
+            playbackRate: isPlaying ? Double(player.rate) : 0.0,
+            to: &nowPlayingInfoCache)
         setNowPlayingInfo(nowPlayingInfoCache)
     }
 

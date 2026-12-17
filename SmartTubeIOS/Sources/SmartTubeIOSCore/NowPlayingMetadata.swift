@@ -81,3 +81,74 @@ public struct NowPlayingMetadata: Equatable, Sendable {
         return components.url
     }
 }
+
+// MARK: - Now Playing info dictionary
+
+/// String keys of the dictionary produced by `NowPlayingMetadata.makeInfoDictionary()`.
+///
+/// Values mirror MediaPlayer's `MPMediaItemProperty*` / `MPNowPlayingInfoProperty*`
+/// constants exactly; declaring them here keeps Core Foundation-only (no MediaPlayer
+/// import) while letting both player extensions share one dictionary assembly and
+/// hand the result to `MPNowPlayingInfoCenter` unchanged. Artwork is deliberately
+/// absent: it needs UIKit (`MPMediaItemArtwork`) and stays in the player extensions,
+/// which insert it under `MPMediaItemPropertyArtwork` themselves.
+public enum NowPlayingInfoKey {
+    public static let title = "title"
+    public static let artist = "artist"
+    public static let playbackDuration = "playbackDuration"
+    public static let mediaType = "MPNowPlayingInfoPropertyMediaType"
+    public static let isLiveStream = "MPNowPlayingInfoPropertyIsLiveStream"
+    public static let elapsedPlaybackTime = "MPNowPlayingInfoPropertyElapsedPlaybackTime"
+    public static let playbackRate = "MPNowPlayingInfoPropertyPlaybackRate"
+    public static let defaultPlaybackRate = "MPNowPlayingInfoPropertyDefaultPlaybackRate"
+    public static let assetURL = "MPNowPlayingInfoPropertyAssetURL"
+    public static let externalContentIdentifier = "MPNowPlayingInfoPropertyExternalContentIdentifier"
+
+    /// Raw value of `MPNowPlayingInfoMediaType.video` (none = 0, audio = 1, video = 2).
+    public static let mediaTypeVideoRawValue = 2
+}
+
+extension NowPlayingMetadata {
+
+    /// Builds the `MPNowPlayingInfoCenter` info dictionary for this metadata.
+    ///
+    /// Reproduces the dictionary both player extensions used to assemble inline:
+    /// title/artist/media-type/live/elapsed/rate/default-rate always present, plus
+    /// playback duration, asset URL and external content identifier only when set.
+    /// Artwork is not included (platform-side, see `NowPlayingInfoKey`).
+    public func makeInfoDictionary() -> [String: Any] {
+        var info: [String: Any] = [
+            NowPlayingInfoKey.title: title,
+            NowPlayingInfoKey.artist: artist,
+            NowPlayingInfoKey.mediaType: NSNumber(value: NowPlayingInfoKey.mediaTypeVideoRawValue),
+            NowPlayingInfoKey.isLiveStream: NSNumber(value: isLive),
+            NowPlayingInfoKey.elapsedPlaybackTime: NSNumber(value: elapsed),
+            NowPlayingInfoKey.playbackRate: NSNumber(value: playbackRate),
+            NowPlayingInfoKey.defaultPlaybackRate: NSNumber(value: defaultPlaybackRate),
+        ]
+        if let duration {
+            info[NowPlayingInfoKey.playbackDuration] = NSNumber(value: duration)
+        }
+        if let assetURL {
+            info[NowPlayingInfoKey.assetURL] = assetURL as NSURL
+        }
+        if let externalContentIdentifier {
+            info[NowPlayingInfoKey.externalContentIdentifier] = externalContentIdentifier
+        }
+        return info
+    }
+
+    /// Patches the playback-state values into an existing info dictionary, matching
+    /// the `updateNowPlayingPlayback()` behaviour both extensions previously inlined:
+    /// elapsed clamped to zero or above, rate stored as given (callers pass 0 while
+    /// paused), default rate 1.0. Other keys (including artwork) are left untouched.
+    public static func applyPlaybackInfo(
+        elapsed: TimeInterval,
+        playbackRate: Double,
+        to info: inout [String: Any]
+    ) {
+        info[NowPlayingInfoKey.elapsedPlaybackTime] = NSNumber(value: max(0, elapsed))
+        info[NowPlayingInfoKey.playbackRate] = NSNumber(value: playbackRate)
+        info[NowPlayingInfoKey.defaultPlaybackRate] = NSNumber(value: 1.0)
+    }
+}
