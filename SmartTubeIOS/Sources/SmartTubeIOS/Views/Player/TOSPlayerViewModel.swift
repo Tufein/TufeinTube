@@ -132,6 +132,31 @@ final class TOSPlayerViewModel: NSObject {
     /// clamped to a finite DVR window or rejected when none exists.
     var liveMediaState: LiveMediaState = .unknown
     var isReady: Bool = false
+
+    /// Read-only "Stats for nerds" snapshot (S4) built purely from state the
+    /// embed/VM already exposes — see `TOSPlaybackStats` for what is included
+    /// and deliberately omitted. Adds no playback logic and no network calls;
+    /// tick updates to `currentTime`/`playerState`/`liveMediaState` refresh it.
+    var playbackStats: TOSPlaybackStats {
+        #if os(iOS)
+        let pictureInPictureActive: Bool? = isPictureInPictureActive
+        #else
+        let pictureInPictureActive: Bool? = nil
+        #endif
+        return TOSPlaybackStats.make(
+            from: TOSPlaybackStats.Input(
+                videoId: videoId,
+                playerState: playerState,
+                currentTime: currentTime,
+                duration: duration,
+                liveMediaState: liveMediaState,
+                isLive: isLivePlayback,
+                playbackRate: settings.playbackSpeed,
+                sponsorSegmentCount: sponsorSegments.count,
+                playlistIndex: playlistIndex,
+                isPictureInPictureActive: pictureInPictureActive))
+    }
+
     /// Single in-flight history-session resolution; tick callbacks can arrive rapidly.
     var trackingSessionTask: Task<Void, Never>?
     /// Last time tracking-URL resolution came back empty; gates retries in

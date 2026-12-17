@@ -110,6 +110,9 @@ public struct TOSPlayerView: View {
     @State private var showChaptersSheet = false
     /// Drives the custom playback-speed editor overlay opened from the speed Menu.
     @State private var showSpeedEditor = false
+    /// Drives `TOSStatsOverlay` (S4) — session-only view state, default off,
+    /// intentionally not persisted like the surrounding overlays above.
+    @State private var showPlaybackStats = false
     /// Feedback alert for "Report Incorrect Segment" (#67) on either SponsorBlock toast.
     @State private var reportSegmentAlert: DownloadAlertItem?
 
@@ -506,6 +509,13 @@ public struct TOSPlayerView: View {
                             TOSSpeedEditorOverlay(vm: vm) { showSpeedEditor = false }
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                                 .animation(.easeOut(duration: 0.2), value: showSpeedEditor)
+                        }
+
+                        // MARK: Playback stats overlay (S4, toggled from more menu)
+                        if showPlaybackStats {
+                            TOSStatsOverlay(vm: vm)
+                                .transition(.opacity)
+                                .animation(.easeOut(duration: 0.2), value: showPlaybackStats)
                         }
 
                         // MARK: Fatal error banner (local surface; RootView owns fallback routing)
@@ -1073,6 +1083,18 @@ public struct TOSPlayerView: View {
             }
             .accessibilityValue(store.settings.loopEnabled ? "On" : "Off")
             .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuLoopRow)
+
+            Button {
+                showPlaybackStats.toggle()
+            } label: {
+                if showPlaybackStats {
+                    Label("Playback Stats", systemImage: AppSymbol.checkmark)
+                } else {
+                    Text("Playback Stats")
+                }
+            }
+            .accessibilityValue(showPlaybackStats ? "On" : "Off")
+            .accessibilityIdentifier(TOSPlaybackStatsAccessibilityID.moreMenuPlaybackStatsRow)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: topBarGlyphSize, weight: .semibold))
