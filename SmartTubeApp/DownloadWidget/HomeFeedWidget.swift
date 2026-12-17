@@ -232,10 +232,6 @@ struct HomeFeedWidgetView: View {
                 } currentValueLabel: {
                     Text("\(Int((progress * 100).rounded()))%")
                         .font(.system(size: 10, weight: .bold).monospacedDigit())
-                } minValueLabel: {
-                    EmptyView()
-                } maxValueLabel: {
-                    EmptyView()
                 }
                 .gaugeStyle(.accessoryCircular)
                 .accessibilityLabel(Text(item.video.title))
@@ -245,10 +241,6 @@ struct HomeFeedWidgetView: View {
                     Image(systemName: "play.fill")
                 } currentValueLabel: {
                     Image(systemName: "play.fill")
-                } minValueLabel: {
-                    EmptyView()
-                } maxValueLabel: {
-                    EmptyView()
                 }
                 .gaugeStyle(.accessoryCircularCapacity)
                 .accessibilityLabel(Text(item.video.title))
@@ -264,10 +256,6 @@ struct HomeFeedWidgetView: View {
             Image(systemName: "play.fill")
         } currentValueLabel: {
             Image(systemName: "play.fill")
-        } minValueLabel: {
-            EmptyView()
-        } maxValueLabel: {
-            EmptyView()
         }
         .gaugeStyle(.accessoryCircularCapacity)
         .accessibilityLabel(Text("Open TufeinTube"))
