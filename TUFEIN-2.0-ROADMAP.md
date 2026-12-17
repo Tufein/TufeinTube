@@ -173,8 +173,9 @@ Deze golf wordt direct na vaststellen van dit document gestart. Elke agent werkt
 | **Live-watch** | Live-badges/DVR-status, read-only live chat, end screens/playlistpaneel/Watch on YouTube, pinned/live-badges op watch page | PL-09, YT-04, YT-07 | Parser/services + UI met graceful fallback; unit tests; tvOS-safe |
 | **Account-notify** | Multi-account/sessiebeheer, BGTask-notificaties, permissie-UI, per-kanaal voorkeuren, pending deep link | YT-10, YT-09 | Meerdere accounts wisselen met token-isolatie; BGTask geregistreerd/gescheduled; tests |
 | **Player-power** | TOS custom speed/quality/audio-only waar mogelijk, SponsorBlock-pariteit, AVPlayer live settings, TOS AirPlay-kiezer, Shorts/PiP-polish | VX-06, PL-04/06/07/08, ECO-04 | Opties/pickers werken en overleven; tests; PiP/PiP-gedrag niet gebroken |
-| **Parity-extra** | Home-feedback/secties/offline, kanaalzoeken/bell/links, comments acties, playlistcover/desc/drag-reorder | YT-03/05/06/08 | Acties met optimistische UI/rollback; parser-tests; nette foutstates |
-| **Platform-perf** | Launch/metrics-signposts, diagnostiek/cachebeheer, widget/Spotlight/AppIntents-polish, tvOS-guards | ENG-04/06, ECO-02/03 | Meetbare diagnostics; tvOS/iOS builds groen; tests |
+| **Parity-extra** | Home-feedback/secties/offline, kanaalzoeken/bell/links, comments badges/retry, playlistcover/desc/drag-reorder | YT-03/05/06/08 | Acties met optimistische UI/rollback; parser-tests; nette foutstates |
+| **Ecosystem-platform** | App Group-vrije handoff voor Share/Siri via URL-routes, widget-snapshot polish, Spotlight-sync, tvOS/macOS-guards, tests | ECO-02/03 | Deep links werken zonder App Group; widget/Spotlight bijgewerkt; tests |
+| **Diagnostics-perf** | Logger-subsystemen/redactie, cache-clear/stats, Service Health uitbreiden, monotone launch/first-frame/cache-signposts | ENG-04/06 | Veilige diagnostics; meetbare signposts; tests; geen secret-logs |
 | **Integratie/i18n** | Na alle merges: conflictresolutie, EN/NL-catalogus, lint/format, alle builds/tests, roadmap-status, release-zip en toestelinstallatie | UX-05, ENG-05 | `just ci` groen; 4 builds groen; zip klaar; iPhone geïnstalleerd |
 
 **Werkwijze per agent:** lees altijd `AGENTS.md`; geen `project.pbxproj`-edits; geen App Group-entitlements aanpassen; geen `Localizable.xcstrings` groots handmatig bewerken (strings worden na integratie centraal vertaald); geen nieuwe bestanden in `SmartTubeApp/Sources`, extensies of UITests zonder Xcode-projectactie (nieuwe package-bestanden worden automatisch opgepakt); tests met Swift Testing zonder vaste sleeps; wijzigingen klein en reviewbaar houden.
@@ -218,7 +219,7 @@ Deze golf wordt direct na vaststellen van dit document gestart. Elke agent werkt
 
 *Deze sectie wordt tijdens en na de uitvoering bijgewerkt met commits, testresultaten, builds en restpunten.*
 
-- [ ] Verkenningsrapporten van de vier explore-agents verwerkt in de agentopdrachten.
+- [x] Verkenningsrapporten van de vier explore-agents verwerkt in de agentopdrachten.
 - [ ] Roadmap gecommit en worktrees/branches aangemaakt.
 - [ ] Zeven uitvoeringsagents gestart.
 - [ ] Agents geïntegreerd op `main`.
