@@ -14,11 +14,11 @@ public enum BotGuardError: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .challengeFailed(let m): "BotGuard challenge fetch failed: \(m)"
-        case .challengeParseError(let m): "BotGuard challenge parse error: \(m)"
-        case .jsFailed(let m): "BotGuard JS error: \(m)"
-        case .integrityTokenFailed(let m): "BotGuard integrity token failed: \(m)"
-        case .mintFailed(let m): "BotGuard mint failed: \(m)"
+        case .challengeFailed(let message): "BotGuard challenge fetch failed: \(message)"
+        case .challengeParseError(let message): "BotGuard challenge parse error: \(message)"
+        case .jsFailed(let message): "BotGuard JS error: \(message)"
+        case .integrityTokenFailed(let message): "BotGuard integrity token failed: \(message)"
+        case .mintFailed(let message): "BotGuard mint failed: \(message)"
         }
     }
 }
@@ -102,9 +102,7 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
             )
 
             // Phase 2–5 – run entirely on jsQueue to keep all JSValue references on one thread.
-            // swiftlint:disable:next closure_parameter_position
-            let (token, ttl) = try await withCheckedThrowingContinuation {
-                (cont: CheckedContinuation<(String, Int), Error>) in
+            let (token, ttl) = try await withCheckedThrowingContinuation { cont in
                 jsQueue.async {
                     do {
                         let result = try self.runPipelineSync(challenge: challenge, videoId: videoId)
@@ -334,11 +332,11 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         var shift = 0
         var idx = pos
         while idx < bytes.count {
-            let b = bytes[idx]
+            let byte = bytes[idx]
             idx += 1
-            result |= UInt64(b & 0x7F) << shift
+            result |= UInt64(byte & 0x7F) << shift
             shift += 7
-            if b & 0x80 == 0 { return (result, idx) }
+            if byte & 0x80 == 0 { return (result, idx) }
             if shift >= 64 { return nil }
         }
         return nil
@@ -563,7 +561,10 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         // --- Phase 4: fetch integrity token (blocking URLSession, safe on jsQueue) ---
         // Returns (integrityToken: json[0], websafeFallback: json[3]).
         // json[0] is the token passed to getMinter; json[3] is used directly when getMinter is unavailable.
-        let (integrityToken, websafeFallback, ttl) = try fetchIntegrityTokenSync(bgResponse: bgResponse)
+        let integrityResult = try fetchIntegrityTokenSync(bgResponse: bgResponse)
+        let integrityToken = integrityResult.integrityToken
+        let websafeFallback = integrityResult.websafeFallback
+        let ttl = integrityResult.ttl
         lastRunIntegrityTokenLen = integrityToken?.count ?? 0
         bgLog.notice(
             "[BotGuard] Phase 4 ✅ integrityToken=\(integrityToken?.count ?? 0) websafeFallback=\(websafeFallback?.count ?? 0)"
@@ -590,9 +591,17 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         init(_ value: T) { self.value = value }
     }
 
+    /// Result of the GenerateIT call: the integrity token for the full minting
+    /// flow, the websafe fallback token, and the token TTL in seconds.
+    private struct IntegrityTokenResult {
+        let integrityToken: String?
+        let websafeFallback: String?
+        let ttl: Int
+    }
+
     private func fetchIntegrityTokenSync(
         bgResponse: String
-    ) throws -> (integrityToken: String?, websafeFallback: String?, ttl: Int) {
+    ) throws -> IntegrityTokenResult {
         let payload = [Self.requestKey, bgResponse]
         var req = URLRequest(url: Self.waaGenerateITURL, timeoutInterval: 12)
         req.httpMethod = "POST"
@@ -601,7 +610,7 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         req.setValue("grpc-web-javascript/0.1", forHTTPHeaderField: "x-user-agent")
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
-        let box = _ResultBox<Result<(integrityToken: String?, websafeFallback: String?, ttl: Int), Error>?>(nil)
+        let box = _ResultBox<Result<IntegrityTokenResult, Error>?>(nil)
         let sema = DispatchSemaphore(value: 0)
         let log = bgLog  // capture logger value to avoid 'self' capture in closure
 
@@ -639,7 +648,9 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
                     BotGuardError.integrityTokenFailed("both integrityToken and websafeFallback are nil"))
                 return
             }
-            box.value = .success((integrityToken, websafeFallback, ttlSeconds))
+            box.value = .success(
+                IntegrityTokenResult(
+                    integrityToken: integrityToken, websafeFallback: websafeFallback, ttl: ttlSeconds))
         }.resume()
 
         sema.wait()
@@ -715,8 +726,8 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         var tokenBytes = Data()
         if let lengthVal = tokenValue.objectForKeyedSubscript("length"), lengthVal.isNumber {
             let length = Int(lengthVal.toInt32())
-            for i in 0..<length {
-                let byte = tokenValue.objectAtIndexedSubscript(i).toUInt32()
+            for index in 0..<length {
+                let byte = tokenValue.objectAtIndexedSubscript(index).toUInt32()
                 tokenBytes.append(UInt8(byte & 0xFF))
             }
         }
@@ -898,15 +909,15 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
             let nCtx = JSContext.current()!
             var key = Data(), msg = Data()
             let kl = Int(keyArr.objectForKeyedSubscript("length")?.toInt32() ?? 0)
-            for i in 0..<kl { key.append(UInt8(keyArr.objectAtIndexedSubscript(i).toUInt32() & 0xFF)) }
+            for index in 0..<kl { key.append(UInt8(keyArr.objectAtIndexedSubscript(index).toUInt32() & 0xFF)) }
             let dl = Int(dataArr.objectForKeyedSubscript("length")?.toInt32() ?? 0)
-            for i in 0..<dl { msg.append(UInt8(dataArr.objectAtIndexedSubscript(i).toUInt32() & 0xFF)) }
+            for index in 0..<dl { msg.append(UInt8(dataArr.objectAtIndexedSubscript(index).toUInt32() & 0xFF)) }
             bgLogCapture.info(
                 "[BotGuard] __bgCrypto_hmac keyLen=\(kl, privacy: .public) dataLen=\(dl, privacy: .public)")
             let symmetricKey = SymmetricKey(data: key.isEmpty ? Data(repeating: 0, count: 32) : key)
             let mac = Array(HMAC<SHA256>.authenticationCode(for: msg, using: symmetricKey))
             let arr = nCtx.evaluateScript("new Uint8Array(\(mac.count))")!
-            for (i, b) in mac.enumerated() { arr.setObject(NSNumber(value: b), atIndexedSubscript: i) }
+            for (index, byte) in mac.enumerated() { arr.setObject(NSNumber(value: byte), atIndexedSubscript: index) }
             return arr
         }
         ctx.setObject(hmacFn, forKeyedSubscript: "__bgCrypto_hmac" as NSString)
@@ -915,10 +926,10 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
             let nCtx = JSContext.current()!
             var msg = Data()
             let dl = Int(dataArr.objectForKeyedSubscript("length")?.toInt32() ?? 0)
-            for i in 0..<dl { msg.append(UInt8(dataArr.objectAtIndexedSubscript(i).toUInt32() & 0xFF)) }
+            for index in 0..<dl { msg.append(UInt8(dataArr.objectAtIndexedSubscript(index).toUInt32() & 0xFF)) }
             let digest = Array(SHA256.hash(data: msg))
             let arr = nCtx.evaluateScript("new Uint8Array(\(digest.count))")!
-            for (i, b) in digest.enumerated() { arr.setObject(NSNumber(value: b), atIndexedSubscript: i) }
+            for (index, byte) in digest.enumerated() { arr.setObject(NSNumber(value: byte), atIndexedSubscript: index) }
             return arr
         }
         ctx.setObject(sha256Fn, forKeyedSubscript: "__bgCrypto_sha256" as NSString)
@@ -926,8 +937,8 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         // crypto.getRandomValues — BotGuard may use it for nonce generation.
         let getRandomValuesFn: @convention(block) (JSValue) -> JSValue = { arr in
             let len = Int(arr.objectForKeyedSubscript("length")?.toInt32() ?? 0)
-            for i in 0..<len {
-                arr.setObject(NSNumber(value: Int.random(in: 0...255)), atIndexedSubscript: i)
+            for index in 0..<len {
+                arr.setObject(NSNumber(value: Int.random(in: 0...255)), atIndexedSubscript: index)
             }
             return arr
         }
@@ -1256,8 +1267,8 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         else {
             throw BotGuardError.mintFailed("Uint8Array(\(label)) creation failed")
         }
-        for (i, byte) in data.enumerated() {
-            arr.setObject(NSNumber(value: byte), atIndexedSubscript: i)
+        for (index, byte) in data.enumerated() {
+            arr.setObject(NSNumber(value: byte), atIndexedSubscript: index)
         }
         return arr
     }
@@ -1308,14 +1319,14 @@ public final class BotGuardClient: PoTokenProvider, @unchecked Sendable {
         // Read result — usually set during the evaluateScript above; pump more if needed
         // (e.g. multi-hop Promise chains that require additional microtask turns).
         for _ in 0..<maxPumps {
-            if let r = ctx.evaluateScript("globalThis.__bgR"),
-                !r.isNull, !r.isUndefined
+            if let result = ctx.evaluateScript("globalThis.__bgR"),
+                !result.isNull, !result.isUndefined
             {
                 ctx.evaluateScript("delete globalThis.__bgR")
-                if r.objectForKeyedSubscript("ok")?.toInt32() == 1 {
-                    return r.objectForKeyedSubscript("v") ?? JSValue(undefinedIn: ctx)!
+                if result.objectForKeyedSubscript("ok")?.toInt32() == 1 {
+                    return result.objectForKeyedSubscript("v") ?? JSValue(undefinedIn: ctx)!
                 } else {
-                    let err = r.objectForKeyedSubscript("e")?.toString() ?? "rejected"
+                    let err = result.objectForKeyedSubscript("e")?.toString() ?? "rejected"
                     throw BotGuardError.jsFailed("Promise '\(label)' rejected: \(err)")
                 }
             }
