@@ -8,6 +8,7 @@ import SwiftUI
 
 struct ChannelSwitcherView: View {
     @Environment(AuthService.self) private var auth
+    @Environment(\.appTheme) private var theme
     @State private var showSignIn = false
     @State private var isLoading = false
 
@@ -105,21 +106,22 @@ struct ChannelSwitcherView: View {
         return Button {
             auth.selectChannel(channel)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: DesignTokens.Spacing.md) {
                 AsyncImage(url: channel.avatarURL) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill()
                     } else {
-                        Circle().fill(Color.secondary.opacity(0.3))
+                        Circle().fill(DesignTokens.Surface.fill(opacity: 0.3))
                             .overlay(Image(systemName: "person.fill").foregroundStyle(.secondary))
                     }
                 }
                 .frame(width: 40, height: 40)
                 .clipShape(Circle())
                 .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
                     Text(channel.name)
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if channel.isPrimary {
                         Text("Primary account", bundle: .module)
                             .font(DesignTokens.Typography.caption)
@@ -129,7 +131,7 @@ struct ChannelSwitcherView: View {
                 Spacer()
                 if isSelected {
                     Image(systemName: AppSymbol.checkmark)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(theme.brandAccent)
                         .accessibilityHidden(true)
                 }
             }

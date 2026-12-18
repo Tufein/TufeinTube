@@ -170,6 +170,11 @@ public struct SettingsView: View {
                         searchText = ""
                     } label: {
                         Image(systemName: AppSymbol.xmarkCircle)
+                            .frame(
+                                minWidth: DesignTokens.Layout.minTapTarget,
+                                minHeight: DesignTokens.Layout.minTapTarget
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
@@ -200,6 +205,7 @@ public struct SettingsView: View {
 /// Mirrors Android's `MainUIData` section ordering/enabling UI.
 struct SectionsSettingsView: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
 
     private let allSections = BrowseSection.allSections
 
@@ -227,7 +233,12 @@ struct SectionsSettingsView: View {
                             store.settings.enabledSections.removeAll { $0 == section.type }
                         } label: {
                             Image(systemName: "minus.circle.fill")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(theme.error)
+                                .frame(
+                                    minWidth: DesignTokens.Layout.minTapTarget,
+                                    minHeight: DesignTokens.Layout.minTapTarget
+                                )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(store.settings.enabledSections.count <= 1)
@@ -253,8 +264,11 @@ struct SectionsSettingsView: View {
                             HStack {
                                 Text(section.title).foregroundStyle(.primary)
                                 Spacer()
-                                Image(systemName: "plus.circle.fill").foregroundStyle(.green)
+                                Image(systemName: "plus.circle.fill").foregroundStyle(theme.success)
+                                    .accessibilityHidden(true)
                             }
+                            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Show \(section.title)")

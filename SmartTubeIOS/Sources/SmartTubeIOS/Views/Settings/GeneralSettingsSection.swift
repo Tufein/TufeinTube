@@ -11,6 +11,7 @@ import AppKit
 
 struct GeneralSettingsSection: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var permissionStatus: ChannelNotificationPermissionStatus = .notDetermined
@@ -56,7 +57,7 @@ struct GeneralSettingsSection: View {
                 LabeledContent("Notification Permission") {
                     Text(permissionStatusText)
                         .foregroundStyle(
-                            permissionStatus == .denied ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                            permissionStatus == .denied ? AnyShapeStyle(theme.error) : AnyShapeStyle(.secondary))
                 }
                 .accessibilityIdentifier(AccessibilityID.Settings.notificationPermissionStatus)
             }
@@ -67,7 +68,7 @@ struct GeneralSettingsSection: View {
                     Text(
                         "Notifications are turned off for TufeinTube in System Settings. Enable them there to receive new-upload alerts."
                     )
-                    .font(.footnote)
+                    .font(DesignTokens.Typography.footnote)
                     .foregroundStyle(.secondary)
                     #if os(iOS)
                     Button("Open Settings") {

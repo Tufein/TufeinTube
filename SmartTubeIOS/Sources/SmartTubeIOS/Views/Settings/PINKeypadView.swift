@@ -9,6 +9,8 @@ import SwiftUI
 // slow experience with the focus engine; this reads like every other PIN pad).
 
 struct PINKeypadView: View {
+    @Environment(\.appTheme) private var theme
+
     let title: String
     let subtitle: String?
     let errorMessage: String?
@@ -36,19 +38,21 @@ struct PINKeypadView: View {
         VStack(spacing: DesignTokens.Spacing.xl) {
             VStack(spacing: DesignTokens.Spacing.sm) {
                 Text(title)
-                    .font(.title2.bold())
+                    .font(DesignTokens.Typography.screenTitle)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 if let errorMessage {
                     Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.red)
+                        .font(DesignTokens.Typography.subheadline)
+                        .foregroundStyle(theme.error)
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier(AccessibilityID.PINKeypad.errorMessage)
                 }
@@ -105,7 +109,7 @@ struct PINKeypadView: View {
                 digits.removeLast()
             } label: {
                 Image(systemName: "delete.left")
-                    .font(.title2)
+                    .font(DesignTokens.Typography.channelTitle)
                     .frame(width: 64, height: 64)
                     .contentShape(Rectangle())
             }
@@ -116,11 +120,11 @@ struct PINKeypadView: View {
                 appendDigit(digit)
             } label: {
                 Text("\(digit)")
-                    .font(.title2)
+                    .font(DesignTokens.Typography.channelTitle)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(width: 64, height: 64)
-                    .background(Circle().fill(.secondary.opacity(0.15)))
+                    .background(Circle().fill(DesignTokens.Surface.fill(opacity: 0.15)))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Digit \(digit)")

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct DiagnosticsView: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
     @State private var service = DiagnosticsService()
 
     private var reportInputKey: String {
@@ -23,7 +24,7 @@ struct DiagnosticsView: View {
 
             Section {
                 Text(service.logText)
-                    .font(.caption.monospaced())
+                    .font(DesignTokens.Typography.caption.monospaced())
                     #if !os(tvOS)
                 .textSelection(.enabled)
                     #endif
@@ -34,8 +35,9 @@ struct DiagnosticsView: View {
                 .accessibilityIdentifier(AccessibilityID.Diagnostics.refreshButton)
                 if let errorMessage = service.errorMessage {
                     Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(theme.error)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } header: {
                 Text("Recent Logs")
@@ -51,19 +53,19 @@ struct DiagnosticsView: View {
                     value: DiagnosticsReportBuilder.formatMemory(service.memoryFootprintBytes))
                 if service.performanceSummaryLines.isEmpty {
                     Text("Preparing performance summary…")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(service.performanceSummaryLines, id: \.self) { line in
                         Text(line)
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 if let cacheSummary = service.cacheSummary {
                     ForEach(cacheSummary.summaryLines(), id: \.self) { line in
                         Text(line)
-                            .font(.caption2)
+                            .font(DesignTokens.Typography.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -76,7 +78,7 @@ struct DiagnosticsView: View {
             Section {
                 if service.performanceBudgets.isEmpty {
                     Text("Preparing performance budgets…")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(service.performanceBudgets) { result in
@@ -115,7 +117,7 @@ struct DiagnosticsView: View {
                 .accessibilityIdentifier(AccessibilityID.Diagnostics.clearCachesButton)
                 if let cacheStatus = service.cacheStatus {
                     Text(cacheStatus)
-                        .font(.footnote)
+                        .font(DesignTokens.Typography.footnote)
                         .foregroundStyle(.secondary)
                 }
             } header: {
@@ -153,23 +155,26 @@ struct DiagnosticsView: View {
 // and `.noData` uses a neutral question mark — never a failure glyph.
 
 struct PerformanceBudgetRow: View {
+    @Environment(\.appTheme) private var theme
+
     let result: PerformanceBudgetResult
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: DesignTokens.Spacing.md) {
             Image(systemName: symbolName)
                 .foregroundStyle(symbolColor)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
                 Text(result.budget.title)
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                 Text("Measured \(result.measuredText) \u{00B7} Budget \(result.budgetText)")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Text(result.status.displayLabel)
-                .font(.caption.weight(.semibold))
+                .font(DesignTokens.Typography.captionSemibold)
                 .foregroundStyle(symbolColor)
         }
         .accessibilityElement(children: .combine)
@@ -186,8 +191,8 @@ struct PerformanceBudgetRow: View {
 
     private var symbolColor: Color {
         switch result.status {
-        case .withinBudget: return .green
-        case .overBudget: return .orange
+        case .withinBudget: return theme.success
+        case .overBudget: return theme.warning
         case .noData: return .secondary
         }
     }

@@ -20,7 +20,7 @@ struct ChannelNotificationsView: View {
                     Text(
                         "Notifications for new uploads are turned off. Enable \"Notify About New Uploads\" in General settings to receive alerts."
                     )
-                    .font(.footnote)
+                    .font(DesignTokens.Typography.footnote)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -54,11 +54,12 @@ struct ChannelNotificationsView: View {
                                 }
                             )
                         ) {
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
                                 Text(channel.title)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 if mutedIDs.contains(channel.id) {
                                     Text("Muted")
-                                        .font(.caption)
+                                        .font(DesignTokens.Typography.caption)
                                         .foregroundStyle(.secondary)
                                 }
                             }

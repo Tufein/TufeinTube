@@ -24,6 +24,7 @@ struct SponsorBlockSettingsSection: View {
                             Circle()
                                 .fill(cat.color)
                                 .frame(width: 10, height: 10)
+                                .accessibilityHidden(true)
                             Picker(
                                 cat.displayName,
                                 selection: Binding(

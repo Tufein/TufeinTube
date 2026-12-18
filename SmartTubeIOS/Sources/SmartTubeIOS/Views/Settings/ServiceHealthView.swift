@@ -24,6 +24,7 @@ private enum ServiceHealthA11y {
 
 public struct ServiceHealthView: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
     @State private var healthStore = ServiceHealthStore.shared
     @State private var videoStats: VideoPreloadCacheStats?
     @State private var rydStats: ReturnYouTubeDislikeCacheStats?
@@ -42,7 +43,7 @@ public struct ServiceHealthView: View {
             if let lastActionMessage {
                 Section {
                     Text(lastActionMessage)
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -74,15 +75,16 @@ public struct ServiceHealthView: View {
     private func serviceHealthBlock(_ kind: ServiceKind) -> some View {
         let health = healthStore.health(for: kind)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
                 Circle()
                     .fill(statusColor(health.status))
                     .frame(width: 10, height: 10)
+                    .accessibilityHidden(true)
                 Text(kind.displayName)
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                 Spacer()
                 Text(health.status.label)
-                    .font(.caption.weight(.semibold))
+                    .font(DesignTokens.Typography.captionSemibold)
                     .foregroundStyle(statusColor(health.status))
                     .accessibilityIdentifier(ServiceHealthA11y.status(kind))
             }
@@ -103,21 +105,25 @@ public struct ServiceHealthView: View {
             }
             if let error = health.lastError, !error.isEmpty {
                 Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(3)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(ServiceHealthA11y.error(kind))
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: DesignTokens.Spacing.md) {
                 Button {
                     Task { await retry(kind) }
                 } label: {
-                    if retryingKind == kind {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Retry", systemImage: "arrow.clockwise")
+                    Group {
+                        if retryingKind == kind {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("Retry", systemImage: "arrow.clockwise")
+                        }
                     }
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    .contentShape(Rectangle())
                 }
                 .disabled(
                     retryingKind != nil || health.lastVideoId == nil || !kind.supportsManualRetry
@@ -126,13 +132,13 @@ public struct ServiceHealthView: View {
 
                 if let videoId = health.lastVideoId {
                     Text(videoId)
-                        .font(.caption.monospaced())
+                        .font(DesignTokens.Typography.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 } else {
                     Text("No request recorded yet")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -141,26 +147,30 @@ public struct ServiceHealthView: View {
     }
 
     private func healthTextRow(_ label: String, value: String) -> some View {
-        HStack {
+        HStack(alignment: .top) {
             Text(label)
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Text(value)
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func healthDateRow(_ label: String, date: Date) -> some View {
-        HStack {
+        HStack(alignment: .top) {
             Text(label)
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Text(date.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -182,8 +192,8 @@ public struct ServiceHealthView: View {
     private func statusColor(_ status: ServiceHealthStatus) -> Color {
         switch status {
         case .unknown: return .secondary
-        case .healthy: return .green
-        case .failing: return .red
+        case .healthy: return theme.success
+        case .failing: return theme.error
         }
     }
 
@@ -195,13 +205,13 @@ public struct ServiceHealthView: View {
                 ForEach(CachedVideoData.DataType.allCases, id: \.self) { type in
                     let typeStats = stats.stats(for: type)
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
                             Text(cacheTypeName(type))
-                                .font(.subheadline)
+                                .font(DesignTokens.Typography.subheadline)
                             Text(
                                 "\(typeStats.memoryEntries) in memory \u{00B7} \(typeStats.diskEntries) on disk (\u{2009}\(byteText(typeStats.diskBytes)))"
                             )
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -209,16 +219,17 @@ public struct ServiceHealthView: View {
                             Task { await clearVideoCache(types: [type]) }
                         }
                         .buttonStyle(.borderless)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
                         .accessibilityIdentifier(ServiceHealthA11y.clearCache(cacheTypeName(type)))
                     }
                 }
                 HStack {
                     Text("Total disk usage")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(byteText(stats.diskTotalBytes)) / \(byteText(stats.diskMaxBytes))")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
                 Button("Clear All Video Cache", role: .destructive) {
@@ -255,18 +266,18 @@ public struct ServiceHealthView: View {
             if let stats = rydStats {
                 HStack {
                     Text("Cached votes")
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                     Spacer()
                     Text("\(stats.count) / \(stats.maxEntries)")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
                 HStack {
                     Text("Cache TTL")
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                     Spacer()
                     Text("\(Int(stats.ttl / 3600)) h")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
             } else {
@@ -289,7 +300,7 @@ public struct ServiceHealthView: View {
         Section {
             if performanceBudgets.isEmpty {
                 Text("Preparing performance budgets…")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(performanceBudgets) { result in

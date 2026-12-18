@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 
 struct AboutSettingsSection: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
     let filter: SettingsSearchFilter
     let onReset: () -> Void
 
@@ -94,10 +95,11 @@ struct AboutSettingsSection: View {
             if filter.includes(section, row: "Version") || !filter.isActive {
                 HStack {
                     Image(systemName: "play.rectangle.fill")
-                        .foregroundStyle(Color(red: 1.0, green: 0.0, blue: 0.2))
-                    Text("TufeinTube").font(.headline)
+                        .foregroundStyle(DesignTokens.Brand.playCapsuleGradientStart)
+                        .accessibilityHidden(true)
+                    Text("TufeinTube").font(DesignTokens.Typography.headline)
                     Spacer()
-                    Text("Native YouTube client").font(.caption).foregroundStyle(.secondary)
+                    Text("Native YouTube client").font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("TufeinTube, native YouTube client")
@@ -156,7 +158,7 @@ struct AboutSettingsSection: View {
                 Toggle("Disable Analytics & Crash Reporting", isOn: $store.settings.disableAnalytics)
                     .accessibilityIdentifier(AccessibilityID.Settings.disableAnalyticsToggle)
                 Text("Restart the app for this to take effect.")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -190,7 +192,7 @@ struct AboutSettingsSection: View {
             #endif
             if filter.includes(section, row: "Version") || !filter.isActive {
                 Text("Based on SmartTubeIOS by milika · SponsorBlock data by sponsor.ajay.app")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
             }
             if filter.includes(section, row: "Send Diagnostic Report") {
                 Button {
@@ -199,7 +201,7 @@ struct AboutSettingsSection: View {
                 } label: {
                     if reportSent {
                         Label("Report Sent", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(theme.success)
                     } else {
                         Label("Send Diagnostic Report", systemImage: "ladybug")
                     }
@@ -298,6 +300,7 @@ struct SettingsExportDocument: FileDocument {
 
 private struct GitHubQRView: View {
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 56
 
     private let githubURL = "https://github.com/milika/SmartTubeIOS"
 
@@ -308,8 +311,9 @@ private struct GitHubQRView: View {
             VStack(spacing: DesignTokens.Spacing.xxl) {
                 VStack(spacing: DesignTokens.Spacing.md) {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 56))
-                        .foregroundStyle(.white)
+                        .font(.system(size: iconSize))
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
+                        .accessibilityHidden(true)
 
                     Text("SmartTube on GitHub")
                         .font(.largeTitle).fontWeight(.bold)
@@ -337,7 +341,12 @@ private struct GitHubQRView: View {
                 dismiss()
             } label: {
                 Label("Close", systemImage: "xmark")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
+                    .frame(
+                        minWidth: DesignTokens.Layout.minTapTarget,
+                        minHeight: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
             }
             .padding(40)
         }

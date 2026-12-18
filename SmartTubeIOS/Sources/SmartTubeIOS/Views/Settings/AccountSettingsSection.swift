@@ -5,6 +5,7 @@ import SwiftUI
 
 struct AccountSettingsSection: View {
     @Environment(AuthService.self) private var auth
+    @Environment(\.appTheme) private var theme
     @Binding var showSignIn: Bool
     @Binding var signInMode: AuthService.SignInMode
 
@@ -35,7 +36,7 @@ struct AccountSettingsSection: View {
                 }
                 if let message = auth.sessionErrorMessage {
                     Text(message)
-                        .font(.footnote)
+                        .font(DesignTokens.Typography.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -84,25 +85,26 @@ struct AccountSettingsSection: View {
                 guard !isActive, account.status == .signedIn else { return }
                 Task { await auth.switchAccount(to: account.id) }
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: DesignTokens.Spacing.md) {
                     avatar(url: account.avatarURL, size: avatarSize)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
                         Text(account.accountName ?? "Google Account")
                             .foregroundStyle(.primary)
                         if account.status == .reauthRequired {
                             Text("Sign in required")
-                                .font(.caption)
-                                .foregroundStyle(.red)
+                                .font(DesignTokens.Typography.caption)
+                                .foregroundStyle(theme.error)
                         } else if isActive {
                             Text("Active")
-                                .font(.caption)
+                                .font(DesignTokens.Typography.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
                     if isActive && account.status == .signedIn {
                         Image(systemName: AppSymbol.checkmark)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(theme.brandAccent)
+                            .accessibilityHidden(true)
                     }
                 }
                 .contentShape(Rectangle())
@@ -111,7 +113,7 @@ struct AccountSettingsSection: View {
             .disabled(isActive || account.status != .signedIn)
             .accessibilityIdentifier(AccessibilityID.Settings.accountRow(account.id))
 
-            HStack(spacing: 12) {
+            HStack(spacing: DesignTokens.Spacing.md) {
                 if account.status == .reauthRequired {
                     Button("Sign In Again") {
                         signInMode = .reauth(accountID: account.id)
@@ -129,7 +131,9 @@ struct AccountSettingsSection: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.red)
+                .foregroundStyle(theme.error)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Rectangle())
                 .accessibilityIdentifier(AccessibilityID.Settings.accountRemoveButton(account.id))
             }
         }
@@ -137,12 +141,12 @@ struct AccountSettingsSection: View {
 
     @ViewBuilder
     private func summaryRow(name: String, avatarURL: URL?, statusText: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: DesignTokens.Spacing.md) {
             avatar(url: avatarURL, size: avatarSize)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
                 Text(name)
                 Text(statusText)
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -155,14 +159,15 @@ struct AccountSettingsSection: View {
             case .success(let image):
                 image.resizable().scaledToFill()
             case .failure, .empty:
-                Circle().fill(Color.secondary.opacity(0.3))
+                Circle().fill(DesignTokens.Surface.fill(opacity: 0.3))
                     .overlay(Image(systemName: "person.fill").foregroundStyle(.secondary))
             @unknown default:
-                Circle().fill(Color.secondary.opacity(0.3))
+                Circle().fill(DesignTokens.Surface.fill(opacity: 0.3))
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
+        .accessibilityHidden(true)
     }
 
     private var avatarSize: CGFloat {

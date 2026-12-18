@@ -64,13 +64,18 @@ struct WatchPageSettingsSection: View {
     private func watchPageActionRow(
         _ action: AppSettings.WatchPageAction, index: Int, count: Int
     ) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DesignTokens.Spacing.sm) {
             Text(action.title)
             Spacer(minLength: 0)
             Button {
                 moveWatchPageAction(action, by: -1)
             } label: {
                 Image(systemName: "chevron.up")
+                    .frame(
+                        minWidth: DesignTokens.Layout.minTapTarget,
+                        minHeight: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(index == 0)
@@ -80,6 +85,11 @@ struct WatchPageSettingsSection: View {
                 moveWatchPageAction(action, by: 1)
             } label: {
                 Image(systemName: "chevron.down")
+                    .frame(
+                        minWidth: DesignTokens.Layout.minTapTarget,
+                        minHeight: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(index == count - 1)

@@ -39,7 +39,7 @@ struct ParentalControlsSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .padding()
+                .padding(DesignTokens.Spacing.lg)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
@@ -104,6 +104,9 @@ struct ParentalControlsSheet: View {
                     "Use \(BiometricAuthService.shared.displayName)",
                     systemImage: BiometricAuthService.shared.symbolName
                 )
+                .font(DesignTokens.Typography.buttonLabel)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Rectangle())
             }
             .disabled(isAuthenticating)
             .accessibilityIdentifier(AccessibilityID.ParentalControls.biometricButton)

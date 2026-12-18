@@ -42,6 +42,9 @@ struct AppLockView: View {
                                 "Unlock with \(BiometricAuthService.shared.displayName)",
                                 systemImage: BiometricAuthService.shared.symbolName
                             )
+                            .font(DesignTokens.Typography.buttonLabel)
+                            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                            .contentShape(Rectangle())
                         }
                         .disabled(isAuthenticating)
                         .accessibilityIdentifier(AccessibilityID.AppLock.biometricButton)

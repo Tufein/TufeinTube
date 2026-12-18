@@ -201,6 +201,7 @@ struct PlayerSettingsSection: View {
 
 struct CustomPlaybackSpeedsView: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
     @State private var newSpeedText = ""
     @State private var errorMessage: String?
 
@@ -219,8 +220,9 @@ struct CustomPlaybackSpeedsView: View {
                 }
                 if let errorMessage {
                     Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(theme.error)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } footer: {
                 Text("Add speeds between 0.25× and 3.0×. Built-in speeds are always available.")

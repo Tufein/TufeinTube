@@ -67,10 +67,10 @@ struct PrivacyPolicyView: View {
     private func policySection(title: String, body: String) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
             Text(title)
-                .font(.headline)
+                .font(DesignTokens.Typography.headline)
                 .foregroundStyle(theme.primaryText)
             Text(body)
-                .font(.body)
+                .font(DesignTokens.Typography.body)
                 .foregroundStyle(theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }

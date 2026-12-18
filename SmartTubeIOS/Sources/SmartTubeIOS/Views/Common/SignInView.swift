@@ -18,8 +18,12 @@ import AppKit
 
 public struct SignInView: View {
     @Environment(AuthService.self) private var auth
+    @Environment(\.appTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .largeTitle) private var heroIconSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .largeTitle) private var activationIconSize: CGFloat = 64
+    @ScaledMetric(relativeTo: .largeTitle) private var activationCodeSize: CGFloat = 42
     @State private var showError = false
     @State private var completionCountAtStart = 0
     private let mode: AuthService.SignInMode
@@ -89,7 +93,12 @@ public struct SignInView: View {
                 dismiss()
             } label: {
                 Label("Cancel", systemImage: "xmark")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
+                    .frame(
+                        minWidth: DesignTokens.Layout.minTapTarget,
+                        minHeight: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
             }
             .padding(40)
         }
@@ -112,7 +121,7 @@ public struct SignInView: View {
     }
 
     private var tvLoadingView: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: DesignTokens.Spacing.xl) {
             ProgressView().controlSize(.large)
             Text("Connecting to Google…")
                 .font(.title3)
@@ -124,11 +133,12 @@ public struct SignInView: View {
     private func tvActivationView(info: AuthService.ActivationInfo) -> some View {
         HStack(alignment: .center, spacing: 80) {
             // Left column: instructions + code + countdown
-            VStack(alignment: .leading, spacing: 32) {
-                VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxl) {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
                     Image(systemName: AppSymbol.tvMediabox)
-                        .font(.system(size: 56))
-                        .foregroundStyle(.red)
+                        .font(.system(size: heroIconSize))
+                        .foregroundStyle(DesignTokens.Brand.playCapsuleGradientStart)
+                        .accessibilityHidden(true)
 
                     Text("Sign in to SmartTube")
                         .font(.largeTitle).fontWeight(.bold)
@@ -138,46 +148,49 @@ public struct SignInView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
                     Text("Go to:")
-                        .font(.callout)
+                        .font(DesignTokens.Typography.callout)
                         .foregroundStyle(.secondary)
                     Text(info.verificationURL.absoluteString)
                         .font(.title3).fontWeight(.semibold)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(DesignTokens.Brand.accentOnMedia)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Text(info.userCode)
-                    .font(.system(size: 56, weight: .bold, design: .monospaced))
+                    .font(.system(size: heroIconSize, weight: .bold, design: .monospaced))
                     .tracking(10)
                     .padding(.vertical, 20)
-                    .padding(.horizontal, 32)
-                    .background(Color.secondary.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .padding(.horizontal, DesignTokens.Spacing.xxl)
+                    .background(DesignTokens.Surface.fill(opacity: 0.15))
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.large))
+                    .accessibilityLabel("Activation code \(info.userCode)")
 
                 CountdownView(expiresAt: info.expiresAt) {
                     Task { await auth.beginSignIn() }
                 }
 
-                HStack(spacing: 12) {
+                HStack(spacing: DesignTokens.Spacing.md) {
                     ProgressView()
                     Text("Waiting for authorisation…")
-                        .font(.callout)
+                        .font(DesignTokens.Typography.callout)
                         .foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             // Right column: QR code
-            VStack(spacing: 16) {
+            VStack(spacing: DesignTokens.Spacing.lg) {
                 QRCodeView(content: activationQRURL(info: info))
                     .frame(width: 280, height: 280)
-                    .padding(16)
-                    .background(.white)
+                    .padding(DesignTokens.Spacing.lg)
+                    .background(DesignTokens.Overlay.onMediaText)
                     .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .accessibilityHidden(true)
 
                 Text("Scan to open activation page")
-                    .font(.callout)
+                    .font(DesignTokens.Typography.callout)
                     .foregroundStyle(.secondary)
             }
         }
@@ -189,11 +202,11 @@ public struct SignInView: View {
     // MARK: - Loading screen
 
     private var loadingView: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: DesignTokens.Spacing.lg) {
             ProgressView()
                 .controlSize(.large)
             Text("Connecting to Google…")
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -234,8 +247,9 @@ public struct SignInView: View {
                 Spacer(minLength: 20)
 
                 Image(systemName: AppSymbol.tvMediabox)
-                    .font(.system(size: 64))
-                    .foregroundStyle(.red)
+                    .font(.system(size: activationIconSize))
+                    .foregroundStyle(theme.error)
+                    .accessibilityHidden(true)
 
                 VStack(spacing: 6) {
                     Text("Activate SmartTube")
@@ -243,7 +257,7 @@ public struct SignInView: View {
                     Text(
                         "On this device, tap the button below — the sign-in page opens with your code already filled in."
                     )
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 }
@@ -259,41 +273,49 @@ public struct SignInView: View {
                     #endif
                 } label: {
                     Label("Open Activation Page", systemImage: "arrow.up.right")
-                        .frame(maxWidth: .infinity)
+                        .font(DesignTokens.Typography.buttonLabel)
+                        .frame(maxWidth: .infinity, minHeight: DesignTokens.Layout.minTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
 
                 // ── Or: scan from another device ────────────────────────────
-                HStack(spacing: 8) {
-                    Rectangle().fill(Color.secondary.opacity(0.3)).frame(height: 1)
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Rectangle().fill(DesignTokens.Surface.fill(opacity: 0.3)).frame(height: 1)
+                        .accessibilityHidden(true)
                     Text("Or scan from another device")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize()
-                    Rectangle().fill(Color.secondary.opacity(0.3)).frame(height: 1)
+                    Rectangle().fill(DesignTokens.Surface.fill(opacity: 0.3)).frame(height: 1)
+                        .accessibilityHidden(true)
                 }
 
                 // QR code — scan to open the activation URL with code pre-filled
                 QRCodeView(content: activationQRURL(info: info))
                     .frame(width: 180, height: 180)
-                    .padding(8)
-                    .background(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .padding(DesignTokens.Spacing.sm)
+                    .background(DesignTokens.Overlay.onMediaText)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.medium))
                     .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                    .accessibilityHidden(true)
 
                 Text("Scan to open activation page")
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
 
                 // User code box
                 Text(info.userCode)
-                    .font(.system(size: 42, weight: .bold, design: .monospaced))
+                    .font(.system(size: activationCodeSize, weight: .bold, design: .monospaced))
                     .tracking(6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .padding(.vertical, 20)
-                    .padding(.horizontal, 32)
-                    .background(Color.secondary.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .padding(.horizontal, DesignTokens.Spacing.xxl)
+                    .background(DesignTokens.Surface.fill(opacity: 0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.large))
+                    .accessibilityLabel("Activation code \(info.userCode)")
 
                 Button {
                     #if os(iOS)
@@ -304,6 +326,9 @@ public struct SignInView: View {
                     #endif
                 } label: {
                     Label("Copy Code", systemImage: AppSymbol.copyDoc)
+                        .font(DesignTokens.Typography.buttonLabel)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
 
@@ -313,10 +338,10 @@ public struct SignInView: View {
                     Task { await auth.beginSignIn() }
                 }
 
-                VStack(spacing: 8) {
+                VStack(spacing: DesignTokens.Spacing.sm) {
                     ProgressView()
                     Text("Waiting for authorisation…")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 8)
@@ -325,8 +350,10 @@ public struct SignInView: View {
                     auth.cancelSignIn()
                 } label: {
                     Text("Use a different account")
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                         .foregroundStyle(.secondary)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                        .contentShape(Rectangle())
                 }
 
                 Spacer(minLength: 20)
@@ -386,6 +413,8 @@ struct QRCodeView: View {
 // MARK: - CountdownView
 
 private struct CountdownView: View {
+    @Environment(\.appTheme) private var theme
+
     let expiresAt: Date
     let onExpired: () -> Void
 
@@ -395,12 +424,12 @@ private struct CountdownView: View {
         Group {
             if remaining > 0 {
                 Label(timeString, systemImage: AppSymbol.clock)
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
             } else {
                 Text("Code expired")
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(theme.error)
             }
         }
         .task {

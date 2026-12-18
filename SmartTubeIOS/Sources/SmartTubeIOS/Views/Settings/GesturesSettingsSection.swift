@@ -132,7 +132,7 @@ struct CaptionsSettingsSection: View {
             if filter.includes(section, row: "Caption Background Opacity") {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
                     Text("Caption Background Opacity")
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                     HStack(spacing: DesignTokens.Spacing.sm) {
                         #if os(tvOS)
                         Picker("Caption Background Opacity", selection: $store.settings.captionStyle.backgroundOpacity)
@@ -154,7 +154,7 @@ struct CaptionsSettingsSection: View {
                         )
                         .accessibilityIdentifier(AccessibilityID.Settings.captionOpacitySlider)
                         Text("\(Int((store.settings.captionStyle.backgroundOpacity * 100).rounded()))%")
-                            .font(.caption.monospacedDigit())
+                            .font(DesignTokens.Typography.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(minWidth: 40, alignment: .trailing)
                         #endif

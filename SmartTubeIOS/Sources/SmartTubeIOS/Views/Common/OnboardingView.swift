@@ -10,6 +10,7 @@ public struct OnboardingView: View {
 
     @State private var pageIndex = 0
     @State private var showPrivacyPolicy = false
+    @ScaledMetric(relativeTo: .largeTitle) private var pageIconSize: CGFloat = 56
 
     private let onFinish: () -> Void
 
@@ -99,7 +100,10 @@ public struct OnboardingView: View {
         HStack {
             Spacer()
             Button("Skip") { finish() }
+                .font(DesignTokens.Typography.buttonLabel)
                 .foregroundStyle(theme.secondaryText)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Rectangle())
                 .accessibilityIdentifier(AccessibilityID.Onboarding.skipButton)
         }
     }
@@ -109,7 +113,7 @@ public struct OnboardingView: View {
         let page = pages[pageIndex]
         VStack(spacing: DesignTokens.Spacing.xl) {
             Image(systemName: page.symbol)
-                .font(.system(size: 56, weight: .semibold))
+                .font(.system(size: pageIconSize, weight: .semibold))
                 .foregroundStyle(theme.primaryText)
                 .accessibilityHidden(true)
             Text(page.title)
@@ -118,7 +122,7 @@ public struct OnboardingView: View {
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text(page.message)
-                .font(.body)
+                .font(DesignTokens.Typography.body)
                 .foregroundStyle(theme.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -138,9 +142,12 @@ public struct OnboardingView: View {
                 .foregroundStyle(theme.primaryText)
                 .accessibilityIdentifier(AccessibilityID.Onboarding.analyticsToggle)
             Text("Off by default. Requires an app restart to take effect.")
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(theme.secondaryText)
             Button("Privacy Policy") { showPrivacyPolicy = true }
+                .font(DesignTokens.Typography.buttonLabel)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Rectangle())
                 .accessibilityIdentifier(AccessibilityID.Onboarding.privacyPolicyButton)
         }
         .padding(DesignTokens.Spacing.md)
@@ -151,17 +158,25 @@ public struct OnboardingView: View {
         HStack(spacing: DesignTokens.Spacing.md) {
             if pageIndex > 0 {
                 Button("Back") { move(to: pageIndex - 1) }
+                    .font(DesignTokens.Typography.buttonLabel)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier(AccessibilityID.Onboarding.backButton)
             }
             Spacer()
             pageIndicator
             Spacer()
-            Button(isLastPage ? "Get Started" : "Continue") {
+            Button {
                 if isLastPage {
                     finish()
                 } else {
                     move(to: pageIndex + 1)
                 }
+            } label: {
+                Text(isLastPage ? "Get Started" : "Continue")
+                    .font(DesignTokens.Typography.buttonLabel)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier(AccessibilityID.Onboarding.continueButton)

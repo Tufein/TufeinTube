@@ -5,6 +5,7 @@ import SwiftUI
 
 struct BlockedKeywordsView: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var theme
     @State private var newKeyword = ""
     @State private var errorMessage: String?
 
@@ -30,8 +31,9 @@ struct BlockedKeywordsView: View {
                 }
                 if let errorMessage {
                     Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(theme.error)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(AccessibilityID.BlockedKeywords.errorMessage)
                 }
             } footer: {
