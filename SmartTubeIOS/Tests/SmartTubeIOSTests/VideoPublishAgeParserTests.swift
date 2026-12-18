@@ -61,7 +61,7 @@ struct VideoRendererPublishAgeTests {
 
     // A minimal valid videoRenderer dict with a publishedTimeText.simpleText field.
     private func makeRenderer(publishedTimeText: Any?) -> [String: Any] {
-        var r: [String: Any] = [
+        var renderer: [String: Any] = [
             "videoId": "testvidid",
             "title": ["simpleText": "Test Video"],
             "ownerText": [
@@ -75,9 +75,9 @@ struct VideoRendererPublishAgeTests {
             "thumbnail": ["thumbnails": [["url": "https://i.ytimg.com/vi/testvidid/hqdefault.jpg"]]],
         ]
         if let pubText = publishedTimeText {
-            r["publishedTimeText"] = pubText
+            renderer["publishedTimeText"] = pubText
         }
-        return r
+        return renderer
     }
 
     @Test("parseVideoRenderer with simpleText publishedTimeText populates publishedAt")

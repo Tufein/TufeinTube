@@ -42,7 +42,7 @@ struct LocalWatchHistoryStoreTests {
     func capsEntries() {
         let (store, defaults, suite) = makeStore()
         defer { defaults.removePersistentDomain(forName: suite) }
-        for i in 0..<(LocalWatchHistoryStore.maxEntries + 5) { store.record(video("v\(i)")) }
+        for index in 0..<(LocalWatchHistoryStore.maxEntries + 5) { store.record(video("v\(index)")) }
         #expect(store.entries.count == LocalWatchHistoryStore.maxEntries)
         #expect(store.videos.first?.id == "v\(LocalWatchHistoryStore.maxEntries + 4)")
         #expect(!store.videos.contains { $0.id == "v0" })
@@ -71,9 +71,9 @@ struct LocalWatchHistoryStoreTests {
     func slimsVideo() {
         let (store, defaults, suite) = makeStore()
         defer { defaults.removePersistentDomain(forName: suite) }
-        var v = video("a")
-        v.notInterestedToken = "secret-token"
-        store.record(v)
+        var entryVideo = video("a")
+        entryVideo.notInterestedToken = "secret-token"
+        store.record(entryVideo)
         #expect(store.videos.first?.title == "Title a")
         #expect(store.videos.first?.notInterestedToken == nil)
     }

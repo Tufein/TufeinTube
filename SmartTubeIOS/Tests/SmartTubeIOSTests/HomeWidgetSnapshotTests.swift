@@ -24,13 +24,13 @@ private func makePNG(width: Int, height: Int) -> Data {
 private func video(
     _ id: String, isShort: Bool = false, isUpcoming: Bool = false, publishedAt: Date? = nil
 ) -> Video {
-    var v = Video(
+    var resultVideo = Video(
         id: id, title: "Title \(id)", channelTitle: "Channel",
         thumbnailURL: URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"))
-    v.isShort = isShort
-    v.isUpcoming = isUpcoming
-    v.publishedAt = publishedAt
-    return v
+    resultVideo.isShort = isShort
+    resultVideo.isUpcoming = isUpcoming
+    resultVideo.publishedAt = publishedAt
+    return resultVideo
 }
 
 private func continueItem(

@@ -19,8 +19,8 @@ private final class StatsCountingURLProtocol: URLProtocol, @unchecked Sendable {
         lock.withLock { urls.filter { $0.path.hasSuffix("/api/stats/watchtime") } }
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         if let url = request.url { Self.lock.withLock { Self.urls.append(url) } }
@@ -63,9 +63,9 @@ struct WatchtimeTrackerOverlapTests {
         await tracker.checkpoint(position: 10, duration: 1000)  // opens the record: [0, 10]
         let afterFirst = StatsCountingURLProtocol.watchtimePings().count
 
-        async let a: Void = tracker.checkpoint(position: 20, duration: 1000)
-        async let b: Void = tracker.checkpoint(position: 20, duration: 1000)
-        _ = await (a, b)
+        async let firstCheckpoint: Void = tracker.checkpoint(position: 20, duration: 1000)
+        async let secondCheckpoint: Void = tracker.checkpoint(position: 20, duration: 1000)
+        _ = await (firstCheckpoint, secondCheckpoint)
 
         #expect(StatsCountingURLProtocol.watchtimePings().count - afterFirst == 1)
     }
@@ -76,9 +76,9 @@ struct WatchtimeTrackerOverlapTests {
         let tracker = makeTracker()
         await tracker.checkpoint(position: 10, duration: 1000)
 
-        async let a: Void = tracker.checkpoint(position: 990, duration: 1000)
-        async let b: Void = tracker.checkpoint(position: 991, duration: 1000)
-        _ = await (a, b)
+        async let firstCheckpoint: Void = tracker.checkpoint(position: 990, duration: 1000)
+        async let secondCheckpoint: Void = tracker.checkpoint(position: 991, duration: 1000)
+        _ = await (firstCheckpoint, secondCheckpoint)
 
         #expect(finalFlags(StatsCountingURLProtocol.watchtimePings()).filter { $0 }.count == 1)
     }

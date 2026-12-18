@@ -29,11 +29,11 @@ private final class MultiEndpointURLProtocol: URLProtocol, @unchecked Sendable {
     // Configurable responses keyed by URL path suffix (e.g. "navigation/resolve_url").
     nonisolated(unsafe) static var responses: [String: (statusCode: Int, body: [String: Any])] = [:]
 
-    override class func canInit(with request: URLRequest) -> Bool {
+    override static func canInit(with request: URLRequest) -> Bool {
         request.httpMethod == "POST"
     }
 
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let url = request.url?.absoluteString ?? ""

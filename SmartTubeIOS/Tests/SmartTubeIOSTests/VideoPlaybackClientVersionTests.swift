@@ -13,8 +13,8 @@ struct VideoPlaybackClientVersionTests {
     /// from devices running iOS 18.7.2, iOS 19, or any future version.
     @Test func iosClientUserAgentReflectsActualOSVersion() {
         let ua = InnerTubeClients.iOS.userAgent
-        let v = ProcessInfo.processInfo.operatingSystemVersion
-        let expectedVersionFragment = "\(v.majorVersion)_\(v.minorVersion)"
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        let expectedVersionFragment = "\(version.majorVersion)_\(version.minorVersion)"
         #expect(
             ua.contains(expectedVersionFragment),
             "User-Agent '\(ua)' should contain OS version '\(expectedVersionFragment)'")

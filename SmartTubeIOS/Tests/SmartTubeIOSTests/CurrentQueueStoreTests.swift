@@ -27,16 +27,16 @@ struct CurrentQueueStoreTests {
     func appendTagsPlaylistId() async {
         let store = makeStore()
         await store.append(makeVideo(id: "aaa11111111"))
-        let v = await store.videoAt(index: 0)
-        #expect(v?.playlistId == CurrentQueueStore.playlistID)
+        let video = await store.videoAt(index: 0)
+        #expect(video?.playlistId == CurrentQueueStore.playlistID)
     }
 
     @Test("Appended video receives correct playlistIndex")
     func appendTagsPlaylistIndex() async {
         let store = makeStore()
         await store.append(makeVideo(id: "aaa11111111"))
-        let v = await store.videoAt(index: 0)
-        #expect(v?.playlistIndex == 0)
+        let video = await store.videoAt(index: 0)
+        #expect(video?.playlistIndex == 0)
     }
 
     @Test("Three appended videos receive sequential playlistIndex values")
@@ -45,8 +45,8 @@ struct CurrentQueueStoreTests {
         for id in ["aaa11111111", "bbb22222222", "ccc33333333"] {
             await store.append(makeVideo(id: id))
         }
-        for i in 0..<3 {
-            #expect(await store.videoAt(index: i)?.playlistIndex == i)
+        for index in 0..<3 {
+            #expect(await store.videoAt(index: index)?.playlistIndex == index)
         }
     }
 
@@ -134,15 +134,15 @@ struct CurrentQueueStoreTests {
     @Test("videoAt(index:) returns nil for out-of-range index")
     func videoAtOutOfRange() async {
         let store = makeStore()
-        let v = await store.videoAt(index: 99)
-        #expect(v == nil)
+        let video = await store.videoAt(index: 99)
+        #expect(video == nil)
     }
 
     @Test("videoAt(index:) returns nil on empty queue")
     func videoAtEmptyQueue() async {
         let store = makeStore()
-        let v = await store.videoAt(index: 0)
-        #expect(v == nil)
+        let video = await store.videoAt(index: 0)
+        #expect(video == nil)
     }
 
     // MARK: - asPlaylistInfo
@@ -166,10 +166,10 @@ struct CurrentQueueStoreTests {
     @Test("asPlaylistInfo thumbnailURL matches first video's thumbnailURL")
     func asPlaylistInfoThumbnail() async {
         let store = makeStore()
-        let v = makeVideo(id: "aaa11111111")
-        await store.append(v)
+        let video = makeVideo(id: "aaa11111111")
+        await store.append(video)
         let info = await store.asPlaylistInfo
-        #expect(info.thumbnailURL == v.thumbnailURL)
+        #expect(info.thumbnailURL == video.thumbnailURL)
     }
 
     // MARK: - Persistence
@@ -225,8 +225,8 @@ struct CurrentQueueStoreTests {
     @Test("Appending beyond maxCount is silently ignored")
     func maxCountEnforced() async {
         let store = makeStore()
-        for i in 0..<501 {
-            await store.append(makeVideo(id: String(format: "v%011d", i)))
+        for index in 0..<501 {
+            await store.append(makeVideo(id: String(format: "v%011d", index)))
         }
         let count = await store.videos.count
         #expect(count == 500)
@@ -272,8 +272,8 @@ struct CurrentQueueStoreTests {
     @Test("replaceAll allows duplicate video IDs")
     func replaceAllAllowsDuplicateVideoIds() async {
         let store = makeStore()
-        let v = makeVideo(id: "aaa11111111")
-        await store.replaceAll(with: [v, v])
+        let video = makeVideo(id: "aaa11111111")
+        await store.replaceAll(with: [video, video])
         let count = await store.videos.count
         #expect(count == 2)
     }
@@ -302,9 +302,9 @@ struct CurrentQueueStoreTests {
     @Test("queue populated from search results: videoAt tags video with queue playlistId not raw search playlistId")
     func queueFromSearchResultsUsesQueuePlaylistId() async {
         let store = makeStore()
-        var v = makeVideo(id: "aaa11111111")
-        v.playlistId = "some_raw_playlist_id"  // as if fetched from YouTube search
-        await store.replaceAll(with: [v])
+        var video = makeVideo(id: "aaa11111111")
+        video.playlistId = "some_raw_playlist_id"  // as if fetched from YouTube search
+        await store.replaceAll(with: [video])
         let queued = await store.videoAt(index: 0)
         #expect(queued?.playlistId == CurrentQueueStore.playlistID)
     }

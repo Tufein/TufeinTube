@@ -465,7 +465,7 @@ struct BotGuardClientLiveTests {
         let token = try await client.token(for: "LSMQ3U1Thzw")
         // Websafe fallback path: getMinter is not set (VM clones args, Proxy never fires),
         // integrityToken is nil (WAA returns json[0]=null for JSC), websafe fallback is used.
-        #expect(token.count > 0, "Token should be non-empty")
+        #expect(!token.isEmpty, "Token should be non-empty")
         #expect(
             client.lastRunHasMinter == false, "Expected websafe fallback path — getMinter is not set in JSC environment"
         )
@@ -480,8 +480,8 @@ struct BotGuardClientLiveTests {
 private final class WAARouterProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var routes: [String: Data] = [:]
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let key = request.url?.absoluteString ?? ""

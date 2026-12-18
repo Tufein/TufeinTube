@@ -793,11 +793,11 @@ struct PlaybackQualityTests {
     /// These constants steer AVPlayer's ABR algorithm when quality is set to Auto.
     @Test func abrHints_coverAllStandardHeights() {
         let standardHeights = [2160, 1440, 1080, 720, 480, 360, 240, 144]
-        for h in standardHeights {
-            let br = peakBitRate(for: h)
+        for height in standardHeights {
+            let br = peakBitRate(for: height)
             #expect(
                 br > 0,
-                "peakBitRate(\(h)p) must return a positive value for ABR hints to work")
+                "peakBitRate(\(height)p) must return a positive value for ABR hints to work")
         }
     }
 

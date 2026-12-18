@@ -24,11 +24,11 @@ private final class BodyCapturingURLProtocol: URLProtocol, @unchecked Sendable {
 
     nonisolated(unsafe) static var capturedBody: Data?
 
-    override class func canInit(with request: URLRequest) -> Bool {
+    override static func canInit(with request: URLRequest) -> Bool {
         request.httpMethod == "POST"
     }
 
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         // URLSession converts httpBody to httpBodyStream before handing the request

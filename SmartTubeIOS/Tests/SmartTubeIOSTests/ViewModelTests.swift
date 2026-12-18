@@ -22,42 +22,42 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
 
     // MARK: - Configurable return values
 
-    var homeResult: VideoGroup = VideoGroup(title: "Home", videos: [])
+    var homeResult = VideoGroup(title: "Home", videos: [])
     var homeRowsResult: [VideoGroup] = []
-    var subscriptionsResult: VideoGroup = VideoGroup(title: "Subs", videos: [])
-    var historyResult: VideoGroup = VideoGroup(title: "History", videos: [])
-    var shortsResult: VideoGroup = VideoGroup(title: "Shorts", videos: [])
-    var shortsMoreResult: VideoGroup = VideoGroup(title: "Shorts", videos: [])
+    var subscriptionsResult = VideoGroup(title: "Subs", videos: [])
+    var historyResult = VideoGroup(title: "History", videos: [])
+    var shortsResult = VideoGroup(title: "Shorts", videos: [])
+    var shortsMoreResult = VideoGroup(title: "Shorts", videos: [])
     /// When set, overrides `shortsMoreResult` and is called for each
     /// `fetchShortsMore` invocation — lets tests vary the response per call
     /// (e.g. to simulate a multi-page continuation sequence).
     var shortsMoreHandler: ((String) -> VideoGroup)? = nil
-    var musicResult: VideoGroup = VideoGroup(title: "Music", videos: [])
-    var gamingResult: VideoGroup = VideoGroup(title: "Gaming", videos: [])
-    var newsResult: VideoGroup = VideoGroup(title: "News", videos: [])
-    var liveResult: VideoGroup = VideoGroup(title: "Live", videos: [])
-    var sportsResult: VideoGroup = VideoGroup(title: "Sports", videos: [])
+    var musicResult = VideoGroup(title: "Music", videos: [])
+    var gamingResult = VideoGroup(title: "Gaming", videos: [])
+    var newsResult = VideoGroup(title: "News", videos: [])
+    var liveResult = VideoGroup(title: "Live", videos: [])
+    var sportsResult = VideoGroup(title: "Sports", videos: [])
     var playlistsResult: [PlaylistInfo] = []
     var channelsResult: [Channel] = []
     var channelThumbnailResult: URL? = nil
     var channelResult: (channel: Channel, videos: VideoGroup) = (
         Channel(id: "ch1", title: "Channel"), VideoGroup(title: "Ch", videos: [])
     )
-    var channelVideosResult: VideoGroup = VideoGroup(title: "ChVideos", videos: [])
+    var channelVideosResult = VideoGroup(title: "ChVideos", videos: [])
     /// Thrown only by `fetchChannelVideos`, so a test can fail the Videos tab while Home succeeds.
     var channelVideosError: Error?
-    var channelShortsResult: VideoGroup = VideoGroup(title: "Shorts", videos: [])
+    var channelShortsResult = VideoGroup(title: "Shorts", videos: [])
     var channelShortsError: Error?
-    var channelLiveResult: VideoGroup = VideoGroup(title: "Live", videos: [])
+    var channelLiveResult = VideoGroup(title: "Live", videos: [])
     var channelLiveError: Error?
     var channelPlaylistsResult: (playlists: [PlaylistInfo], nextPageToken: String?) = ([], nil)
     var channelPlaylistsError: Error?
-    var searchResult: VideoGroup = VideoGroup(title: "Search", videos: [])
+    var searchResult = VideoGroup(title: "Search", videos: [])
     var searchAllResult: SearchResultsPage?
     var searchAllHandler: ((String, String?, SearchFilter) -> SearchResultsPage)?
     var searchAllCallCount = 0
     var suggestionsResult: [String] = []
-    var playlistVideosResult: VideoGroup = VideoGroup(title: "Playlist", videos: [])
+    var playlistVideosResult = VideoGroup(title: "Playlist", videos: [])
     var errorToThrow: Error? = nil
 
     // MARK: Comments configurable state
@@ -80,80 +80,80 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
 
     func fetchHome(continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchHome", args: [continuationToken ?? "nil"]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return homeResult
     }
 
     func fetchHomeRows(continuationToken: String?) async throws -> [VideoGroup] {
         calls.append(Call(method: "fetchHomeRows", args: [continuationToken ?? "nil"]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return homeRowsResult
     }
 
     func fetchSubscriptions(continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchSubscriptions", args: [continuationToken ?? "nil"]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return subscriptionsResult
     }
 
     func fetchHistory(continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchHistory", args: [continuationToken ?? "nil"]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return historyResult
     }
 
     func fetchShorts() async throws -> VideoGroup {
         calls.append(Call(method: "fetchShorts", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return shortsResult
     }
 
     func fetchShortsMore(continuationToken: String) async throws -> VideoGroup {
         calls.append(Call(method: "fetchShortsMore", args: [continuationToken]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         if let handler = shortsMoreHandler { return handler(continuationToken) }
         return shortsMoreResult
     }
 
     func fetchMusic() async throws -> VideoGroup {
         calls.append(Call(method: "fetchMusic", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return musicResult
     }
 
     func fetchGaming() async throws -> VideoGroup {
         calls.append(Call(method: "fetchGaming", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return gamingResult
     }
 
     func fetchNews() async throws -> VideoGroup {
         calls.append(Call(method: "fetchNews", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return newsResult
     }
 
     func fetchLive() async throws -> VideoGroup {
         calls.append(Call(method: "fetchLive", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return liveResult
     }
 
     func fetchSports() async throws -> VideoGroup {
         calls.append(Call(method: "fetchSports", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return sportsResult
     }
 
     func fetchUserPlaylists() async throws -> [PlaylistInfo] {
         calls.append(Call(method: "fetchUserPlaylists", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return playlistsResult
     }
 
     func fetchSubscribedChannels() async throws -> [Channel] {
         calls.append(Call(method: "fetchSubscribedChannels", args: []))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return channelsResult
     }
 
@@ -164,27 +164,27 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
 
     func fetchChannel(channelId: String) async throws -> (channel: Channel, videos: VideoGroup) {
         calls.append(Call(method: "fetchChannel", args: [channelId]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return channelResult
     }
 
     func fetchChannelVideos(channelId: String, continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchChannelVideos", args: [channelId, continuationToken ?? "nil"]))
-        if let e = channelVideosError ?? errorToThrow { throw e }
+        if let error = channelVideosError ?? errorToThrow { throw error }
         return channelVideosResult
     }
 
     // swiftlint:disable:next async_without_await
     func fetchChannelShorts(channelId: String, continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchChannelShorts", args: [channelId, continuationToken ?? "nil"]))
-        if let e = channelShortsError ?? errorToThrow { throw e }
+        if let error = channelShortsError ?? errorToThrow { throw error }
         return channelShortsResult
     }
 
     // swiftlint:disable:next async_without_await
     func fetchChannelLive(channelId: String, continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchChannelLive", args: [channelId, continuationToken ?? "nil"]))
-        if let e = channelLiveError ?? errorToThrow { throw e }
+        if let error = channelLiveError ?? errorToThrow { throw error }
         return channelLiveResult
     }
 
@@ -193,14 +193,14 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
         channelId: String, continuationToken: String?
     ) async throws -> (playlists: [PlaylistInfo], nextPageToken: String?) {
         calls.append(Call(method: "fetchChannelPlaylists", args: [channelId, continuationToken ?? "nil"]))
-        if let e = channelPlaylistsError ?? errorToThrow { throw e }
+        if let error = channelPlaylistsError ?? errorToThrow { throw error }
         return channelPlaylistsResult
     }
     // swiftlint:enable async_without_await
 
     func search(query: String, continuationToken: String?, filter: SearchFilter) async throws -> VideoGroup {
         calls.append(Call(method: "search", args: [query, continuationToken ?? "nil"]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return searchResult
     }
 
@@ -211,7 +211,7 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
         // count `search` calls keep passing while Search 2.0 assertions use the counter.
         calls.append(Call(method: "search", args: [query, continuationToken ?? "nil"]))
         searchAllCallCount += 1
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         if let handler = searchAllHandler { return handler(query, continuationToken, filter) }
         if let page = searchAllResult { return page }
         return SearchResultsPage(videos: searchResult.videos, nextPageToken: searchResult.nextPageToken)
@@ -219,48 +219,48 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
 
     func fetchSearchSuggestions(query: String) async throws -> [String] {
         calls.append(Call(method: "fetchSearchSuggestions", args: [query]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return suggestionsResult
     }
 
     func fetchPlaylistVideos(playlistId: String, continuationToken: String?) async throws -> VideoGroup {
         calls.append(Call(method: "fetchPlaylistVideos", args: [playlistId, continuationToken ?? "nil"]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return playlistVideosResult
     }
 
     func addToWatchLater(videoId: String) async throws -> String? {
         calls.append(Call(method: "addToWatchLater", args: [videoId]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return nil
     }
 
     func removeFromWatchLater(setVideoId: String) async throws {
         calls.append(Call(method: "removeFromWatchLater", args: [setVideoId]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     func addToPlaylist(playlistId: String, videoId: String) async throws {
         calls.append(Call(method: "addToPlaylist", args: [playlistId, videoId]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     func removeFromPlaylist(playlistId: String, setVideoId: String) async throws {
         calls.append(Call(method: "removeFromPlaylist", args: [playlistId, setVideoId]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     // swiftlint:disable:next async_without_await
     func movePlaylistVideo(playlistId: String, setVideoId: String, predecessorSetVideoId: String) async throws {
         calls.append(Call(method: "movePlaylistVideo", args: [playlistId, setVideoId, predecessorSetVideoId]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     // swiftlint:disable:next async_without_await
     func fetchCommentsPage(videoId: String, sort: CommentSort?) async throws -> CommentsPage {
         calls.append(Call(method: "fetchCommentsPage", args: [videoId, sort?.rawValue ?? "nil"]))
         if let handler = fetchCommentsHandler { return try handler(videoId, sort) }
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return CommentsPage(comments: [], nextPageToken: nil)
     }
 
@@ -268,7 +268,7 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     func fetchCommentsPage(continuationToken: String) async throws -> CommentsPage {
         calls.append(Call(method: "fetchCommentsPageMore", args: [continuationToken]))
         if let handler = fetchMoreCommentsHandler { return try handler(continuationToken) }
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
         return CommentsPage(comments: [], nextPageToken: nil)
     }
 
@@ -276,7 +276,7 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     func postComment(videoId: String, text: String) async throws {
         calls.append(Call(method: "postComment", args: [videoId, text]))
         postedComments.append((videoId, text))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     // swiftlint:disable async_without_await
@@ -285,7 +285,7 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     ) async throws {
         calls.append(Call(method: "postReply", args: [videoId, parentCommentId, text]))
         postedReplies.append((videoId, parentCommentId, text))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
     // swiftlint:enable async_without_await
 
@@ -293,24 +293,24 @@ final class MockInnerTubeAPI: InnerTubeAPIProtocol {
     func setCommentLiked(videoId: String, commentId: String, liked: Bool) async throws {
         calls.append(Call(method: "setCommentLiked", args: [videoId, commentId, "\(liked)"]))
         likedCommentCalls.append((videoId, commentId, liked))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     // swiftlint:disable:next async_without_await
     func setCommentDisliked(videoId: String, commentId: String, disliked: Bool) async throws {
         calls.append(Call(method: "setCommentDisliked", args: [videoId, commentId, "\(disliked)"]))
         dislikedCommentCalls.append((videoId, commentId, disliked))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     func sendFeedback(token: String) async throws {
         calls.append(Call(method: "sendFeedback", args: [token]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 
     func sendFeedbackForVideo(videoId: String, iconType: String) async throws {
         calls.append(Call(method: "sendFeedbackForVideo", args: [videoId, iconType]))
-        if let e = errorToThrow { throw e }
+        if let error = errorToThrow { throw error }
     }
 }
 
@@ -586,9 +586,9 @@ struct HomeViewModelTests {
         var callCount = 0
         mock.shortsMoreHandler = { _ in
             callCount += 1
-            let page = (0..<5).map { i in
+            let page = (0..<5).map { index in
                 Video(
-                    id: "more\(callCount)_\(i)_GGGGG", title: "More \(callCount)-\(i)", channelTitle: "Ch",
+                    id: "more\(callCount)_\(index)_GGGGG", title: "More \(callCount)-\(index)", channelTitle: "Ch",
                     isShort: true)
             }
             return VideoGroup(title: "Shorts", videos: page, nextPageToken: "tok_\(callCount)")

@@ -61,8 +61,8 @@ struct SearchHistoryStoreTests {
     @Test("Adding beyond cap drops the oldest entry")
     func capsAt50() async {
         let store = makeStore()
-        for i in 1...51 {
-            await store.add("query \(i)")
+        for index in 1...51 {
+            await store.add("query \(index)")
         }
         let entries = await store.all
         #expect(entries.count == 50)

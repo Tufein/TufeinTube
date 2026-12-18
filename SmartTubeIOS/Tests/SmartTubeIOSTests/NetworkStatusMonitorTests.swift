@@ -11,6 +11,7 @@ import Testing
 
 private final class NotificationCounter: @unchecked Sendable {
     var count = 0
+    var isEmpty: Bool { count < 1 }
 }
 
 private final class FakeNetworkPathSource: NetworkPathSource, @unchecked Sendable {
@@ -62,7 +63,7 @@ struct NetworkStatusMonitorTests {
         )
 
         monitor.applyPathUpdate(NetworkPathSnapshot(isOnline: false))
-        #expect(counter.count == 0)
+        #expect(counter.isEmpty)
         #expect(monitor.onlineTransitionCount == 0)
 
         monitor.applyPathUpdate(NetworkPathSnapshot(isOnline: true))
@@ -97,7 +98,7 @@ struct NetworkStatusMonitorTests {
         monitor.applyPathUpdate(NetworkPathSnapshot(isOnline: false))
         monitor.applyPathUpdate(NetworkPathSnapshot(isOnline: false))
 
-        #expect(counter.count == 0)
+        #expect(counter.isEmpty)
         #expect(monitor.onlineTransitionCount == 0)
         #expect(!monitor.isOnline)
     }
@@ -116,7 +117,7 @@ struct NetworkStatusMonitorTests {
         monitor.start()
         monitor.applyPathUpdate(NetworkPathSnapshot(isOnline: true))
 
-        #expect(counter.count == 0)
+        #expect(counter.isEmpty)
         #expect(monitor.isOnline)
         monitor.stop()
     }

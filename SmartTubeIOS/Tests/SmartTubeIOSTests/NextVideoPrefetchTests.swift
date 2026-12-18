@@ -67,14 +67,14 @@ struct NextVideoPrefetchTests {
 
     @Test("videoAt(index+2) returns the video after next for a three-video queue")
     func videoAtTwoBeyondCurrentReturnsThird() async {
-        let a = Video(id: "aaaaaaaaaa1", title: "A", channelTitle: "C")
+        let firstVideo = Video(id: "aaaaaaaaaa1", title: "A", channelTitle: "C")
             .withPlaylistId(CurrentQueueStore.playlistID, index: 0)
-        let b = Video(id: "bbbbbbbbbb2", title: "B", channelTitle: "C")
+        let secondVideo = Video(id: "bbbbbbbbbb2", title: "B", channelTitle: "C")
             .withPlaylistId(CurrentQueueStore.playlistID, index: 1)
-        let c = Video(id: "cccccccccc3", title: "C", channelTitle: "C")
+        let thirdVideo = Video(id: "cccccccccc3", title: "C", channelTitle: "C")
             .withPlaylistId(CurrentQueueStore.playlistID, index: 2)
 
-        await CurrentQueueStore.shared.replaceAll(with: [a, b, c])
+        await CurrentQueueStore.shared.replaceAll(with: [firstVideo, secondVideo, thirdVideo])
 
         // When current is index 0, prefetchQueueVideo(at: 2) should warm up C.
         let afterNext = await CurrentQueueStore.shared.videoAt(index: 2)
@@ -89,9 +89,9 @@ struct NextVideoPrefetchTests {
 private extension Video {
     /// Returns a copy of the video with playlistId and playlistIndex set.
     func withPlaylistId(_ playlistId: String, index: Int) -> Video {
-        var v = self
-        v.playlistId = playlistId
-        v.playlistIndex = index
-        return v
+        var copy = self
+        copy.playlistId = playlistId
+        copy.playlistIndex = index
+        return copy
     }
 }

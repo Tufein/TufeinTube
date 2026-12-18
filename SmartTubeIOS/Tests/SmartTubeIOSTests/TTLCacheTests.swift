@@ -110,11 +110,11 @@ struct TTLCacheTests {
     @Test("cache without maxEntries grows unbounded")
     func noMaxEntriesGrowsUnbounded() {
         var cache = TTLCache<Int, Int>(ttl: 3600)
-        for i in 0..<100 {
-            cache.set(i, for: i)
+        for index in 0..<100 {
+            cache.set(index, for: index)
         }
-        for i in 0..<100 {
-            #expect(cache.get(i) == i)
+        for index in 0..<100 {
+            #expect(cache.get(index) == index)
         }
     }
 }

@@ -67,7 +67,7 @@ struct NetworkThrottlingTests {
         }
         // If cellular (3 items), endCards + deArrow are excluded — that's also valid.
         #expect(
-            allowed.count == 0 || allowed.count == 3 || allowed.count == 5,
+            allowed.isEmpty || allowed.count == 3 || allowed.count == 5,
             "Expected 0 (offline), 3 (cellular), or 5 (WiFi) allowed types")
     }
 

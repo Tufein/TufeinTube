@@ -132,8 +132,8 @@ struct VideoDiskCacheTests {
         // We use a helper that accesses the private queue, so we bypass the estimate by
         // writing large blobs directly.
         let bigChunk = String(repeating: "x", count: 1024 * 1024)  // 1 MB string
-        for i in 0..<22 {  // 22 MB → triggers real eviction
-            cache.store(bigChunk, videoId: "big-\(i)", dataType: "chunk")
+        for chunkIndex in 0..<22 {  // 22 MB → triggers real eviction
+            cache.store(bigChunk, videoId: "big-\(chunkIndex)", dataType: "chunk")
         }
         Thread.sleep(forTimeInterval: 0.5)  // let all async writes land
         // After eviction, directory size should be at most maxBytes.

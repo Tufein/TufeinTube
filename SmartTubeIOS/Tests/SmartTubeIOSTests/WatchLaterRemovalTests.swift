@@ -20,8 +20,8 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var responses: [String: (statusCode: Int, body: Data)] = [:]
     nonisolated(unsafe) static var capturedBodies: [String: Data] = [:]
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let url = request.url?.absoluteString ?? ""
@@ -126,7 +126,8 @@ struct WatchLaterRemovalTests {
 
     @Test("addToWatchLater returns the new entry's setVideoId from the response (#157)")
     func addToWatchLaterReturnsSetVideoId() async throws {
-        let response = #"{"status":"STATUS_SUCCEEDED","playlistEditResults":[{"playlistEditVideoAddedResultData":{"videoId":"vid1","setVideoId":"NEW_ENTRY_TOKEN"}}]}"#
+        let response =
+            #"{"status":"STATUS_SUCCEEDED","playlistEditResults":[{"playlistEditVideoAddedResultData":{"videoId":"vid1","setVideoId":"NEW_ENTRY_TOKEN"}}]}"#
         StubURLProtocol.responses = ["browse/edit_playlist": (200, Data(response.utf8))]
         StubURLProtocol.capturedBodies = [:]
         let token = try await makeAPI().addToWatchLater(videoId: "vid1")

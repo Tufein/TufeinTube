@@ -14,10 +14,10 @@ struct SponsorBlockDecisionEngineTests {
     private func settings(
         _ actions: [SponsorSegment.Category: AppSettings.SponsorBlockAction], enabled: Bool = true
     ) -> AppSettings {
-        var s = AppSettings()
-        s.sponsorBlockEnabled = enabled
-        s.sponsorBlockActions = actions
-        return s
+        var appSettings = AppSettings()
+        appSettings.sponsorBlockEnabled = enabled
+        appSettings.sponsorBlockActions = actions
+        return appSettings
     }
 
     @Test("disabled SponsorBlock always clears toast")

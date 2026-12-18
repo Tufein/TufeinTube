@@ -25,9 +25,9 @@ private final class SpyDelegate: SponsorBlockDelegate {
     let retainedPlayer = AVPlayer()
 
     init(sponsorBlockEnabled: Bool = true) {
-        var s = AppSettings()
-        s.sponsorBlockEnabled = sponsorBlockEnabled
-        self.settings = s
+        var appSettings = AppSettings()
+        appSettings.sponsorBlockEnabled = sponsorBlockEnabled
+        self.settings = appSettings
     }
 
     func seek(to seconds: Double) { seekCalled = seconds }

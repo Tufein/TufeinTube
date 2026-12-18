@@ -14,7 +14,7 @@ struct PoTokenInjectionTests {
     // MARK: - Helpers
 
     private func makeInfo(hlsURL: URL?, dashURL: URL?, formatURLs: [URL?]) -> PlayerInfo {
-        let formats = formatURLs.enumerated().map { i, url in
+        let formats = formatURLs.map { url in
             VideoFormat(label: "720p", width: 1280, height: 720, fps: 30, mimeType: "video/mp4", url: url)
         }
         return PlayerInfo(

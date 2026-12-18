@@ -398,10 +398,10 @@ struct AudioTrackSelectionTests {
     @Test func fix130_allTracksHaveMainContent_fallsBackToDefault() {
         // 6 dubbed tracks, all have isMainProgramContent — mirrors the screenshot bug.
         let total = 6
-        let results = (0..<total).map { i in
+        let results = (0..<total).map { index in
             isOriginalMirror(
                 mainContentCount: total, totalCount: total,
-                hasMainContent: true, isDefault: i == 0)
+                hasMainContent: true, isDefault: index == 0)
         }
         let originalCount = results.filter { $0 }.count
         #expect(
@@ -416,10 +416,10 @@ struct AudioTrackSelectionTests {
     @Test func fix130_oneTrackHasMainContent_phase1Fires() {
         // Track 1 is original (has isMainProgramContent), tracks 2-5 are dubbed.
         let total = 5
-        let results = (0..<total).map { i in
+        let results = (0..<total).map { index in
             isOriginalMirror(
                 mainContentCount: 1, totalCount: total,
-                hasMainContent: i == 0, isDefault: i == 0)
+                hasMainContent: index == 0, isDefault: index == 0)
         }
         let originalCount = results.filter { $0 }.count
         #expect(
@@ -432,10 +432,10 @@ struct AudioTrackSelectionTests {
     /// No tracks have isMainProgramContent (older manifest). Phase 2 (DEFAULT=YES) used.
     @Test func fix130_noTracksHaveMainContent_usesDefault() {
         let total = 3
-        let results = (0..<total).map { i in
+        let results = (0..<total).map { index in
             isOriginalMirror(
                 mainContentCount: 0, totalCount: total,
-                hasMainContent: false, isDefault: i == 2)
+                hasMainContent: false, isDefault: index == 2)
         }
         let originalCount = results.filter { $0 }.count
         #expect(originalCount == 1)

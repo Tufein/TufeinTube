@@ -3,7 +3,7 @@ import Testing
 
 @testable import SmartTubeIOSCore
 
-// MARK: - iCloudSyncManagerTests
+// MARK: - ICloudSyncManagerTests
 //
 // Tests for task #98: iCloud sync manager push/pull logic and the settings toggle.
 //
@@ -15,7 +15,7 @@ import Testing
 // - AppSettings encodes iCloudSyncEnabled correctly (round-trip through JSON)
 
 @Suite("Task #98 — iCloudSyncManager and AppSettings iCloudSyncEnabled")
-struct iCloudSyncManagerTests {
+struct ICloudSyncManagerTests {
 
     // MARK: - AppSettings round-trip
 

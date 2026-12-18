@@ -253,7 +253,7 @@ extension HideShortsFilterTests {
             "shortBylineText": ["runs": [["text": "Channel"]]],
             "thumbnail": ["thumbnails": [["url": "https://example.com/thumb.jpg", "width": 120, "height": 90]]],
         ]
-        for (k, v) in extras { renderer[k] = v }
+        for (key, value) in extras { renderer[key] = value }
         return ["playlistVideoRenderer": renderer]
     }
 

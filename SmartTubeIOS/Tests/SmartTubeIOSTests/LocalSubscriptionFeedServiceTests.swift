@@ -226,8 +226,8 @@ struct LocalSubscriptionFeedServiceTests {
 /// URLProtocol subclass that fails every request immediately.
 /// Used to force the InnerTube fallback path in feed service tests.
 private final class AlwaysFailURLProtocol: URLProtocol {
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
     }
@@ -242,8 +242,8 @@ private final class RouterURLProtocol: URLProtocol {
     /// Map from URL absolute string → response body. Set before creating the session.
     nonisolated(unsafe) static var routes: [String: Data] = [:]
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let key = request.url?.absoluteString ?? ""

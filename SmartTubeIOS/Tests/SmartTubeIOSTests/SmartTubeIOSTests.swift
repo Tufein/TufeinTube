@@ -134,13 +134,13 @@ struct SponsorSegmentTests {
 struct VideoFormatTests {
 
     @Test func qualityLabel30fps() {
-        let f = VideoFormat(label: "720p", width: 1280, height: 720, fps: 30, mimeType: "video/mp4")
-        #expect(f.qualityLabel == "720p")
+        let format = VideoFormat(label: "720p", width: 1280, height: 720, fps: 30, mimeType: "video/mp4")
+        #expect(format.qualityLabel == "720p")
     }
 
     @Test func qualityLabel60fps() {
-        let f = VideoFormat(label: "1080p60", width: 1920, height: 1080, fps: 60, mimeType: "video/mp4")
-        #expect(f.qualityLabel == "1080p60")
+        let format = VideoFormat(label: "1080p60", width: 1920, height: 1080, fps: 60, mimeType: "video/mp4")
+        #expect(format.qualityLabel == "1080p60")
     }
 }
 
@@ -744,23 +744,23 @@ struct AudioTrackTests {
 
     @Test("Tracks with same values are equal")
     func equalTracksAreEqual() {
-        let a = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
-        let b = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
-        #expect(a == b)
+        let firstTrack = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
+        let secondTrack = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
+        #expect(firstTrack == secondTrack)
     }
 
     @Test("Tracks with different id are not equal")
     func differentIdNotEqual() {
-        let a = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
-        let b = AudioTrack(id: "es", name: "Spanish", languageCode: "es", isOriginal: false)
-        #expect(a != b)
+        let firstTrack = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
+        let secondTrack = AudioTrack(id: "es", name: "Spanish", languageCode: "es", isOriginal: false)
+        #expect(firstTrack != secondTrack)
     }
 
     @Test("AudioTrack can be inserted into a Set")
     func canBeStoredInSet() {
-        let a = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
-        let b = AudioTrack(id: "es", name: "Spanish", languageCode: "es", isOriginal: false)
-        let set: Set<AudioTrack> = [a, b, a]
+        let firstTrack = AudioTrack(id: "en", name: "English", languageCode: "en", isOriginal: true)
+        let secondTrack = AudioTrack(id: "es", name: "Spanish", languageCode: "es", isOriginal: false)
+        let set: Set<AudioTrack> = [firstTrack, secondTrack, firstTrack]
         #expect(set.count == 2)
     }
 
