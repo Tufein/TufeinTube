@@ -17,6 +17,25 @@ public enum BrowseError: LocalizedError {
     }
 }
 
+/// The `AppSettings` fields that affect `BrowseViewModel.displayVideos`.
+/// Compared on every `updateDisplaySettings` call so an unchanged snapshot
+/// never rebuilds the cached list.
+private struct BrowseDisplaySettingsFingerprint: Equatable {
+    let hideShorts: Bool
+    let contentFiltersEnabled: Bool
+    let blockedKeywords: [String]
+    let blockedChannels: [String: String]
+    let safeModeEnabled: Bool
+
+    init(_ settings: AppSettings) {
+        hideShorts = settings.hideShorts
+        contentFiltersEnabled = settings.contentFiltersEnabled
+        blockedKeywords = settings.blockedKeywords
+        blockedChannels = settings.blockedChannels
+        safeModeEnabled = settings.safeModeEnabled
+    }
+}
+
 // MARK: - BrowseViewModel
 //
 // Drives the main browse screen.  Mirrors the Android `BrowsePresenter`.
@@ -29,7 +48,21 @@ public final class BrowseViewModel {
 
     public private(set) var sections: [BrowseSection] = BrowseSection.defaultSections
     public private(set) var currentSection: BrowseSection = BrowseSection.defaultSections[0]
-    public private(set) var videoGroups: [VideoGroup] = []
+    public private(set) var videoGroups: [VideoGroup] = [] {
+        didSet { rebuildDisplayVideos() }
+    }
+    /// Flat concatenation of `videoGroups` videos, rebuilt on change (see
+    /// `rebuildDisplayVideos`) so views never re-flatten per body evaluation.
+    public private(set) var flattenedVideos: [Video] = []
+    /// BrowseView's display list: `flattenedVideos` filtered by the effective
+    /// display settings (`hideShorts` + `ContentFilterPolicy`), rebuilt on
+    /// change instead of per body evaluation. Pagination tokens stay on
+    /// `videoGroups`; this list is display-only and never mutates the groups.
+    public private(set) var displayVideos: [Video] = []
+    /// Bumped on every display-list rebuild; plain reads never bump it.
+    /// Tests use it to prove the lists are cached (no recompute on read,
+    /// recompute on groups/settings/hidden/focus change).
+    @ObservationIgnored var displayVideosGeneration: Int = 0
     /// Populated when the current section is `.channels`; empty for all other sections.
     public private(set) var subscribedChannels: [Channel] = []
     public private(set) var isLoading: Bool = false
@@ -86,6 +119,40 @@ public final class BrowseViewModel {
         focusSettingsProvider().feedFocusMode
     }
 
+    /// Settings snapshot pushed by the view layer (`SettingsStore`) for
+    /// display filtering. `nil` falls back to `focusSettingsProvider()`, so
+    /// injected providers (tests) and persisted settings keep working when
+    /// no view has pushed a snapshot yet.
+    private var displaySettingsOverride: AppSettings?
+    private var lastDisplaySettingsFingerprint: BrowseDisplaySettingsFingerprint?
+
+    private func effectiveDisplaySettings() -> AppSettings {
+        displaySettingsOverride ?? focusSettingsProvider()
+    }
+
+    /// Pushes the view layer's current settings for display filtering.
+    /// Rebuilds the cached display lists only when a display-relevant field
+    /// (`hideShorts`, content-filter rules) actually changed.
+    public func updateDisplaySettings(_ settings: AppSettings) {
+        displaySettingsOverride = settings
+        guard BrowseDisplaySettingsFingerprint(settings) != lastDisplaySettingsFingerprint else { return }
+        rebuildDisplayVideos()
+    }
+
+    /// Rebuilds `flattenedVideos` and `displayVideos` from the current
+    /// groups and effective display settings. Called on every
+    /// groups/settings/hidden/focus change (the same points that call
+    /// `applyHiddenFilter`), never on view reads.
+    private func rebuildDisplayVideos() {
+        let settings = effectiveDisplaySettings()
+        lastDisplaySettingsFingerprint = BrowseDisplaySettingsFingerprint(settings)
+        flattenedVideos = videoGroups.flatMap(\.videos)
+        let filterPolicy = ContentFilterPolicy(settings: settings)
+        displayVideos = filterPolicy.filter(
+            flattenedVideos.filter { !settings.hideShorts || !$0.isShort })
+        displayVideosGeneration += 1
+    }
+
     private var fetchTask: Task<Void, Never>?
     private var enrichTask: Task<Void, Never>?
     /// When `false`, the History section returns empty content rather than fetching from YouTube.
@@ -129,6 +196,7 @@ public final class BrowseViewModel {
             }
             currentSection = initial
         }
+        rebuildDisplayVideos()
         observeFeedHideNotifications()
     }
 
@@ -171,6 +239,7 @@ public final class BrowseViewModel {
                     let action = note.userInfo?["action"] as? String
                     if action == "clear" {
                         self.videoGroups = []
+                        self.rebuildDisplayVideos()
                     } else if action == "remove", let videoId = note.userInfo?["videoId"] as? String {
                         self.removeVideo(id: videoId)
                     } else if action == "record" {
@@ -202,6 +271,7 @@ public final class BrowseViewModel {
         for index in videoGroups.indices {
             videoGroups[index].videos.removeAll { $0.id == id }
         }
+        rebuildDisplayVideos()
     }
 
     /// Removes a single video from on-device watch history (and its saved resume
@@ -218,6 +288,7 @@ public final class BrowseViewModel {
         localHistory.clear()
         if currentSection.type == .history {
             videoGroups = []
+            rebuildDisplayVideos()
         }
         Task { await VideoStateStore.shared.clearAll() }
     }
@@ -238,12 +309,14 @@ public final class BrowseViewModel {
         } else {
             videoGroups[0].videos.insert(video, at: 0)
         }
+        rebuildDisplayVideos()
     }
 
     public func removeChannel(id: String) {
         for index in videoGroups.indices {
             videoGroups[index].videos.removeAll { $0.channelId == id }
         }
+        rebuildDisplayVideos()
     }
 
     // MARK: - Section selection
@@ -328,6 +401,7 @@ public final class BrowseViewModel {
                         title: rowIdx == 0 ? "Recommended" : nil,
                         videos: rowVideos, layout: .row)
                 }
+                rebuildDisplayVideos()
                 browseLog.notice("UI-testing inject: populated \(ids.count) recommended videos synchronously")
                 return
             }
@@ -706,6 +780,7 @@ public final class BrowseViewModel {
         }
         if !Task.isCancelled {
             applyHiddenFilter()
+            rebuildDisplayVideos()
             loadedAt = Date()
         }
     }
@@ -996,7 +1071,10 @@ public final class BrowseViewModel {
                 self.error = error
             }
         }
-        if !Task.isCancelled { applyHiddenFilter() }
+        if !Task.isCancelled {
+            applyHiddenFilter()
+            rebuildDisplayVideos()
+        }
     }
 
     /// Appends `group.videos` into `videoGroups[0]` and updates its pagination token.
