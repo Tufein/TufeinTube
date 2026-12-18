@@ -49,6 +49,7 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
     /// is unchanged; the centre play/seek glyphs keep fixed sizes because
     /// scaling them could overflow the immersive overlay at AX sizes.
     @ScaledMetric(relativeTo: .body) private var barIconGlyphSize: CGFloat = 18
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack {
             // Top bar: back + title
@@ -64,7 +65,7 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                 ) {
                     Image(systemName: AppSymbol.chevronLeft)
                         .font(.title2)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 }
                 .accessibilityLabel("Back")
                 #else
@@ -78,9 +79,9 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                 } label: {
                     Image(systemName: AppSymbol.chevronLeft)
                         .font(.title2)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(12)
-                        .background(.black.opacity(0.4))
+                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
                         .clipShape(Circle())
                         .frame(
                             minWidth: DesignTokens.Layout.minTapTarget,
@@ -93,8 +94,8 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                 #endif
                 VStack(alignment: .leading, spacing: 2) {
                     Text(vm.playerInfo?.video.title ?? video.title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
+                        .font(DesignTokens.Typography.headline)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .lineLimit(1)
                         .accessibilityIdentifier(AccessibilityID.Player.titleLabel)
                     let channelId = vm.playerInfo?.video.channelId ?? video.channelId
@@ -108,8 +109,8 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                         enabled: channelId?.isEmpty == false
                     ) {
                         Text(channelTitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.8))
+                            .font(DesignTokens.Typography.subheadline)
+                            .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.8))
                             .lineLimit(1)
                     }
                     .accessibilityLabel(channelTitle)
@@ -132,8 +133,8 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                         #endif
                     } label: {
                         Text(channelTitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.8))
+                            .font(DesignTokens.Typography.subheadline)
+                            .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.8))
                             .lineLimit(1)
                     }
                     .buttonStyle(.plain)
@@ -156,9 +157,9 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     } label: {
                         Image(systemName: isPiPActive ? "pip.exit" : "pip.enter")
                             .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(DesignTokens.Overlay.onMediaText)
                             .padding(8)
-                            .background(.black.opacity(0.4))
+                            .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
                             .clipShape(Circle())
                             .frame(
                                 minWidth: DesignTokens.Layout.minTapTarget,
@@ -196,7 +197,7 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                 ) {
                     Image(systemName: "ellipsis")
                         .font(.system(size: barIconGlyphSize * controlScale))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 }
                 .accessibilityLabel("More")
                 #else
@@ -207,9 +208,9 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: barIconGlyphSize * controlScale))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(8)
-                        .background(.black.opacity(0.4))
+                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
                         .clipShape(Circle())
                         .frame(
                             minWidth: DesignTokens.Layout.minTapTarget,
@@ -265,12 +266,14 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                 // Current chapter title — shown whenever chapters are available
                 if let chapter = vm.currentChapter {
                     Text(chapter.title)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .font(DesignTokens.Typography.caption.weight(.medium))
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.9))
                         .padding(.horizontal, 20)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(.opacity)
-                        .animation(.easeInOut(duration: 0.2), value: chapter.title)
+                        .animation(
+                            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+                            value: chapter.title)
                 }
                 progressBar
                 #if !os(tvOS)
@@ -290,7 +293,9 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     ) {
                         Image(systemName: AppSymbol.previousTrack)
                             .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(vm.hasPrevious && !vm.isLoading ? .white : .white.opacity(0.3))
+                            .foregroundStyle(
+                                vm.hasPrevious && !vm.isLoading
+                                    ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3))
                     }
                     .accessibilityLabel("Previous video")
                     #else
@@ -299,10 +304,13 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     } label: {
                         Image(systemName: AppSymbol.previousTrack)
                             .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(vm.hasPrevious && !vm.isLoading ? .white : .white.opacity(0.3))
+                            .foregroundStyle(
+                                vm.hasPrevious && !vm.isLoading
+                                    ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                            )
                             #if os(iOS)
                         .padding(8)
-                        .background(.black.opacity(0.4))
+                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
                         .clipShape(Circle())
                         .frame(
                             minWidth: DesignTokens.Layout.minTapTarget,
@@ -331,7 +339,10 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                         ) {
                             Image(systemName: AppSymbol.previousChapter)
                                 .font(.system(size: barIconGlyphSize * controlScale))
-                                .foregroundStyle(vm.hasPreviousChapter && !vm.isLoading ? .white : .white.opacity(0.3))
+                                .foregroundStyle(
+                                    vm.hasPreviousChapter && !vm.isLoading
+                                        ? DesignTokens.Overlay.onMediaText
+                                        : DesignTokens.Overlay.onMediaText(opacity: 0.3))
                         }
                         .accessibilityLabel("Previous chapter")
                         .accessibilityValue(
@@ -346,7 +357,11 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                         } label: {
                             Image(systemName: AppSymbol.previousChapter)
                                 .font(.system(size: barIconGlyphSize * controlScale))
-                                .foregroundStyle(vm.hasPreviousChapter && !vm.isLoading ? .white : .white.opacity(0.3))
+                                .foregroundStyle(
+                                    vm.hasPreviousChapter && !vm.isLoading
+                                        ? DesignTokens.Overlay.onMediaText
+                                        : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                                )
                                 .frame(
                                     minWidth: DesignTokens.Layout.minTapTarget,
                                     minHeight: DesignTokens.Layout.minTapTarget
@@ -393,7 +408,10 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                         ) {
                             Image(systemName: AppSymbol.nextChapter)
                                 .font(.system(size: barIconGlyphSize * controlScale))
-                                .foregroundStyle(vm.hasNextChapter && !vm.isLoading ? .white : .white.opacity(0.3))
+                                .foregroundStyle(
+                                    vm.hasNextChapter && !vm.isLoading
+                                        ? DesignTokens.Overlay.onMediaText
+                                        : DesignTokens.Overlay.onMediaText(opacity: 0.3))
                         }
                         .accessibilityLabel("Next chapter")
                         .accessibilityValue(
@@ -408,7 +426,11 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                         } label: {
                             Image(systemName: AppSymbol.nextChapter)
                                 .font(.system(size: barIconGlyphSize * controlScale))
-                                .foregroundStyle(vm.hasNextChapter && !vm.isLoading ? .white : .white.opacity(0.3))
+                                .foregroundStyle(
+                                    vm.hasNextChapter && !vm.isLoading
+                                        ? DesignTokens.Overlay.onMediaText
+                                        : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                                )
                                 .frame(
                                     minWidth: DesignTokens.Layout.minTapTarget,
                                     minHeight: DesignTokens.Layout.minTapTarget
@@ -436,9 +458,9 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     } label: {
                         Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
                             .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(DesignTokens.Overlay.onMediaText)
                             .padding(8)
-                            .background(.black.opacity(0.4))
+                            .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
                             .clipShape(Circle())
                             .frame(
                                 minWidth: DesignTokens.Layout.minTapTarget,
@@ -463,9 +485,11 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     } label: {
                         Image(systemName: store.settings.audioOnlyMode ? "video" : AppSymbol.audioOnly)
                             .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(store.settings.audioOnlyMode ? Color.accentColor : .white)
+                            .foregroundStyle(
+                                store.settings.audioOnlyMode ? Color.accentColor : DesignTokens.Overlay.onMediaText
+                            )
                             .padding(8)
-                            .background(.black.opacity(0.4))
+                            .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
                             .clipShape(Circle())
                             .frame(
                                 minWidth: DesignTokens.Layout.minTapTarget,
@@ -494,7 +518,9 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     ) {
                         Image(systemName: AppSymbol.nextTrack)
                             .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(vm.hasNext ? .white : .white.opacity(0.3))
+                            .foregroundStyle(
+                                vm.hasNext
+                                    ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3))
                     }
                     .accessibilityLabel("Next video")
                     #else
@@ -503,10 +529,13 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     } label: {
                         Image(systemName: AppSymbol.nextTrack)
                             .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(vm.hasNext ? .white : .white.opacity(0.3))
+                            .foregroundStyle(
+                                vm.hasNext
+                                    ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                            )
                             #if os(iOS)
                         .padding(8)
-                        .background(.black.opacity(0.4))
+                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
                         .clipShape(Circle())
                         .frame(
                             minWidth: DesignTokens.Layout.minTapTarget,
@@ -521,8 +550,8 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
                     .accessibilityIdentifier(AccessibilityID.Player.nextButton)
                     #endif
                 }
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.8))
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.8))
                 #if os(tvOS)
                 .padding(.horizontal, 40)
                 #else
@@ -533,7 +562,10 @@ struct PlayerControlsOverlay: View {  // swiftlint:disable:this type_body_length
         }
         .background(
             LinearGradient(
-                colors: [.black.opacity(0.6), .clear, .clear, .black.opacity(0.6)],
+                colors: [
+                    DesignTokens.Overlay.mediaScrim(opacity: 0.6), .clear, .clear,
+                    DesignTokens.Overlay.mediaScrim(opacity: 0.6),
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -570,8 +602,13 @@ extension PlayerControlsOverlay {
         content()
             .frame(width: width, height: height)
             .scaleEffect(highlighted ? scale : 1)
-            .shadow(color: highlighted ? .white.opacity(shadowOpacity) : .clear, radius: shadowRadius)
-            .animation(.easeInOut(duration: 0.15), value: highlighted)
+            .shadow(
+                color: highlighted ? DesignTokens.Overlay.onMediaText(opacity: shadowOpacity) : .clear,
+                radius: shadowRadius
+            )
+            .animation(
+                DesignTokens.Motion.animation(reduceMotion: reduceMotion, DesignTokens.Motion.focus), value: highlighted
+            )
             .disabled(!enabled)
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
@@ -632,7 +669,7 @@ extension PlayerControlsOverlay {
         Image(systemName: vm.videoEnded ? "arrow.counterclockwise" : (vm.isPlaying ? "pause.fill" : "play.fill"))
             .renderingMode(.original)
             .font(.system(size: 42 * controlScale))
-            .foregroundStyle(.white)
+            .foregroundStyle(DesignTokens.Overlay.onMediaText)
     }
 
     // MARK: - Seek buttons
@@ -686,7 +723,7 @@ extension PlayerControlsOverlay {
         Image(systemName: symbol)
             .renderingMode(.original)
             .font(.system(size: 28 * controlScale))
-            .foregroundStyle(.white)
+            .foregroundStyle(DesignTokens.Overlay.onMediaText)
     }
 
     // MARK: - Progress bar
@@ -724,19 +761,21 @@ extension PlayerControlsOverlay {
                         VStack(spacing: 2) {
                             if let chapter = chapterAtScrub {
                                 Text(chapter.title)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.85))
+                                    .font(DesignTokens.Typography.caption2.weight(.medium))
+                                    .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.85))
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                             }
                             Text(formatDuration(vm.scrubTime))
-                                .font(.caption.monospacedDigit())
+                                .font(DesignTokens.Typography.caption.monospacedDigit())
                                 .fontWeight(.semibold)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+                        .background(
+                            DesignTokens.Overlay.mediaScrim(opacity: 0.7), in: RoundedRectangle(cornerRadius: 6)
+                        )
                         .frame(width: labelW)
                         .position(x: clampedX, y: geo.size.height / 2)
                     }
@@ -752,7 +791,7 @@ extension PlayerControlsOverlay {
                     ZStack {
                         // Background track
                         Capsule()
-                            .fill(Color.white.opacity(0.2))
+                            .fill(DesignTokens.Overlay.onMediaText(opacity: 0.2))
                             .frame(height: 4)
                             .padding(.horizontal, hPad)
 
@@ -767,7 +806,7 @@ extension PlayerControlsOverlay {
 
                         // Thumb
                         Circle()
-                            .fill(Color.white.opacity(0.5))
+                            .fill(DesignTokens.Overlay.onMediaText(opacity: 0.5))
                             .frame(width: 16, height: 16)
                             .position(x: thumbX, y: geo.size.height / 2)
                     }
@@ -815,7 +854,7 @@ extension PlayerControlsOverlay {
                         .frame(width: 24, height: 44)
                     // Visible tick
                     Rectangle()
-                        .fill(Color.white.opacity(0.85))
+                        .fill(DesignTokens.Overlay.onMediaText(opacity: 0.85))
                         .frame(width: 2, height: 12)
                 }
                 .contentShape(Rectangle())
@@ -1008,19 +1047,19 @@ extension PlayerView {
                 Image(systemName: AppSymbol.warning)
                     .foregroundStyle(.yellow)
                 Text(err.localizedDescription)
-                    .font(.callout)
-                    .foregroundStyle(.white)
+                    .font(DesignTokens.Typography.callout)
+                    .foregroundStyle(DesignTokens.Overlay.onMediaText)
             }
             if !isIPBlock && !isSignInRequired {
                 Button {
                     vm.retryLoad()
                 } label: {
                     Text("Try Again")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.black)
+                        .font(DesignTokens.Typography.callout.weight(.semibold))
+                        .foregroundStyle(DesignTokens.Overlay.mediaScrim(opacity: 1))
                         .padding(.horizontal, 20)
                         .padding(.vertical, 8)
-                        .background(Color.white)
+                        .background(DesignTokens.Overlay.onMediaText)
                         .clipShape(Capsule())
                 }
                 .frame(minHeight: DesignTokens.Layout.minTapTarget)
@@ -1032,7 +1071,7 @@ extension PlayerView {
             }
         }
         .padding()
-        .background(.black.opacity(0.75))
+        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.75))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding()
         .accessibilityIdentifier(
@@ -1123,11 +1162,11 @@ extension PlayerControlsOverlay {
             Label(label, systemImage: systemImage)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.white)
+                .font(DesignTokens.Typography.caption.weight(.medium))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(.white.opacity(0.18))
+                .background(DesignTokens.Overlay.onMediaText(opacity: 0.18))
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1152,11 +1191,11 @@ private struct SignInButtonView: View {
             showSignIn = true
         } label: {
             Text("Sign In")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.black)
+                .font(DesignTokens.Typography.callout.weight(.semibold))
+                .foregroundStyle(DesignTokens.Overlay.mediaScrim(opacity: 1))
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
-                .background(Color.white)
+                .background(DesignTokens.Overlay.onMediaText)
                 .clipShape(Capsule())
         }
         .frame(minHeight: DesignTokens.Layout.minTapTarget)

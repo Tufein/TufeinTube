@@ -22,29 +22,29 @@ struct StatsForNerdsOverlay: View {
             if !snapshot.pendingQualityLabel.isEmpty {
                 identifiedRow(
                     "Selected", snapshot.pendingQualityLabel,
-                    valueId: "stats.selectedQuality")
+                    valueId: AccessibilityID.Player.statsSelectedQuality)
             }
             row("Codec", snapshot.codec)
             row("Nominal Bitrate", snapshot.nominalBitrate)
             row("Connection Speed", snapshot.observedBitrate)
             row("Dropped Frames", "\(snapshot.droppedFrames)")
             row("Stalls", "\(snapshot.stalls)")
-            Divider().background(.white.opacity(0.2)).padding(.vertical, 2)
+            Divider().background(DesignTokens.Overlay.onMediaText(opacity: 0.2)).padding(.vertical, 2)
             row("TTP (low-q)", snapshot.timeToPlayMs > 0 ? "\(snapshot.timeToPlayMs) ms" : "—")
             row("TTP (hi-q)", snapshot.timeToHighQualityMs > 0 ? "\(snapshot.timeToHighQualityMs) ms" : "—")
             row("Stream Type", snapshot.streamType.isEmpty ? "—" : snapshot.streamType)
             row("Cache", snapshot.cacheStatus.isEmpty ? "—" : snapshot.cacheStatus)
             smallRow("Stream URL", snapshot.streamURL.isEmpty ? "—" : snapshot.streamURL)
-            Divider().background(.white.opacity(0.2)).padding(.vertical, 2)
+            Divider().background(DesignTokens.Overlay.onMediaText(opacity: 0.2)).padding(.vertical, 2)
             row("Report ID", snapshot.reportID)
             Text("Two-finger tap to dismiss  ·  Quote Report ID when sending diagnostics")
-                .foregroundStyle(.white.opacity(0.4))
-                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.4))
+                .font(DesignTokens.Typography.caption2).fontDesign(.monospaced)
                 .padding(.top, 4)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.black.opacity(0.72))
+        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.72))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding(.horizontal, 20)
         .padding(.top, 30)
@@ -55,23 +55,23 @@ struct StatsForNerdsOverlay: View {
     private func row(_ key: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(key)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.55))
                 .frame(minWidth: 130, alignment: .leading)
             Text(value.isEmpty ? "—" : value)
-                .foregroundStyle(.white)
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
         }
-        .font(.system(.caption, design: .monospaced))
+        .font(DesignTokens.Typography.caption).fontDesign(.monospaced)
     }
 
     private func smallRow(_ key: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(key)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.55))
                 .frame(minWidth: 130, alignment: .leading)
             Text(value.isEmpty ? "—" : value)
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.8))
         }
-        .font(.system(.caption2, design: .monospaced))
+        .font(DesignTokens.Typography.caption2).fontDesign(.monospaced)
     }
 
     /// Like `row` but applies an accessibility identifier to the value text,
@@ -79,13 +79,13 @@ struct StatsForNerdsOverlay: View {
     private func identifiedRow(_ key: String, _ value: String, valueId: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(key)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.55))
                 .frame(minWidth: 130, alignment: .leading)
             Text(value.isEmpty ? "—" : value)
-                .foregroundStyle(.white)
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 .accessibilityIdentifier(valueId)
         }
-        .font(.system(.caption, design: .monospaced))
+        .font(DesignTokens.Typography.caption).fontDesign(.monospaced)
     }
 }
 
@@ -130,9 +130,9 @@ struct CommentRowView: View {
                 if comment.isPinned {
                     HStack(spacing: 4) {
                         Image(systemName: AppSymbol.pin)
-                            .font(.caption2)
+                            .font(DesignTokens.Typography.caption2)
                         Text("Pinned")
-                            .font(.caption2.weight(.semibold))
+                            .font(DesignTokens.Typography.caption2Semibold)
                     }
                     .foregroundStyle(.secondary)
                     .accessibilityElement(children: .combine)
@@ -141,12 +141,12 @@ struct CommentRowView: View {
                 }
                 HStack(spacing: 6) {
                     Text(comment.author)
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .fontWeight(.semibold)
                         .lineLimit(1)
                     if comment.isCreator {
                         Text("Creator")
-                            .font(.caption2.weight(.semibold))
+                            .font(DesignTokens.Typography.caption2Semibold)
                             .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -157,9 +157,9 @@ struct CommentRowView: View {
                     if comment.isHearted {
                         HStack(spacing: 3) {
                             Image(systemName: AppSymbol.heart)
-                                .font(.caption2)
+                                .font(DesignTokens.Typography.caption2)
                             Text("Hearted")
-                                .font(.caption2.weight(.semibold))
+                                .font(DesignTokens.Typography.caption2Semibold)
                         }
                         .foregroundStyle(Color.pink)
                         .accessibilityElement(children: .combine)
@@ -167,12 +167,12 @@ struct CommentRowView: View {
                         .accessibilityIdentifier(AccessibilityID.Comments.heartedBadge(comment.id))
                     }
                     Text(comment.publishedTime)
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Text(timestampLinkedAttributedString(comment.text))
-                    .font(.callout)
+                    .font(DesignTokens.Typography.callout)
                 likeRow
             }
         }
@@ -192,10 +192,10 @@ struct CommentRowView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: comment.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                     if !comment.likeCount.isEmpty {
                         Text(comment.likeCount)
-                            .font(.caption2)
+                            .font(DesignTokens.Typography.caption2)
                     }
                 }
                 .foregroundStyle(comment.isLiked ? Color.accentColor : Color.secondary)
@@ -203,15 +203,16 @@ struct CommentRowView: View {
             }
             .buttonStyle(.plain)
             .disabled(isLikeUpdating)
-            .accessibilityIdentifier("comment.likeButton.\(comment.id)")
+            .accessibilityIdentifier(AccessibilityID.Comments.likeButton(comment.id))
             .accessibilityLabel(comment.isLiked ? Text("Unlike") : Text("Like"))
+            .accessibilityValue(Text(comment.likeCount))
         } else if !comment.likeCount.isEmpty || comment.isLiked {
             HStack(spacing: 4) {
                 Image(systemName: comment.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                    .font(.caption2)
+                    .font(DesignTokens.Typography.caption2)
                 if !comment.likeCount.isEmpty {
                     Text(comment.likeCount)
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                 }
             }
             .foregroundStyle(comment.isLiked ? Color.accentColor : Color.secondary)
@@ -224,17 +225,17 @@ struct CommentRowView: View {
                 onToggleDislike()
             } label: {
                 Image(systemName: comment.isDisliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                    .font(.caption2)
+                    .font(DesignTokens.Typography.caption2)
                     .foregroundStyle(comment.isDisliked ? Color.accentColor : Color.secondary)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(isLikeUpdating)
-            .accessibilityIdentifier("comment.dislikeButton.\(comment.id)")
+            .accessibilityIdentifier(AccessibilityID.Comments.dislikeButton(comment.id))
             .accessibilityLabel(comment.isDisliked ? Text("Undislike") : Text("Dislike"))
         } else if comment.isDisliked {
             Image(systemName: "hand.thumbsdown.fill")
-                .font(.caption2)
+                .font(DesignTokens.Typography.caption2)
                 .foregroundStyle(Color.accentColor)
         }
     }
@@ -256,6 +257,8 @@ struct CommentRowView: View {
 /// the controls overlay is visible (consistent with official YouTube behaviour).
 #if !os(tvOS)
 struct EndCardOverlay: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let cards: [EndCard]
     let currentTime: TimeInterval
     let onSelect: (EndCard) -> Void
@@ -281,7 +284,9 @@ struct EndCardOverlay: View {
                     EndCardButton(card: card, width: cardWidth, height: cardHeight, onSelect: onSelect)
                         .offset(x: x, y: y)
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                        .animation(.easeOut(duration: 0.2), value: visibleCards.count)
+                        .animation(
+                            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                            value: visibleCards.count)
                 }
             }
             .allowsHitTesting(!visibleCards.isEmpty)
@@ -313,23 +318,23 @@ struct EndCardButton: View {
 
                 if !card.title.isEmpty {
                     Text(card.title)
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                         .fontWeight(.semibold)
                         .lineLimit(2)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.black.opacity(0.65))
+                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.65))
                 }
             }
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
-                    .stroke(.white.opacity(0.4), lineWidth: 1)
+                    .stroke(DesignTokens.Overlay.onMediaText(opacity: 0.4), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.5), radius: 4, x: 0, y: 2)
+            .shadow(color: DesignTokens.Overlay.mediaScrim(opacity: 0.5), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("End card: \(card.title)")
@@ -355,10 +360,11 @@ import AVKit
 struct AirPlayRoutePickerView: UIViewRepresentable {
     /// Caller-supplied accessibility identifier set directly on the underlying
     /// `AVRoutePickerView` (SwiftUI's modifier would land on the wrapper instead).
-    var accessibilityIdentifier: String = "player.airPlayButton"
+    var accessibilityIdentifier: String = AccessibilityID.Player.airPlayButton
 
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
+        // UIKit tint for the route picker glyph (on-media) — no SwiftUI token applies.
         picker.tintColor = .white
         picker.activeTintColor = UIColor.systemBlue
         picker.accessibilityIdentifier = accessibilityIdentifier

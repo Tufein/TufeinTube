@@ -25,7 +25,7 @@ struct MiniPlayerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                        .strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.14), lineWidth: 0.75)
                 )
                 .accessibilityHidden(true)
 
@@ -50,7 +50,7 @@ struct MiniPlayerView: View {
                     .font(.system(size: playPauseGlyphSize, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 38, height: 38)
-                    .background(Color.white.opacity(0.10), in: Circle())
+                    .background(DesignTokens.Surface.fill(opacity: 0.10), in: Circle())
                     .frame(
                         width: DesignTokens.Layout.minTapTarget,
                         height: DesignTokens.Layout.minTapTarget
@@ -71,7 +71,7 @@ struct MiniPlayerView: View {
                     .font(.system(size: closeGlyphSize, weight: .bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.06), in: Circle())
+                    .background(DesignTokens.Surface.fill(opacity: 0.06), in: Circle())
                     .frame(
                         width: DesignTokens.Layout.minTapTarget,
                         height: DesignTokens.Layout.minTapTarget
@@ -87,9 +87,9 @@ struct MiniPlayerView: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                .strokeBorder(DesignTokens.Surface.border(opacity: 0.18), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+        .shadow(color: DesignTokens.Overlay.mediaScrim(opacity: 0.45), radius: 14, y: 6)
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
         .contentShape(Rectangle())
@@ -121,6 +121,7 @@ private struct MiniPlayerLayerView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
+        // UIKit video-surface backdrop (not a SwiftUI scrim) — stays true black.
         container.backgroundColor = .black
         hostView.videoGravity = .resizeAspectFill
         hostView.translatesAutoresizingMaskIntoConstraints = false

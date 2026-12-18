@@ -101,10 +101,10 @@ struct GestureAdjustmentInfo: Equatable {
 
     var accessibilityIdentifier: String {
         switch kind {
-        case .brightness: return "tosPlayer.brightnessHUD"
-        case .volume: return "tosPlayer.volumeHUD"
-        case .seekBack, .seekForward: return "tosPlayer.seekHUD"
-        case .speed: return "tosPlayer.speedHUD"
+        case .brightness: return AccessibilityID.TOSPlayer.brightnessHUD
+        case .volume: return AccessibilityID.TOSPlayer.volumeHUD
+        case .seekBack, .seekForward: return AccessibilityID.TOSPlayer.seekHUD
+        case .speed: return AccessibilityID.TOSPlayer.speedHUD
         }
     }
 
@@ -161,47 +161,47 @@ struct GestureAdjustmentHUD: View {
     @ViewBuilder private var fullBody: some View {
         VStack(spacing: 10) {
             Image(systemName: info.systemImage)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(.title2, weight: .semibold))
             if info.kind == .brightness || info.kind == .volume {
                 GeometryReader { geo in
                     RoundedRectangle(cornerRadius: 3)
-                        .fill(.white.opacity(0.25))
+                        .fill(DesignTokens.Overlay.onMediaText(opacity: 0.25))
                         .overlay(alignment: .bottom) {
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(.white)
+                                .fill(DesignTokens.Overlay.onMediaText)
                                 .frame(height: geo.size.height * CGFloat(info.value))
                         }
                 }
                 .frame(width: 6)
             } else if let label = info.label {
                 Text(label)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(DesignTokens.Typography.subheadline.weight(.bold))
                     .lineLimit(1)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(DesignTokens.Overlay.onMediaText)
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
         .frame(minWidth: 56, minHeight: 140)
-        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.6), in: RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder private var compactBody: some View {
         HStack(spacing: 6) {
             Image(systemName: info.systemImage)
-                .font(.system(size: 14, weight: .semibold))
+                .font(DesignTokens.Typography.subheadlineSemibold)
             if let label = info.label {
                 Text(label)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(DesignTokens.Typography.footnote.weight(.semibold))
                     .lineLimit(1)
             } else if info.kind == .brightness || info.kind == .volume {
                 Text("\(Int(info.value * 100))%")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(DesignTokens.Typography.footnote.weight(.semibold))
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(DesignTokens.Overlay.onMediaText)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.black.opacity(0.65), in: Capsule())
+        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.65), in: Capsule())
     }
 }

@@ -121,6 +121,8 @@ public struct TOSPlayerView: View {
     /// backgrounds keep their size via the 44pt transparent hit frames.
     @ScaledMetric(relativeTo: .body) private var topBarGlyphSize: CGFloat = 15
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     #if os(iOS)
     // MARK: - Brightness/volume drag gesture state (#19)
     /// Screen brightness (left half) captured once at the start of a vertical drag,
@@ -152,11 +154,15 @@ public struct TOSPlayerView: View {
 
     private func showControls() {
         controlsHideTask?.cancel()
-        withAnimation(.easeInOut(duration: 0.2)) { controlsVisible = true }
+        DesignTokens.Motion.perform(reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)) {
+            controlsVisible = true
+        }
         controlsHideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(controlsHideDelay))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.3)) { controlsVisible = false }
+            DesignTokens.Motion.perform(reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.3)) {
+                controlsVisible = false
+            }
         }
     }
 
@@ -216,7 +222,9 @@ public struct TOSPlayerView: View {
         hudDismissTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(0.8))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { gestureHUD = nil }
+            DesignTokens.Motion.perform(reduceMotion: reduceMotion, animation: .easeOut(duration: 0.2)) {
+                gestureHUD = nil
+            }
         }
     }
 
@@ -247,7 +255,9 @@ public struct TOSPlayerView: View {
         hudDismissTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(0.6))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { gestureHUD = nil }
+            DesignTokens.Motion.perform(reduceMotion: reduceMotion, animation: .easeOut(duration: 0.2)) {
+                gestureHUD = nil
+            }
         }
     }
     #endif
@@ -317,7 +327,7 @@ public struct TOSPlayerView: View {
         // is the dismissal path now — see its doc comment.
         #if os(iOS)
         guard let vm = tosState.vm else {
-            return AnyView(Color.black.ignoresSafeArea())
+            return AnyView(DesignTokens.Overlay.mediaScrim(opacity: 1).ignoresSafeArea())
         }
         #endif
         return AnyView(
@@ -347,7 +357,7 @@ public struct TOSPlayerView: View {
                         // titlebar chrome (see backButton's doc comment for why iOS must
                         // NOT do the same). (Mirrors the working pattern in
                         // PlayerView+Lifecycle.swift's playerContentView.)
-                        Color.black.ignoresSafeArea()
+                        DesignTokens.Overlay.mediaScrim(opacity: 1).ignoresSafeArea()
 
                         // MARK: WKWebView layer
                         // Defer the IFrame load until the WKWebView is actually in a visible
@@ -381,7 +391,7 @@ public struct TOSPlayerView: View {
                         // Keep WebKit visible for YouTube's player checks, but cover its
                         // white startup paints with a video-appropriate background.
                         if !vm.isReady {
-                            Color.black
+                            DesignTokens.Overlay.mediaScrim(opacity: 1)
                                 .ignoresSafeArea()
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
@@ -494,28 +504,36 @@ public struct TOSPlayerView: View {
                         if showCommentsSheet {
                             commentsOverlay(vm: vm)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                                .animation(.easeOut(duration: 0.2), value: showCommentsSheet)
+                                .animation(
+                                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                                    value: showCommentsSheet)
                         }
 
                         // MARK: Chapters overlay (triggered from moreButton)
                         if showChaptersSheet {
                             chaptersOverlay(vm: vm)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                                .animation(.easeOut(duration: 0.2), value: showChaptersSheet)
+                                .animation(
+                                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                                    value: showChaptersSheet)
                         }
 
                         // MARK: Custom speed editor (VX-06, opened from speed menu)
                         if showSpeedEditor {
                             TOSSpeedEditorOverlay(vm: vm) { showSpeedEditor = false }
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                                .animation(.easeOut(duration: 0.2), value: showSpeedEditor)
+                                .animation(
+                                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                                    value: showSpeedEditor)
                         }
 
                         // MARK: Playback stats overlay (S4, toggled from more menu)
                         if showPlaybackStats {
                             TOSStatsOverlay(vm: vm)
                                 .transition(.opacity)
-                                .animation(.easeOut(duration: 0.2), value: showPlaybackStats)
+                                .animation(
+                                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                                    value: showPlaybackStats)
                         }
 
                         // MARK: Fatal error banner (local surface; RootView owns fallback routing)
@@ -532,7 +550,9 @@ public struct TOSPlayerView: View {
                     }
                     #endif
                 }
-                .animation(.easeInOut(duration: 0.28), value: watchPageLayout)
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.28)),
+                    value: watchPageLayout)
             }
             // Invisible AX label exposing player state for UI tests.
             // Mirrors player.titleLabel / player.probeStreamResult on PlayerView.
@@ -548,7 +568,7 @@ public struct TOSPlayerView: View {
                             : vm.playerState == .ended ? "ended" : "unstarted"
                 )
                 .foregroundColor(.clear)  // visually invisible; AX still reads text
-                .font(.caption2)
+                .font(DesignTokens.Typography.caption2)
                 .allowsHitTesting(false)
                 .accessibilityIdentifier(AccessibilityID.TOSPlayer.stateLabel)
                 .accessibilityHidden(false)
@@ -712,7 +732,9 @@ public struct TOSPlayerView: View {
                     showControls()
                 } else {
                     controlsHideTask?.cancel()
-                    withAnimation(.easeInOut(duration: 0.2)) { controlsVisible = false }
+                    DesignTokens.Motion.perform(reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)) {
+                        controlsVisible = false
+                    }
                 }
             }
             // Show controls briefly whenever a new video loads via swipe navigation
@@ -774,7 +796,7 @@ public struct TOSPlayerView: View {
                 } label: {
                     Image(systemName: AppSymbol.chevronLeft)
                         .font(.system(size: topBarGlyphSize, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(8)
                         .background(.ultraThinMaterial, in: Circle())
                         .frame(
@@ -803,7 +825,7 @@ public struct TOSPlayerView: View {
                     } label: {
                         Image(systemName: vm.isPictureInPictureActive ? AppSymbol.pipExit : AppSymbol.pipEnter)
                             .font(.system(size: topBarGlyphSize, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(DesignTokens.Overlay.onMediaText)
                             .padding(8)
                             .background(.ultraThinMaterial, in: Circle())
                             .frame(
@@ -840,7 +862,7 @@ public struct TOSPlayerView: View {
                 } label: {
                     Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
                         .font(.system(size: topBarGlyphSize, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(8)
                         .background(.ultraThinMaterial, in: Circle())
                         .frame(
@@ -914,7 +936,7 @@ public struct TOSPlayerView: View {
         } label: {
             Text(speedLabel(for: vm.settings.playbackSpeed))
                 .font(.system(size: topBarGlyphSize, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
@@ -939,15 +961,15 @@ public struct TOSPlayerView: View {
     /// by RootView; this only makes the failure legible when TOS stays on screen.
     private func fatalErrorBanner(message: String) -> some View {
         ZStack {
-            Color.black.opacity(0.78)
+            DesignTokens.Overlay.mediaScrim(opacity: 0.78)
                 .ignoresSafeArea()
             VStack(spacing: 12) {
                 Image(systemName: AppSymbol.warning)
                     .font(.title2)
                     .foregroundStyle(.yellow)
                 Text(message)
-                    .font(.callout)
-                    .foregroundStyle(.white)
+                    .font(DesignTokens.Typography.callout)
+                    .foregroundStyle(DesignTokens.Overlay.onMediaText)
                     .multilineTextAlignment(.center)
                 Button("Close") {
                     #if os(iOS)
@@ -1094,11 +1116,11 @@ public struct TOSPlayerView: View {
                 }
             }
             .accessibilityValue(showPlaybackStats ? "On" : "Off")
-            .accessibilityIdentifier(TOSPlaybackStatsAccessibilityID.moreMenuPlaybackStatsRow)
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuPlaybackStatsRow)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: topBarGlyphSize, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 .padding(8)
                 .background(.ultraThinMaterial, in: Circle())
                 .frame(
@@ -1164,8 +1186,8 @@ public struct TOSPlayerView: View {
                     vm.currentToastSegment = nil
                 } label: {
                     Label(skipLabel(for: segment.category), systemImage: "forward.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(DesignTokens.Typography.footnote.weight(.semibold))
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(.ultraThinMaterial, in: Capsule())
@@ -1180,7 +1202,9 @@ public struct TOSPlayerView: View {
         }
         .accessibilityIdentifier(AccessibilityID.TOSPlayer.skipToast)
         .transition(.move(edge: .bottom).combined(with: .opacity))
-        .animation(.easeInOut(duration: 0.2), value: vm.currentToastSegment?.start)
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+            value: vm.currentToastSegment?.start)
     }
 
     /// #20: shown briefly after an auto-skip (as opposed to `sponsorToast`, which is
@@ -1195,8 +1219,8 @@ public struct TOSPlayerView: View {
                     vm.undoAutoSkip()
                 } label: {
                     Label("\(skippedLabel(for: segment.category)) — Undo", systemImage: "arrow.uturn.backward")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(DesignTokens.Typography.footnote.weight(.semibold))
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(.ultraThinMaterial, in: Capsule())
@@ -1212,7 +1236,9 @@ public struct TOSPlayerView: View {
         }
         .accessibilityIdentifier(AccessibilityID.TOSPlayer.undoAutoSkipToast)
         .transition(.move(edge: .bottom).combined(with: .opacity))
-        .animation(.easeInOut(duration: 0.2), value: vm.recentAutoSkip?.start)
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+            value: vm.recentAutoSkip?.start)
     }
 
     /// Small "flag" icon button shared by both SponsorBlock toasts (#67).
@@ -1221,8 +1247,8 @@ public struct TOSPlayerView: View {
             reportSegment(segment, vm: vm)
         } label: {
             Image(systemName: "flag")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(DesignTokens.Typography.footnote.weight(.semibold))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 .padding(8)
                 .background(.ultraThinMaterial, in: Circle())
                 .frame(
@@ -1383,6 +1409,7 @@ private struct YouTubeWebPlayerView: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         tosViewLog.notice("[TOSView] YouTubeWebPlayerView.makeUIView called")
         let container = UIView()
+        // UIKit video-surface backdrop (not a SwiftUI scrim) — stays true black.
         container.backgroundColor = .black
         // Do not steal the web view from AVKit's PiP window if a new host view is
         // created while PiP is active; it re-attaches after PiP stops.

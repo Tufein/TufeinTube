@@ -90,7 +90,7 @@ extension PlayerView {
             "[moreMenu] rendering — video=\(currentVideo.id) availableFormats=\(vm.availableFormats.count) isSignedIn=\(authService.isSignedIn)"
         )
         return ZStack(alignment: .bottom) {
-            Color.black.opacity(0.5)
+            DesignTokens.Overlay.mediaScrim(opacity: 0.5)
                 .ignoresSafeArea()
                 .onTapGesture {
                     menuLog.notice("[moreMenu] background tap — dismissing")
@@ -116,7 +116,7 @@ extension PlayerView {
                         }
                     )
             }
-            .accessibilityIdentifier("player.moreMenu.scrollView")
+            .accessibilityIdentifier(AccessibilityID.Player.moreMenuScrollView)
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .onPreferenceChange(MoreMenuContentHeightKey.self) { moreMenuContentHeight = $0 }
@@ -162,12 +162,12 @@ extension PlayerView {
             // Centered title header
             VStack(spacing: 2) {
                 Text(currentVideo.title)
-                    .font(.subheadline).fontWeight(.semibold)
+                    .font(DesignTokens.Typography.subheadline).fontWeight(.semibold)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                 if !currentVideo.channelTitle.isEmpty {
                     Text(currentVideo.channelTitle)
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .lineLimit(1)
@@ -197,7 +197,7 @@ extension PlayerView {
             moreMenuCancelRow
         }
         .frame(maxWidth: .infinity)
-        .font(.subheadline)
+        .font(DesignTokens.Typography.subheadline)
     }
 
     private var moreMenuMaxHeight: CGFloat {
@@ -230,7 +230,7 @@ extension PlayerView {
         let currentVideo = vm.playerInfo?.video ?? video
         let description = currentVideo.description ?? ""
         return ZStack(alignment: .bottom) {
-            Color.black.opacity(0.5)
+            DesignTokens.Overlay.mediaScrim(opacity: 0.5)
                 .ignoresSafeArea()
                 .onTapGesture { showDescriptionSheet = false }
 
@@ -240,10 +240,11 @@ extension PlayerView {
                         showDescriptionSheet = false
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(DesignTokens.Typography.callout.weight(.semibold))
                             .padding(12)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Close", bundle: .module))
                     Spacer()
                     Text("Description")
                         .fontWeight(.semibold)
@@ -255,18 +256,18 @@ extension PlayerView {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(currentVideo.title)
-                            .font(.headline)
+                            .font(DesignTokens.Typography.headline)
                         if !currentVideo.channelTitle.isEmpty {
                             Text(currentVideo.channelTitle)
-                                .font(.subheadline)
+                                .font(DesignTokens.Typography.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                         if !description.isEmpty {
                             Text(descriptionAttributedString(description))
-                                .font(.body)
+                                .font(DesignTokens.Typography.body)
                         } else {
                             Text("No description available.")
-                                .font(.body)
+                                .font(DesignTokens.Typography.body)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -365,7 +366,9 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("player.moreMenu.speedRow")
+        .accessibilityLabel("Playback speed")
+        .accessibilityValue(Text(PlaybackSpeedFormatter.shortLabel(for: vm.settings.playbackSpeed)))
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuSpeedRow)
         #if os(tvOS)
         .background(moreMenuFocusedRow == .speed ? Color.gray.opacity(0.35) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -397,7 +400,13 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .accessibilityIdentifier("player.moreMenu.qualityRow")
+            .accessibilityLabel("Quality")
+            .accessibilityValue(
+                Text(
+                    vm.selectedFormat?.qualityLabel
+                        ?? (vm.pendingQualityLabel.isEmpty ? "Auto" : vm.pendingQualityLabel))
+            )
+            .accessibilityIdentifier(AccessibilityID.Player.moreMenuQualityRow)
             .background(moreMenuFocusedRow == .quality ? Color.gray.opacity(0.35) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .focused($moreMenuFocusedRow, equals: .quality)
@@ -432,7 +441,7 @@ extension PlayerView {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("player.moreMenu.likeRow")
+                .accessibilityIdentifier(AccessibilityID.Player.moreMenuLikeRow)
                 #if os(tvOS)
                 .background(moreMenuFocusedRow == .like ? Color.gray.opacity(0.35) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -454,7 +463,7 @@ extension PlayerView {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("player.moreMenu.dislikeRow")
+                .accessibilityIdentifier(AccessibilityID.Player.moreMenuDislikeRow)
                 #if os(tvOS)
                 .background(moreMenuFocusedRow == .dislike ? Color.gray.opacity(0.35) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -480,6 +489,7 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuShareRow)
         Divider()
         #endif
     }
@@ -506,7 +516,9 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("player.moreMenu.sleepTimerRow")
+        .accessibilityLabel("Sleep Timer")
+        .accessibilityValue(Text(vm.sleepTimerCountdownLabel ?? "Off"))
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuSleepTimerRow)
         #if os(tvOS)
         .background(moreMenuFocusedRow == .sleepTimer ? Color.gray.opacity(0.35) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -542,7 +554,7 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("player.moreMenu.audioOnlyRow")
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuAudioOnlyRow)
         #if os(tvOS)
         .background(moreMenuFocusedRow == .audioOnly ? Color.gray.opacity(0.35) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -578,7 +590,7 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .accessibilityIdentifier("player.moreMenu.queueShuffleRow")
+            .accessibilityIdentifier(AccessibilityID.Player.moreMenuQueueShuffleRow)
             #if os(tvOS)
             .background(moreMenuFocusedRow == .queueShuffle ? Color.gray.opacity(0.35) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -608,7 +620,7 @@ extension PlayerView {
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
         .disabled(downloadService.state.isActive)
-        .accessibilityIdentifier("player.moreMenu.downloadButton")
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuDownloadButton)
         Divider()
         #endif
     }
@@ -634,7 +646,14 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .accessibilityIdentifier("player.moreMenu.captionsRow")
+            .accessibilityLabel("Captions")
+            .accessibilityValue(
+                Text(
+                    vm.selectedCaption.map {
+                        $0.isAutoGenerated ? "\($0.name) (auto)" : $0.name
+                    } ?? "Off")
+            )
+            .accessibilityIdentifier(AccessibilityID.Player.moreMenuCaptionsRow)
             #if os(tvOS)
             .background(moreMenuFocusedRow == .captions ? Color.gray.opacity(0.35) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -665,7 +684,14 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .accessibilityIdentifier("player.moreMenu.audioTrackRow")
+            .accessibilityLabel("Audio Track")
+            .accessibilityValue(
+                Text(
+                    vm.selectedAudioTrack.map {
+                        $0.isOriginal ? "\($0.name) (Original)" : $0.name
+                    } ?? "Auto")
+            )
+            .accessibilityIdentifier(AccessibilityID.Player.moreMenuAudioTrackRow)
             #if os(tvOS)
             .background(moreMenuFocusedRow == .audioTrack ? Color.gray.opacity(0.35) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -689,7 +715,7 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .accessibilityIdentifier("player.moreMenu.descriptionRow")
+            .accessibilityIdentifier(AccessibilityID.Player.moreMenuDescriptionRow)
             #if os(tvOS)
             .background(moreMenuFocusedRow == .description ? Color.gray.opacity(0.35) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -712,7 +738,7 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("player.moreMenu.commentsRow")
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuCommentsRow)
         #if os(tvOS)
         .background(moreMenuFocusedRow == .comments ? Color.gray.opacity(0.35) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -740,7 +766,8 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("player.moreMenu.statsForNerds")
+        .accessibilityValue(vm.statsForNerdsVisible ? Text("On") : Text("Off"))
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuStatsForNerds)
         #if os(tvOS)
         .background(moreMenuFocusedRow == .statsForNerds ? Color.gray.opacity(0.35) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -761,7 +788,7 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("player.moreMenu.cancel")
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuCancel)
         #if os(tvOS)
         .background(moreMenuFocusedRow == .cancel ? Color.gray.opacity(0.35) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 10))

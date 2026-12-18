@@ -56,26 +56,31 @@ public struct CaptionCueView: View {
 
     public var body: some View {
         Text(text)
+            // Intentionally not a Typography token: the size is user-configurable
+            // (`style.fontSize(base:)`, scaled from a 17pt/36pt platform base), so
+            // a fixed Dynamic-Type role would break the caption-size setting. A
+            // `DesignTokens.Typography.captionCue(size:weight:)` token is the
+            // follow-up (reported, UX-01). Colors are on-media scrims (UX-01).
             .font(.system(size: fontSize, weight: style.highContrast ? .bold : .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(DesignTokens.Overlay.onMediaText)
             .multilineTextAlignment(.center)
             .padding(.horizontal, textHorizontalPadding)
             .padding(.vertical, textVerticalPadding)
-            .background(Color.black.opacity(style.resolvedBackgroundOpacity))
+            .background(DesignTokens.Overlay.mediaScrim(opacity: style.resolvedBackgroundOpacity))
             .clipShape(RoundedRectangle(cornerRadius: 5))
             .overlay {
                 if style.highContrast {
                     RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(Color.white.opacity(0.85), lineWidth: 1.5)
+                        .strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.85), lineWidth: 1.5)
                 }
             }
             .shadow(
-                color: .black.opacity(style.highContrast ? 1.0 : 0.4),
+                color: DesignTokens.Overlay.mediaScrim(opacity: style.highContrast ? 1.0 : 0.4),
                 radius: style.highContrast ? 3 : 2,
                 x: 0,
                 y: 1
             )
             .padding(.horizontal, screenHorizontalPadding)
-            .accessibilityIdentifier("player.captionCue")
+            .accessibilityIdentifier(AccessibilityID.Player.captionCue)
     }
 }

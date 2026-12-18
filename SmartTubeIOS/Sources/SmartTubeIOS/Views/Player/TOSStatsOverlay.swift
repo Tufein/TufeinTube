@@ -3,18 +3,11 @@ import Foundation
 import SmartTubeIOSCore
 import SwiftUI
 
-// MARK: - Accessibility identifiers (S4)
-//
-// Single definitions for the two new TOS stats identifiers. `AccessibilityID`
-// is out of scope for this change and has no TOS stats constants yet, so they
-// live here until the catalog is next edited — migrate then and delete this.
-
-enum TOSPlaybackStatsAccessibilityID {
-    static let overlay = "tosPlayer.statsOverlay"
-    static let moreMenuPlaybackStatsRow = "tosPlayer.moreMenu.playbackStatsRow"
-}
-
 // MARK: - TOSPlaybackStats
+//
+// Accessibility identifiers for the stats overlay live in the central
+// `AccessibilityID.TOSPlayer` registry (`statsOverlay` /
+// `moreMenuPlaybackStatsRow`, UX-01/UX-06).
 //
 // Honest, read-only snapshot of the state the TOS (WKWebView IFrame embed)
 // player already exposes to Swift: player state, position/duration/live and
@@ -237,31 +230,31 @@ struct TOSStatsOverlay: View {
         #endif
         VStack(alignment: .leading, spacing: 4) {
             Text("Playback Stats")
-                .font(.system(.caption, design: .monospaced, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(DesignTokens.Typography.caption.weight(.semibold)).fontDesign(.monospaced)
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
             ForEach(stats.displayRows, id: \.label) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.label)
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.55))
                         .frame(minWidth: 132, alignment: .leading)
                     Text(row.value)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 }
-                .font(.system(.caption, design: .monospaced))
+                .font(DesignTokens.Typography.caption).fontDesign(.monospaced)
                 // Purely duplicative of the panel's combined label below.
                 .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.black.opacity(0.72))
+        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.72))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding(.leading, 16)
         .padding(.top, topPadding)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(stats.accessibilitySummary)
-        .accessibilityIdentifier(TOSPlaybackStatsAccessibilityID.overlay)
+        .accessibilityIdentifier(AccessibilityID.TOSPlayer.statsOverlay)
     }
 }
 #endif  // !os(tvOS)

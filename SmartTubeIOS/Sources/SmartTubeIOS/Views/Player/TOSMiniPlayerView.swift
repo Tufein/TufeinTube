@@ -46,7 +46,7 @@ struct TOSMiniPlayerView: View {
             } label: {
                 let isPlaying = tosState.vm?.playerState == .playing || tosState.vm?.playerState == .buffering
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                     .foregroundStyle(.primary)
                     .frame(width: 52, height: 62)
             }
@@ -83,7 +83,7 @@ struct TOSMiniPlayerView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                                .strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.14), lineWidth: 0.75)
                         )
                         .accessibilityHidden(true)
                     } else if let thumb = displayThumbnailURL {
@@ -105,12 +105,12 @@ struct TOSMiniPlayerView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayTitle)
-                            .font(.subheadline.weight(.semibold))
+                            .font(DesignTokens.Typography.subheadlineSemibold)
                             .lineLimit(1)
                             .foregroundStyle(.primary)
                         if let channel = tosState.currentVideo?.channelTitle, !channel.isEmpty {
                             Text(channel)
-                                .font(.caption)
+                                .font(DesignTokens.Typography.caption)
                                 .lineLimit(1)
                                 .foregroundStyle(.secondary)
                         }
@@ -136,7 +136,7 @@ struct TOSMiniPlayerView: View {
                 tosState.stop()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
+                    .font(DesignTokens.Typography.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 52, height: 62)
             }
@@ -148,9 +148,9 @@ struct TOSMiniPlayerView: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                .strokeBorder(DesignTokens.Surface.border(opacity: 0.18), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+        .shadow(color: DesignTokens.Overlay.mediaScrim(opacity: 0.45), radius: 14, y: 6)
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
         // Without this, SwiftUI flattens this HStack's accessibility tree so each
@@ -172,12 +172,12 @@ struct TOSMiniPlayerView: View {
                 if case .success(let image) = phase {
                     image.resizable().scaledToFill()
                 } else {
-                    Color.black
+                    DesignTokens.Overlay.mediaScrim(opacity: 1)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Color.black
+            DesignTokens.Overlay.mediaScrim(opacity: 1)
         }
     }
 }
@@ -200,6 +200,7 @@ private struct TOSMiniPlayerLayerView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
+        // UIKit video-surface backdrop (not a SwiftUI scrim) — stays true black.
         container.backgroundColor = .black
         container.clipsToBounds = true
         if !isPictureInPictureActive() {

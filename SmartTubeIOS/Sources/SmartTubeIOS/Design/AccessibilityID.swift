@@ -237,6 +237,37 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static func audioTrack(_ trackID: String) -> String {
             "player.audioTrackPicker.track.\(trackID)"
         }
+
+        // MARK: - Caption cue / stats (UX-01/UX-06)
+        //
+        // Byte-for-byte identical to the raw literals they replaced in
+        // CaptionCueView / PlayerView+AuxViews.
+
+        public static let captionCue = "player.captionCue"
+        public static let statsSelectedQuality = "stats.selectedQuality"
+
+        // MARK: - More menu (UX-06)
+        //
+        // Byte-for-byte identical to the raw literals they replaced in
+        // PlayerView+Overlays (`moreMenuShareRow` is newly added: the share
+        // row was the only more-menu row without an identifier).
+
+        public static let moreMenuScrollView = "player.moreMenu.scrollView"
+        public static let moreMenuSpeedRow = "player.moreMenu.speedRow"
+        public static let moreMenuQualityRow = "player.moreMenu.qualityRow"
+        public static let moreMenuLikeRow = "player.moreMenu.likeRow"
+        public static let moreMenuDislikeRow = "player.moreMenu.dislikeRow"
+        public static let moreMenuSleepTimerRow = "player.moreMenu.sleepTimerRow"
+        public static let moreMenuAudioOnlyRow = "player.moreMenu.audioOnlyRow"
+        public static let moreMenuQueueShuffleRow = "player.moreMenu.queueShuffleRow"
+        public static let moreMenuDownloadButton = "player.moreMenu.downloadButton"
+        public static let moreMenuShareRow = "player.moreMenu.shareRow"
+        public static let moreMenuCaptionsRow = "player.moreMenu.captionsRow"
+        public static let moreMenuAudioTrackRow = "player.moreMenu.audioTrackRow"
+        public static let moreMenuDescriptionRow = "player.moreMenu.descriptionRow"
+        public static let moreMenuCommentsRow = "player.moreMenu.commentsRow"
+        public static let moreMenuStatsForNerds = "player.moreMenu.statsForNerds"
+        public static let moreMenuCancel = "player.moreMenu.cancel"
     }
 
     public enum TOSPlayer {
@@ -274,6 +305,19 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let reportSegmentButton = "tosPlayer.reportSegmentButton"
         public static let commentsOverlay = "tosPlayer.commentsOverlay"
         public static let chaptersOverlay = "tosPlayer.chaptersOverlay"
+
+        // MARK: - Playback stats / gesture HUD (UX-01/UX-06)
+        //
+        // Byte-for-byte identical to the literals they replaced:
+        // `TOSPlaybackStatsAccessibilityID` (TOSStatsOverlay, deleted) and
+        // `GestureAdjustmentInfo.accessibilityIdentifier` (GestureAdjustmentHUD).
+
+        public static let statsOverlay = "tosPlayer.statsOverlay"
+        public static let moreMenuPlaybackStatsRow = "tosPlayer.moreMenu.playbackStatsRow"
+        public static let brightnessHUD = "tosPlayer.brightnessHUD"
+        public static let volumeHUD = "tosPlayer.volumeHUD"
+        public static let seekHUD = "tosPlayer.seekHUD"
+        public static let speedHUD = "tosPlayer.speedHUD"
 
         // MARK: - Mini player
 
@@ -320,8 +364,57 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let playlistPanel = "tosWatchPage.playlistPanel"
         public static let playlistCurrentRow = "tosWatchPage.playlistCurrentRow"
 
+        // MARK: - Title / channel / actions (UX-01/UX-06)
+        //
+        // Byte-for-byte identical to the raw literals they replaced in
+        // TOSWatchPageView.
+
+        public static let incognitoBadge = "tosWatchPage.incognitoBadge"
+        public static let channelSubtitle = "tosWatchPage.channelSubtitle"
+        public static let subscribeButton = "tosWatchPage.subscribeButton"
+        public static let commentSortMenu = "tosWatchPage.commentSortMenu"
+        public static let loadMoreComments = "tosWatchPage.loadMoreComments"
+        public static let startRadioButton = "tosWatchPage.startRadioButton"
+        public static let radioEmptyMessage = "tosWatchPage.radioEmptyMessage"
+        public static let likeButton = "tosWatchPage.likeButton"
+        public static let dislikeButton = "tosWatchPage.dislikeButton"
+        public static let rydPercentage = "tosWatchPage.rydPercentage"
+        public static let rydRatioPill = "tosWatchPage.rydRatioPill"
+        public static let dislikeRatioBar = "tosWatchPage.dislikeRatioBar"
+
+        // Comment composer identifiers. Legacy values came from
+        // "\(idPrefix)Field" / "\(idPrefix)PostButton" / "\(idPrefix)Error"
+        // with prefixes "tosWatchPage.commentComposer" and
+        // "tosWatchPage.replyComposer".
+        public static let commentComposerField = "tosWatchPage.commentComposerField"
+        public static let commentComposerPostButton = "tosWatchPage.commentComposerPostButton"
+        public static let commentComposerError = "tosWatchPage.commentComposerError"
+        public static let replyComposerField = "tosWatchPage.replyComposerField"
+        public static let replyComposerPostButton = "tosWatchPage.replyComposerPostButton"
+        public static let replyComposerError = "tosWatchPage.replyComposerError"
+
         public static func playlistRow(_ index: Int) -> String {
             "tosWatchPage.playlistRow.\(index)"
+        }
+
+        public static func relatedRow(_ id: String) -> String {
+            "tosWatchPage.relatedRow.\(id)"
+        }
+
+        public static func playNextButton(_ id: String) -> String {
+            "tosWatchPage.playNextButton.\(id)"
+        }
+
+        public static func replyButton(_ id: String) -> String {
+            "tosWatchPage.replyButton.\(id)"
+        }
+
+        public static func loadMoreReplies(_ id: String) -> String {
+            "tosWatchPage.loadMoreReplies.\(id)"
+        }
+
+        public static func repliesToggle(_ id: String) -> String {
+            "tosWatchPage.repliesToggle.\(id)"
         }
     }
 
@@ -537,6 +630,14 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
 
         public static func heartedBadge(_ commentId: String) -> String {
             "comment.badge.hearted.\(commentId)"
+        }
+
+        public static func likeButton(_ commentId: String) -> String {
+            "comment.likeButton.\(commentId)"
+        }
+
+        public static func dislikeButton(_ commentId: String) -> String {
+            "comment.dislikeButton.\(commentId)"
         }
     }
 

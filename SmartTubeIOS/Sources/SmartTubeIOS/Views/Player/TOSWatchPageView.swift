@@ -39,6 +39,8 @@ struct TOSWatchPageView: View {
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.appTheme) private var appTheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showFullDescription = false
     @State private var didSaveToWatchLater = false
@@ -162,8 +164,11 @@ struct TOSWatchPageView: View {
             settings: store.settings, perVideoIncognito: vm?.isIncognito == true)
     }
 
-    private let pageBackground = Color(red: 0.024, green: 0.031, blue: 0.051)
-    private let mint = Color(red: 0.369, green: 0.918, blue: 0.831)
+    // Formerly `Color(red: 0.024, green: 0.031, blue: 0.051)` / mint literals —
+    // exactly `AppTheme.dark.backgroundHex` (0x06080D) and
+    // `DesignTokens.Brand.accentOnMediaHex` (0x5EEBD4), so dark appearance is
+    // unchanged while light/OLED themes resolve correctly.
+    private let mint = DesignTokens.Brand.accentOnMedia
 
     var body: some View {
         ScrollView {
@@ -179,7 +184,7 @@ struct TOSWatchPageView: View {
             .padding(.bottom, 110)
         }
         .scrollIndicators(.hidden)
-        .background(pageBackground)
+        .background(appTheme.background)
         .refreshable {
             await vm?.fetchRelatedVideos()
             await vm?.fetchPlaylistUpNext(force: true)
@@ -308,7 +313,7 @@ struct TOSWatchPageView: View {
                 upcomingBadge
             }
             Text(vm?.displayTitle ?? currentVideo.title)
-                .font(.system(size: 17, weight: .semibold))
+                .font(DesignTokens.Typography.headline)
                 .foregroundStyle(.primary)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -321,7 +326,7 @@ struct TOSWatchPageView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .font(.caption)
+            .font(DesignTokens.Typography.caption)
             .foregroundStyle(.secondary)
 
             if showsIncognitoBadge {
@@ -335,17 +340,17 @@ struct TOSWatchPageView: View {
     private var liveBadge: some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(.white)
+                .fill(DesignTokens.Overlay.onMediaText)
                 .frame(width: 6, height: 6)
             Text(WatchPageLiveText.liveBadgeText)
-                .font(.caption.weight(.heavy))
+                .font(DesignTokens.Typography.caption.weight(.heavy))
                 .tracking(0.6)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(DesignTokens.Overlay.onMediaText)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .background(Color(red: 0.93, green: 0.08, blue: 0.16), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.25), lineWidth: 0.8))
         .shadow(color: Color.red.opacity(0.35), radius: 5, y: 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Live now")
@@ -357,9 +362,9 @@ struct TOSWatchPageView: View {
     private var upcomingBadge: some View {
         HStack(spacing: 5) {
             Image(systemName: AppSymbol.calendar)
-                .font(.system(size: 10, weight: .semibold))
+                .font(DesignTokens.Typography.caption2Semibold)
             Text(WatchPageLiveText.upcomingBadgeText)
-                .font(.caption2.weight(.heavy))
+                .font(DesignTokens.Typography.caption2.weight(.heavy))
                 .tracking(0.5)
         }
         .foregroundStyle(Color.yellow)
@@ -376,9 +381,9 @@ struct TOSWatchPageView: View {
     private var incognitoBadge: some View {
         HStack(spacing: 5) {
             Image(systemName: "eyeglasses")
-                .font(.system(size: 10, weight: .semibold))
+                .font(DesignTokens.Typography.caption2Semibold)
             Text("Incognito \u{00B7} history paused")
-                .font(.caption2.weight(.semibold))
+                .font(DesignTokens.Typography.caption2Semibold)
         }
         .foregroundStyle(mint)
         .padding(.horizontal, 9)
@@ -386,7 +391,7 @@ struct TOSWatchPageView: View {
         .background(mint.opacity(0.12), in: Capsule())
         .overlay(Capsule().strokeBorder(mint.opacity(0.35), lineWidth: 0.8))
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("tosWatchPage.incognitoBadge")
+        .accessibilityIdentifier(AccessibilityID.WatchPage.incognitoBadge)
     }
 
     // MARK: - Channel
@@ -403,13 +408,13 @@ struct TOSWatchPageView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(vm?.channelTitle ?? currentVideo.channelTitle)
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                     .lineLimit(1)
                 Text(channelSubtitleText)
-                    .font(.caption2)
+                    .font(DesignTokens.Typography.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .accessibilityIdentifier("tosWatchPage.channelSubtitle")
+                    .accessibilityIdentifier(AccessibilityID.WatchPage.channelSubtitle)
             }
 
             Spacer(minLength: 0)
@@ -427,32 +432,32 @@ struct TOSWatchPageView: View {
                         vm?.channelSubscribed == true
                             ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe")
                     )
-                    .font(.caption.weight(.semibold))
+                    .font(DesignTokens.Typography.captionSemibold)
                     .foregroundStyle(vm?.channelSubscribed == true ? Color.secondary : mint)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
                     .background(.ultraThinMaterial, in: Capsule())
                     .overlay(
                         Capsule().strokeBorder(
-                            (vm?.channelSubscribed == true ? Color.white : mint).opacity(0.3),
+                            (vm?.channelSubscribed == true ? Color.primary : mint).opacity(0.3),
                             lineWidth: 0.8
                         )
                     )
                 }
                 .buttonStyle(.plain)
                 .disabled(vm?.isUpdatingChannelSubscription == true)
-                .accessibilityIdentifier("tosWatchPage.subscribeButton")
+                .accessibilityIdentifier(AccessibilityID.WatchPage.subscribeButton)
             } else {
                 Button {
                     openChannel()
                 } label: {
                     Text("Channel")
-                        .font(.caption.weight(.semibold))
+                        .font(DesignTokens.Typography.captionSemibold)
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
                         .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                        .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)
             }
@@ -519,7 +524,7 @@ struct TOSWatchPageView: View {
         VStack(alignment: .leading, spacing: 5) {
             if descriptionLines.isEmpty {
                 Text("No description")
-                    .font(.footnote)
+                    .font(DesignTokens.Typography.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(Array(visibleDescriptionLines.enumerated()), id: \.offset) { item in
@@ -527,10 +532,12 @@ struct TOSWatchPageView: View {
                 }
                 if descriptionLines.count > 3 {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { showFullDescription.toggle() }
+                        DesignTokens.Motion.perform(reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)) {
+                            showFullDescription.toggle()
+                        }
                     } label: {
                         Text(showFullDescription ? "less" : "more")
-                            .font(.caption.weight(.semibold))
+                            .font(DesignTokens.Typography.captionSemibold)
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
@@ -542,7 +549,7 @@ struct TOSWatchPageView: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.8)
+                .strokeBorder(DesignTokens.Surface.border(opacity: 0.1), lineWidth: 0.8)
         )
     }
 
@@ -558,13 +565,13 @@ struct TOSWatchPageView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
                     Image(systemName: "shield.lefthalf.filled")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(DesignTokens.Typography.caption2Semibold)
                         .foregroundStyle(mint)
                     Text("SponsorBlock")
-                        .font(.caption.weight(.semibold))
+                        .font(DesignTokens.Typography.captionSemibold)
                         .foregroundStyle(.secondary)
                     Text("\u{00B7} \(vm.sponsorSegments.count) segments")
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 }
@@ -587,10 +594,10 @@ struct TOSWatchPageView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Text("Comments")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
                 if let loaded = vm?.comments.comments, !loaded.isEmpty {
                     Text("\(loaded.count)")
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 if vm?.comments.isLoading == true || vm?.comments.isLoadingMore == true {
@@ -615,15 +622,15 @@ struct TOSWatchPageView: View {
                             Image(systemName: "arrow.up.arrow.down")
                             Text(commentSortTitle(vm.comments.sort))
                         }
-                        .font(.caption.weight(.semibold))
+                        .font(DesignTokens.Typography.captionSemibold)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                        .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 0.8))
                     }
                     .disabled(vm.comments.isLoading)
-                    .accessibilityIdentifier("tosWatchPage.commentSortMenu")
+                    .accessibilityIdentifier(AccessibilityID.WatchPage.commentSortMenu)
                 }
             }
 
@@ -639,7 +646,9 @@ struct TOSWatchPageView: View {
                                 if await vm.postComment(text: commentDraft) { commentDraft = "" }
                             }
                         },
-                        idPrefix: "tosWatchPage.commentComposer"
+                        fieldID: AccessibilityID.WatchPage.commentComposerField,
+                        postButtonID: AccessibilityID.WatchPage.commentComposerPostButton,
+                        errorID: AccessibilityID.WatchPage.commentComposerError
                     )
                 }
                 if vm.comments.comments.isEmpty {
@@ -648,14 +657,14 @@ struct TOSWatchPageView: View {
                     } else if vm.comments.loadFailed {
                         VStack(spacing: 8) {
                             Text("Couldn't load comments. Check your connection and try again.")
-                                .font(.subheadline)
+                                .font(DesignTokens.Typography.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                             Button {
                                 vm.retryComments()
                             } label: {
                                 Text("Retry")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(DesignTokens.Typography.subheadlineSemibold)
                                     .foregroundStyle(mint)
                             }
                             .buttonStyle(.plain)
@@ -667,7 +676,7 @@ struct TOSWatchPageView: View {
                             vm.loadComments()
                         } label: {
                             Label("Load comments", systemImage: "bubble.left.and.bubble.right")
-                                .font(.subheadline.weight(.medium))
+                                .font(DesignTokens.Typography.subheadline.weight(.medium))
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(mint)
@@ -680,10 +689,12 @@ struct TOSWatchPageView: View {
                     }
                     if loadedComments.count > 4 {
                         Button {
-                            withAnimation(.easeInOut(duration: 0.2)) { showAllComments.toggle() }
+                            DesignTokens.Motion.perform(
+                                reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)
+                            ) { showAllComments.toggle() }
                         } label: {
                             Text(showAllComments ? "Show less" : "Show all \(loadedComments.count) comments")
-                                .font(.subheadline.weight(.semibold))
+                                .font(DesignTokens.Typography.subheadlineSemibold)
                                 .foregroundStyle(mint)
                         }
                         .buttonStyle(.plain)
@@ -691,14 +702,14 @@ struct TOSWatchPageView: View {
                     if vm.comments.loadMoreFailed {
                         HStack(spacing: 8) {
                             Text("Couldn't load more comments.")
-                                .font(.caption)
+                                .font(DesignTokens.Typography.caption)
                                 .foregroundStyle(.red)
                                 .accessibilityIdentifier(AccessibilityID.Comments.watchPageLoadMoreError)
                             Button {
                                 vm.loadMoreComments()
                             } label: {
                                 Text("Retry")
-                                    .font(.caption.weight(.semibold))
+                                    .font(DesignTokens.Typography.captionSemibold)
                                     .foregroundStyle(mint)
                             }
                             .buttonStyle(.plain)
@@ -707,7 +718,9 @@ struct TOSWatchPageView: View {
                     }
                     if vm.comments.nextPageToken != nil {
                         Button {
-                            withAnimation(.easeInOut(duration: 0.2)) { showAllComments = true }
+                            DesignTokens.Motion.perform(
+                                reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)
+                            ) { showAllComments = true }
                             vm.loadMoreComments()
                         } label: {
                             HStack(spacing: 6) {
@@ -719,22 +732,24 @@ struct TOSWatchPageView: View {
                                         ? LocalizedStringKey("Loading more comments…")
                                         : LocalizedStringKey("Load more comments")
                                 )
-                                .font(.subheadline.weight(.semibold))
+                                .font(DesignTokens.Typography.subheadlineSemibold)
                             }
                             .foregroundStyle(mint)
                         }
                         .buttonStyle(.plain)
                         .disabled(vm.comments.isLoadingMore)
-                        .accessibilityIdentifier("tosWatchPage.loadMoreComments")
+                        .accessibilityIdentifier(AccessibilityID.WatchPage.loadMoreComments)
                     }
                 }
             }
 
             Rectangle()
-                .fill(Color.white.opacity(0.07))
+                .fill(DesignTokens.Surface.fill(opacity: 0.07))
                 .frame(height: 0.75)
         }
-        .animation(.easeInOut(duration: 0.25), value: showAllComments)
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.25)),
+            value: showAllComments)
     }
 
     // MARK: - Up next
@@ -745,7 +760,7 @@ struct TOSWatchPageView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Up next")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
                 Spacer()
                 // S1 Smart Queue: builds the radio queue from the same
                 // content-filtered related videos shown below and advances
@@ -756,9 +771,9 @@ struct TOSWatchPageView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "radio")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(DesignTokens.Typography.caption2Semibold)
                         Text("Start Radio")
-                            .font(.caption.weight(.semibold))
+                            .font(DesignTokens.Typography.captionSemibold)
                     }
                     .foregroundStyle(mint)
                     .padding(.horizontal, 10)
@@ -769,7 +784,7 @@ struct TOSWatchPageView: View {
                 .buttonStyle(.plain)
                 .disabled(radio.isEmpty)
                 .accessibilityLabel("Start radio from \(currentVideo.title)")
-                .accessibilityIdentifier("tosWatchPage.startRadioButton")
+                .accessibilityIdentifier(AccessibilityID.WatchPage.startRadioButton)
             }
 
             if let vm {
@@ -783,23 +798,25 @@ struct TOSWatchPageView: View {
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel("Play \(related.title)")
-                        .accessibilityIdentifier("tosWatchPage.relatedRow.\(related.id)")
+                        .accessibilityIdentifier(AccessibilityID.WatchPage.relatedRow(related.id))
                         playNextButton(related)
                     }
                 }
                 if visibleRelated.isEmpty {
                     Text("No related videos yet")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 } else if radio.isEmpty {
                     Text("No radio videos available for this video yet")
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("tosWatchPage.radioEmptyMessage")
+                        .accessibilityIdentifier(AccessibilityID.WatchPage.radioEmptyMessage)
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: visibleRelated.count)
+        .animation(
+            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.25)),
+            value: visibleRelated.count)
     }
 }
 
@@ -840,11 +857,11 @@ private extension TOSWatchPageView {
             }
         } label: {
             Image(systemName: notificationsMuted ? AppSymbol.bellSlash : AppSymbol.bell)
-                .font(.system(size: 14, weight: .semibold))
+                .font(DesignTokens.Typography.subheadlineSemibold)
                 .foregroundStyle(notificationsMuted ? Color.secondary : Color.primary)
                 .frame(width: 32, height: 32)
                 .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                .overlay(Circle().strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.8))
         }
         .accessibilityLabel(Text(notificationsMuted ? "Notifications off" : "Notifications on"))
         .accessibilityIdentifier(AccessibilityID.WatchPage.channelNotificationMenu)
@@ -893,39 +910,42 @@ private extension TOSWatchPageView {
         errorMessage: String? = nil,
         onPost: @escaping () -> Void,
         onCancel: (() -> Void)? = nil,
-        idPrefix: String
+        fieldID: String,
+        postButtonID: String,
+        errorID: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
                 TextField(placeholder, text: text)
                     .disabled(isPosting)
-                    .accessibilityIdentifier("\(idPrefix)Field")
+                    .accessibilityLabel(Text(placeholder))
+                    .accessibilityIdentifier(fieldID)
                 if isPosting {
                     ProgressView().controlSize(.small)
                 }
                 Button("Post") { onPost() }
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                     .foregroundStyle(mint)
                     .disabled(isPosting || text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("\(idPrefix)PostButton")
+                    .accessibilityIdentifier(postButtonID)
                 if let onCancel {
                     Button("Cancel", role: .cancel) { onCancel() }
-                        .font(.subheadline)
+                        .font(DesignTokens.Typography.subheadline)
                         .foregroundStyle(.secondary)
                 }
             }
             if let errorMessage, !errorMessage.isEmpty {
                 Text(errorMessage)
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.red)
-                    .accessibilityIdentifier("\(idPrefix)Error")
+                    .accessibilityIdentifier(errorID)
             }
         }
         .padding(10)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
+                .strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 0.8)
         )
     }
 
@@ -946,12 +966,12 @@ private extension TOSWatchPageView {
                     replyDraft = ""
                 } label: {
                     Text("Reply")
-                        .font(.caption.weight(.semibold))
+                        .font(DesignTokens.Typography.captionSemibold)
                         .foregroundStyle(mint)
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, 46)
-                .accessibilityIdentifier("tosWatchPage.replyButton.\(comment.id)")
+                .accessibilityIdentifier(AccessibilityID.WatchPage.replyButton(comment.id))
                 if replyingToCommentId == comment.id {
                     commentComposerRow(
                         text: $replyDraft,
@@ -971,7 +991,9 @@ private extension TOSWatchPageView {
                             replyingToCommentId = nil
                             replyDraft = ""
                         },
-                        idPrefix: "tosWatchPage.replyComposer"
+                        fieldID: AccessibilityID.WatchPage.replyComposerField,
+                        postButtonID: AccessibilityID.WatchPage.replyComposerPostButton,
+                        errorID: AccessibilityID.WatchPage.replyComposerError
                     )
                     .padding(.leading, 46)
                 }
@@ -1001,7 +1023,7 @@ private extension TOSWatchPageView {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
                         Text("Loading replies…")
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.leading, 46)
@@ -1010,7 +1032,7 @@ private extension TOSWatchPageView {
                         vm.retryCommentReplies(for: comment.id)
                     } label: {
                         Text("Retry")
-                            .font(.caption.weight(.semibold))
+                            .font(DesignTokens.Typography.captionSemibold)
                             .foregroundStyle(mint)
                     }
                     .buttonStyle(.plain)
@@ -1032,12 +1054,12 @@ private extension TOSWatchPageView {
                                     replyDraft = ""
                                 } label: {
                                     Text("Reply")
-                                        .font(.caption.weight(.semibold))
+                                        .font(DesignTokens.Typography.captionSemibold)
                                         .foregroundStyle(mint)
                                 }
                                 .buttonStyle(.plain)
                                 .padding(.leading, 46)
-                                .accessibilityIdentifier("tosWatchPage.replyButton.\(reply.id)")
+                                .accessibilityIdentifier(AccessibilityID.WatchPage.replyButton(reply.id))
                                 if replyingToCommentId == reply.id {
                                     commentComposerRow(
                                         text: $replyDraft,
@@ -1059,7 +1081,9 @@ private extension TOSWatchPageView {
                                             replyingToCommentId = nil
                                             replyDraft = ""
                                         },
-                                        idPrefix: "tosWatchPage.replyComposer"
+                                        fieldID: AccessibilityID.WatchPage.replyComposerField,
+                                        postButtonID: AccessibilityID.WatchPage.replyComposerPostButton,
+                                        errorID: AccessibilityID.WatchPage.replyComposerError
                                     )
                                     .padding(.leading, 46)
                                 }
@@ -1072,12 +1096,12 @@ private extension TOSWatchPageView {
                             vm.loadMoreCommentReplies(for: comment.id)
                         } label: {
                             Text("Show more replies")
-                                .font(.caption.weight(.semibold))
+                                .font(DesignTokens.Typography.captionSemibold)
                                 .foregroundStyle(mint)
                         }
                         .buttonStyle(.plain)
                         .padding(.leading, 46)
-                        .accessibilityIdentifier("tosWatchPage.loadMoreReplies.\(comment.id)")
+                        .accessibilityIdentifier(AccessibilityID.WatchPage.loadMoreReplies(comment.id))
                     }
                     if loading {
                         ProgressView().controlSize(.small).padding(.leading, 46)
@@ -1088,12 +1112,12 @@ private extension TOSWatchPageView {
                 vm.toggleCommentReplies(for: comment)
             } label: {
                 Text(replyToggleTitle(for: comment, expanded: expanded))
-                    .font(.caption.weight(.semibold))
+                    .font(DesignTokens.Typography.captionSemibold)
                     .foregroundStyle(mint)
             }
             .buttonStyle(.plain)
             .padding(.leading, 46)
-            .accessibilityIdentifier("tosWatchPage.repliesToggle.\(comment.id)")
+            .accessibilityIdentifier(AccessibilityID.WatchPage.repliesToggle(comment.id))
         }
     }
 
@@ -1113,13 +1137,13 @@ private extension TOSWatchPageView {
             likeButton(standalone: false)
 
             Rectangle()
-                .fill(Color.white.opacity(0.16))
+                .fill(DesignTokens.Surface.fill(opacity: 0.16))
                 .frame(width: 0.8, height: 18)
 
             dislikeButton(standalone: false)
         }
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.8))
     }
 
     /// Like pill. Inside `likeDislikeGroup` it shares the group's capsule;
@@ -1135,18 +1159,23 @@ private extension TOSWatchPageView {
                 Image(systemName: vm?.likeStatus == .like ? "hand.thumbsup.fill" : "hand.thumbsup")
                 if let count = likeCountText {
                     Text(count)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(DesignTokens.Typography.footnote.weight(.semibold))
                         .monospacedDigit()
                 }
             }
-            .font(.system(size: 15, weight: .semibold))
+            .font(DesignTokens.Typography.subheadlineSemibold)
             .foregroundStyle(vm?.likeStatus == .like ? mint : Color.primary)
             .padding(.horizontal, 14)
             .frame(height: 36)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("tosWatchPage.likeButton")
+        .accessibilityLabel(vm?.likeStatus == .like ? Text("Liked", bundle: .module) : Text("Like", bundle: .module))
+        .accessibilityValue(
+            likeCountText.map { Text($0) }
+                ?? Text(vm?.likeStatus == .like ? "Liked" : "Not liked")
+        )
+        .accessibilityIdentifier(AccessibilityID.WatchPage.likeButton)
         if standalone {
             button.standalonePillBackground()
         } else {
@@ -1165,18 +1194,25 @@ private extension TOSWatchPageView {
                 Image(systemName: vm?.likeStatus == .dislike ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                 if let count = dislikeCountText {
                     Text(count)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(DesignTokens.Typography.footnote.weight(.semibold))
                         .monospacedDigit()
                 }
             }
-            .font(.system(size: 15, weight: .semibold))
+            .font(DesignTokens.Typography.subheadlineSemibold)
             .foregroundStyle(vm?.likeStatus == .dislike ? mint : Color.primary)
             .padding(.horizontal, 14)
             .frame(height: 36)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("tosWatchPage.dislikeButton")
+        .accessibilityLabel(
+            vm?.likeStatus == .dislike ? Text("Disliked", bundle: .module) : Text("Dislike", bundle: .module)
+        )
+        .accessibilityValue(
+            dislikeCountText.map { Text($0) }
+                ?? Text(vm?.likeStatus == .dislike ? "Disliked" : "Not disliked")
+        )
+        .accessibilityIdentifier(AccessibilityID.WatchPage.dislikeButton)
         if standalone {
             button.standalonePillBackground()
         } else {
@@ -1203,9 +1239,9 @@ private extension TOSWatchPageView {
                 }
                 if showPercentage {
                     Text("\(vote.likePercentageText) likes \u{00B7} \(vote.dislikePercentageText) dislikes")
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                         .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("tosWatchPage.rydPercentage")
+                        .accessibilityIdentifier(AccessibilityID.WatchPage.rydPercentage)
                 }
             }
         }
@@ -1216,7 +1252,7 @@ private extension TOSWatchPageView {
         HStack(spacing: 6) {
             Circle().fill(mint).frame(width: 7, height: 7)
             Text(vote.percentageSummaryText)
-                .font(.caption.weight(.semibold))
+                .font(DesignTokens.Typography.captionSemibold)
                 .monospacedDigit()
                 .foregroundStyle(.primary)
             Circle().fill(Color(red: 1.0, green: 0.27, blue: 0.23)).frame(width: 7, height: 7)
@@ -1224,10 +1260,10 @@ private extension TOSWatchPageView {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.14), lineWidth: 0.8))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(vote.likePercentageText) likes, \(vote.dislikePercentageText) dislikes")
-        .accessibilityIdentifier("tosWatchPage.rydRatioPill")
+        .accessibilityIdentifier(AccessibilityID.WatchPage.rydRatioPill)
     }
 
     /// Like/dislike ratio bar shown under the action pills when Return YouTube
@@ -1245,12 +1281,12 @@ private extension TOSWatchPageView {
         }
         .frame(height: 3)
         .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+        .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.08), lineWidth: 0.5))
         .accessibilityElement()
         .accessibilityLabel(
             "\(vote.likeCountText(exact: store.settings.rydShowExactCounts)) likes, \(vote.dislikeCountText(exact: store.settings.rydShowExactCounts)) dislikes, ratio \(vote.likeToDislikeRatioText)"
         )
-        .accessibilityIdentifier("tosWatchPage.dislikeRatioBar")
+        .accessibilityIdentifier(AccessibilityID.WatchPage.dislikeRatioBar)
     }
 
     var saveButton: some View {
@@ -1326,18 +1362,18 @@ private extension TOSWatchPageView {
             playNextInQueue(related)
         } label: {
             Image(systemName: queued ? "checkmark" : "text.insert")
-                .font(.system(size: 12, weight: .semibold))
+                .font(DesignTokens.Typography.captionSemibold)
                 .foregroundStyle(queued ? mint : Color.secondary)
                 .frame(width: 32, height: 32)
                 .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                .overlay(Circle().strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.8))
         }
         .buttonStyle(.plain)
         .disabled(queued)
         .accessibilityLabel(
             Text(queued ? "\(related.title) queued next" : "Play \(related.title) next")
         )
-        .accessibilityIdentifier("tosWatchPage.playNextButton.\(related.id)")
+        .accessibilityIdentifier(AccessibilityID.WatchPage.playNextButton(related.id))
     }
 
     var queueMenu: some View {
@@ -1411,7 +1447,7 @@ private extension TOSWatchPageView {
                 vm?.seekTo(seconds)
             } label: {
                 Text(line)
-                    .font(.footnote)
+                    .font(DesignTokens.Typography.footnote)
                     .foregroundStyle(mint)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1419,7 +1455,7 @@ private extension TOSWatchPageView {
             .buttonStyle(.plain)
         } else {
             Text(line)
-                .font(.footnote)
+                .font(DesignTokens.Typography.footnote)
                 .foregroundStyle(.primary.opacity(0.9))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1464,7 +1500,7 @@ private extension TOSWatchPageView {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
                             Text("Loading playlist…")
-                                .font(.caption)
+                                .font(DesignTokens.Typography.caption)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 4)
@@ -1485,7 +1521,7 @@ private extension TOSWatchPageView {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.8)
+                        .strokeBorder(DesignTokens.Surface.border(opacity: 0.1), lineWidth: 0.8)
                 )
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(AccessibilityID.WatchPage.playlistPanel)
@@ -1496,14 +1532,14 @@ private extension TOSWatchPageView {
     func playlistSectionHeader(isQueue: Bool, totalCount: Int) -> some View {
         HStack(spacing: 6) {
             Image(systemName: isQueue ? AppSymbol.lineHorizontal3 : AppSymbol.stackLayers)
-                .font(.system(size: 12, weight: .semibold))
+                .font(DesignTokens.Typography.captionSemibold)
                 .foregroundStyle(mint)
             Text(isQueue ? "Up next in queue" : "Up next in playlist")
-                .font(.subheadline.weight(.semibold))
+                .font(DesignTokens.Typography.subheadlineSemibold)
             Spacer(minLength: 0)
             if totalCount > 0 {
                 Text("\(totalCount) videos")
-                    .font(.caption2)
+                    .font(DesignTokens.Typography.caption2)
                     .foregroundStyle(.secondary)
             }
         }
@@ -1512,15 +1548,15 @@ private extension TOSWatchPageView {
     func playlistCurrentRow(_ entry: WatchPagePlaylistEntry) -> some View {
         HStack(spacing: 8) {
             Image(systemName: AppSymbol.playCircleFill)
-                .font(.system(size: 14, weight: .semibold))
+                .font(DesignTokens.Typography.subheadlineSemibold)
                 .foregroundStyle(mint)
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.video.title)
-                    .font(.caption.weight(.semibold))
+                    .font(DesignTokens.Typography.captionSemibold)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text("Now playing")
-                    .font(.caption2.weight(.semibold))
+                    .font(DesignTokens.Typography.caption2Semibold)
                     .foregroundStyle(mint)
             }
             Spacer(minLength: 0)
@@ -1540,26 +1576,26 @@ private extension TOSWatchPageView {
             )
             .frame(width: 64, height: 36)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .background(Rectangle().fill(Color.white.opacity(0.06)))
+            .background(Rectangle().fill(DesignTokens.Surface.fill(opacity: 0.06)))
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.8)
+                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.09), lineWidth: 0.8)
             )
             VStack(alignment: .leading, spacing: 1) {
                 Text(video.title)
-                    .font(.caption.weight(.medium))
+                    .font(DesignTokens.Typography.caption.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Text(video.channelTitle)
-                    .font(.caption2)
+                    .font(DesignTokens.Typography.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
             if !duration.isEmpty {
                 Text(duration)
-                    .font(.caption2.monospacedDigit())
+                    .font(DesignTokens.Typography.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -1583,32 +1619,32 @@ private extension TOSWatchPageView {
             )
             .frame(width: 148, height: 83)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .background(Rectangle().fill(Color.white.opacity(0.06)))
+            .background(Rectangle().fill(DesignTokens.Surface.fill(opacity: 0.06)))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.8)
+                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.09), lineWidth: 0.8)
             )
             .overlay(alignment: .bottomTrailing) {
                 let dur = related.formattedDuration
                 if !dur.isEmpty {
                     Text(dur)
-                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .font(DesignTokens.Typography.durationBadge)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.7), in: Capsule())
-                        .foregroundStyle(.white)
+                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.7), in: Capsule())
+                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(5)
                 }
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(displayTitle)
-                    .font(.subheadline.weight(.medium))
+                    .font(DesignTokens.Typography.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Text(related.channelTitle)
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 let metadata = [related.formattedViewCount, related.relativeUploadLabel ?? ""]
@@ -1616,7 +1652,7 @@ private extension TOSWatchPageView {
                     .joined(separator: " \u{00B7} ")
                 if !metadata.isEmpty {
                     Text(metadata)
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                         .foregroundStyle(.tertiary)
                 }
             }
@@ -1633,23 +1669,23 @@ private extension View {
     /// like/dislike pills (YT-04) rendered outside the combined group.
     func standalonePillBackground() -> some View {
         background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+            .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.8))
     }
 }
 
 fileprivate func tosActionPill(icon: String, label: String?) -> some View {
     HStack(spacing: 5) {
         Image(systemName: icon)
-            .font(.system(size: 14, weight: .semibold))
+            .font(DesignTokens.Typography.subheadlineSemibold)
         if let label {
-            Text(label).font(.caption.weight(.semibold))
+            Text(label).font(DesignTokens.Typography.captionSemibold)
         }
     }
     .foregroundStyle(.primary)
     .padding(.horizontal, label == nil ? 12 : 13)
     .padding(.vertical, 9)
     .background(.ultraThinMaterial, in: Capsule())
-    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+    .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.8))
 }
 
 /// Chapters list; isolated so only this view observes `vm.currentTime` for
@@ -1669,7 +1705,7 @@ private struct TOSChaptersSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Chapters")
-                .font(.headline)
+                .font(DesignTokens.Typography.headline)
             ForEach(chapters) { chapter in
                 Button {
                     vm.seekTo(chapter.startTime)
@@ -1685,13 +1721,13 @@ private struct TOSChaptersSection: View {
         let isCurrent = chapter.id == currentChapterId
         return HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(isCurrent ? mint : Color.white.opacity(0.18))
+                .fill(isCurrent ? mint : DesignTokens.Surface.fill(opacity: 0.18))
                 .frame(width: 3, height: 26)
             Text(tosFormatTime(chapter.startTime))
-                .font(.caption.monospacedDigit().weight(.semibold))
+                .font(DesignTokens.Typography.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(isCurrent ? mint : Color.secondary)
             Text(chapter.title)
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(isCurrent ? mint : Color.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -1714,7 +1750,7 @@ private struct TOSSponsorTimeline: View {
             let progress = duration > 0 ? min(max(vm.currentTime / duration, 0), 1) : 0
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.white.opacity(0.10))
+                    .fill(DesignTokens.Surface.fill(opacity: 0.10))
                     .frame(width: width, height: 6)
                 ForEach(vm.sponsorSegments) { segment in
                     Capsule()
@@ -1726,7 +1762,7 @@ private struct TOSSponsorTimeline: View {
                         .offset(x: segment.start / safeDuration * width)
                 }
                 Rectangle()
-                    .fill(Color.white)
+                    .fill(Color.primary)
                     .frame(width: 2, height: 12)
                     .offset(x: max(0, min(width - 2, progress * width)))
             }
@@ -1746,6 +1782,10 @@ private struct TOSSponsorTimeline: View {
             }
         }
         .frame(height: 12)
+        // Tap-to-seek bar: expose one VoiceOver element describing the segments.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("SponsorBlock timeline, \(vm.sponsorSegments.count) segments")
+        .accessibilityHint("Tap to seek")
     }
 }
 
