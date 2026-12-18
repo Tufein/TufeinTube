@@ -185,25 +185,7 @@ public struct HomeView: View {
             Task { await refreshContinueWatching() }
         }
         .task(id: selectedSection) {
-            // Reset auto-retry flags when switching sections to prevent stale
-            // triggers from a previous section firing on the new section's content.
-            needsMoreShorts = false
-            needsMoreNonShorts = false
-            // #62: leaving Subscriptions (or a hard refresh landing back on it) drops
-            // any channel filter — a stale filter pointing at a channel that no longer
-            // has videos in a freshly reloaded feed would otherwise silently show "no
-            // videos" with no obvious explanation.
-            subscriptionsChannelFilter = nil
-            if selectedSection.type == .playlists {
-                queueVideosCount = await CurrentQueueStore.shared.videos.count
-            } else if selectedSection.type != .home {
-                // Safety net: if sectionVM somehow fell out of sync with selectedSection
-                // (e.g., the chip action raced with an in-flight cancellation, or an
-                // @Observable tracking gap left the view empty), force a reload.
-                if sectionVM.currentSection != selectedSection {
-                    sectionVM.select(section: selectedSection)
-                }
-            }
+            await handleSectionChange()
         }
     }
 
@@ -499,6 +481,31 @@ public struct HomeView: View {
             }
     }
     #endif
+
+    /// Extracted from the `.task(id:)` closure so the iOS compiler can
+    /// type-check `body` in reasonable time (the inline closure made the
+    /// whole body expression explode on the iOS simulator frontend).
+    private func handleSectionChange() async {
+        // Reset auto-retry flags when switching sections to prevent stale
+        // triggers from a previous section firing on the new section's content.
+        needsMoreShorts = false
+        needsMoreNonShorts = false
+        // #62: leaving Subscriptions (or a hard refresh landing back on it) drops
+        // any channel filter — a stale filter pointing at a channel that no longer
+        // has videos in a freshly reloaded feed would otherwise silently show "no
+        // videos" with no obvious explanation.
+        subscriptionsChannelFilter = nil
+        if selectedSection.type == .playlists {
+            queueVideosCount = await CurrentQueueStore.shared.videos.count
+        } else if selectedSection.type != .home {
+            // Safety net: if sectionVM somehow fell out of sync with selectedSection
+            // (e.g., the chip action raced with an in-flight cancellation, or an
+            // @Observable tracking gap left the view empty), force a reload.
+            if sectionVM.currentSection != selectedSection {
+                sectionVM.select(section: selectedSection)
+            }
+        }
+    }
 
     // MARK: - Content area
 
