@@ -29,6 +29,7 @@ struct PlaylistPickerSheet: View {
     let onFinished: (Result<PlaylistInfo, Error>) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var appTheme
     @State private var playlists: [PlaylistInfo] = []
     @State private var isLoading = true
     @State private var loadErrorMessage: String?
@@ -141,8 +142,8 @@ struct PlaylistPickerSheet: View {
             if let actionErrorMessage {
                 Section {
                     Text(actionErrorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(appTheme.error)
                 }
             }
 
@@ -241,7 +242,7 @@ struct PlaylistPickerSheet: View {
                                     }
                                 } label: {
                                     Image(systemName: "ellipsis")
-                                        .font(.body)
+                                        .font(DesignTokens.Typography.body)
                                         .frame(
                                             width: DesignTokens.Layout.minTapTarget,
                                             height: DesignTokens.Layout.minTapTarget
@@ -272,7 +273,7 @@ struct PlaylistPickerSheet: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
             TextField(LocalizedStringKey(placeholder), text: text)
                 .disabled(isSubmitting)

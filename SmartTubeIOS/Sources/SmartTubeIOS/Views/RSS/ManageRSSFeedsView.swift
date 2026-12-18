@@ -50,10 +50,9 @@ struct ManageRSSFeedsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(feed.title)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
+                    .font(DesignTokens.Typography.subheadline.weight(.medium))
                 Text(feed.feedURL.absoluteString)
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -72,6 +71,9 @@ struct ManageRSSFeedsView: View {
                 )
             )
             .labelsHidden()
+            // labelsHidden + empty toggle title would otherwise be unlabeled.
+            .accessibilityLabel(Text(feed.title))
+            .accessibilityValue(feed.isActive ? Text("On") : Text("Off"))
         }
         .padding(.vertical, 2)
     }

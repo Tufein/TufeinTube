@@ -11,6 +11,9 @@ import SwiftUI
 /// required). Swipe-to-delete removes both the MP4 and the DownloadStore record.
 
 struct DownloadsView: View {
+    // Large decorative glyph: no Typography role above title2, so it stays
+    // @ScaledMetric (Dynamic Type-scaled, look unchanged).
+    @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 52
     @Environment(DownloadStore.self) private var downloadStore
 
     #if os(iOS)
@@ -34,7 +37,7 @@ struct DownloadsView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Downloads")
-                    .font(.headline)
+                    .font(DesignTokens.Typography.headline)
                 Spacer()
             }
             .padding(.horizontal)
@@ -91,13 +94,14 @@ struct DownloadsView: View {
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "arrow.down.to.line.circle")
-                .font(.system(size: 52))
+                .font(.system(size: emptyStateIconSize))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text("No Downloaded Videos")
-                .font(.title3)
+                .font(DesignTokens.Typography.title)
                 .foregroundStyle(.secondary)
             Text("Download a video from the player to watch it offline.")
-                .font(.subheadline)
+                .font(DesignTokens.Typography.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -152,24 +156,24 @@ private struct DownloadedVideoRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title)
-                    .font(.subheadline)
+                    .font(DesignTokens.Typography.subheadline)
                     .lineLimit(2)
                 Text(entry.channelTitle)
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     if !durationDescription.isEmpty {
                         Text(durationDescription)
-                            .font(.caption2)
+                            .font(DesignTokens.Typography.caption2)
                             .foregroundStyle(.secondary)
                     }
                     if !fileSizeDescription.isEmpty {
                         Text(fileSizeDescription)
-                            .font(.caption2)
+                            .font(DesignTokens.Typography.caption2)
                             .foregroundStyle(.secondary)
                     }
                     Text(Self.dateFormatter.string(from: entry.downloadedAt))
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                         .foregroundStyle(.secondary)
                 }
             }

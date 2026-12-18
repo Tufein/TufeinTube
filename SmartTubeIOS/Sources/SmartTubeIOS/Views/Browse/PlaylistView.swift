@@ -16,6 +16,8 @@ public struct PlaylistView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Large decorative state glyphs: no Typography role exists above title2,
+    // so these stay @ScaledMetric (Dynamic Type-scaled, look unchanged).
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
     @ScaledMetric(relativeTo: .largeTitle) private var errorStateIconSize: CGFloat = 54
     @State private var vm: PlaylistViewModel
@@ -414,7 +416,7 @@ public struct PlaylistView: View {
     private var reorderToggleButton: some View {
         Button {
             DesignTokens.Motion.perform(
-                reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)
+                reduceMotion: reduceMotion, animation: DesignTokens.Motion.standard
             ) { isReordering.toggle() }
         } label: {
             Label(
@@ -422,6 +424,7 @@ public struct PlaylistView: View {
                 systemImage: isReordering ? AppSymbol.checkmark : AppSymbol.arrowUpArrowDown
             )
         }
+        .accessibilityAddTraits(isReordering ? .isSelected : [])
         .accessibilityIdentifier(AccessibilityID.Playlist.reorderButton)
     }
 
@@ -462,7 +465,7 @@ public struct PlaylistView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(index == 0)
-                        .accessibilityLabel(Text("Move Up"))
+                        .accessibilityLabel(Text("Move \(video.title) up"))
                         .accessibilityIdentifier(AccessibilityID.Playlist.reorderMoveUp(video.id))
                         Button {
                             moveReorderItem(at: index, by: 1)
@@ -476,7 +479,7 @@ public struct PlaylistView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(index + 1 >= vm.videos.count)
-                        .accessibilityLabel(Text("Move Down"))
+                        .accessibilityLabel(Text("Move \(video.title) down"))
                         .accessibilityIdentifier(AccessibilityID.Playlist.reorderMoveDown(video.id))
                     }
                     .accessibilityIdentifier(AccessibilityID.Playlist.reorderRow(video.id))
@@ -519,6 +522,7 @@ public struct PlaylistView: View {
             Image(systemName: AppSymbol.warning)
                 .font(.system(size: errorStateIconSize))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text("Couldn't load this playlist")
                 .font(DesignTokens.Typography.headline)
             Text("Check your connection and try again.")
@@ -572,8 +576,14 @@ public struct PlaylistView: View {
             }
         } label: {
             Image(systemName: "ellipsis.circle")
+                .frame(
+                    width: DesignTokens.Layout.minTapTarget,
+                    height: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
         }
         .disabled(isManagingPlaylist)
+        .accessibilityLabel(Text("Manage Playlist"))
         .accessibilityIdentifier(AccessibilityID.Playlist.manageMenu)
     }
 
@@ -624,6 +634,7 @@ public struct PlaylistView: View {
             Image(systemName: AppSymbol.stackLayers)
                 .font(.system(size: emptyStateIconSize))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text("No videos in this playlist")
                 .font(DesignTokens.Typography.headline)
                 .foregroundStyle(.secondary)

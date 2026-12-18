@@ -25,7 +25,7 @@ struct ChannelListView: View {
                         ChannelListRow(channel: channel)
                             .background(
                                 focusedChannelId == channel.id
-                                    ? Color.primary.opacity(0.12)
+                                    ? DesignTokens.Surface.fill(opacity: 0.12)
                                     : Color.clear
                             )
                     }
@@ -61,14 +61,16 @@ private struct ChannelListRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            // Decorative: the channel name/handle text carries the meaning.
             avatar
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(channel.title.isEmpty ? "Unknown channel" : channel.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                     .lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.caption)
+                        .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .accessibilityIdentifier("channel.row.stats")
@@ -76,11 +78,13 @@ private struct ChannelListRow: View {
             }
             Spacer()
             Image(systemName: "chevron.right")
-                .font(.caption)
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal)
         .padding(.vertical, 12)
+        .frame(minHeight: DesignTokens.Layout.minTapTarget)
     }
 
     @ViewBuilder
@@ -109,8 +113,10 @@ private struct ChannelListRow: View {
             .frame(width: 48, height: 48)
             .overlay(
                 Image(systemName: AppSymbol.personCircle)
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             )
+            .accessibilityHidden(true)
     }
 }

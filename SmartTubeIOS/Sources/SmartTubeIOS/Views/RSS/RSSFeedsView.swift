@@ -11,6 +11,8 @@ struct RSSFeedsView: View {
     @State private var vm = RSSFeedsViewModel()
     @State private var showAddFeed = false
     @State private var showManageFeeds = false
+    // Large decorative glyph: no Typography role above title2, so it stays
+    // @ScaledMetric (Dynamic Type-scaled, look unchanged); already a11y-hidden.
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 56
 
     #if os(iOS)

@@ -47,9 +47,6 @@ public struct ChannelView: View {
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var searchIconSize: CGFloat = 14
-    @ScaledMetric(relativeTo: .body) private var bellIconSize: CGFloat = 14
-    @ScaledMetric(relativeTo: .body) private var playlistBadgeIconSize: CGFloat = 11
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -134,6 +131,7 @@ public struct ChannelView: View {
                                 ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.minus"
                         )
                     }
+                    .accessibilityValue(isExcluded ? Text("Excluded") : Text("Not excluded"))
                 }
                 #else
                 ToolbarItem(placement: .topBarTrailing) {
@@ -147,6 +145,7 @@ public struct ChannelView: View {
                                 ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.minus"
                         )
                     }
+                    .accessibilityValue(isExcluded ? Text("Excluded") : Text("Not excluded"))
                     .accessibilityIdentifier("channel.sponsorBlockButton")
                 }
                 #endif
@@ -198,7 +197,7 @@ public struct ChannelView: View {
                 ForEach(ChannelTab.allCases) { tab in
                     Button {
                         DesignTokens.Motion.perform(
-                            reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)
+                            reduceMotion: reduceMotion, animation: DesignTokens.Motion.standard
                         ) { selectedTab = tab }
                     } label: {
                         Text(tab.title)
@@ -210,7 +209,7 @@ public struct ChannelView: View {
                             .overlay(
                                 Capsule().strokeBorder(
                                     selectedTab == tab
-                                        ? Color.accentColor.opacity(0.65) : Color.primary.opacity(0.12),
+                                        ? Color.accentColor.opacity(0.65) : DesignTokens.Surface.border(opacity: 0.12),
                                     lineWidth: selectedTab == tab ? 1.2 : 0.8
                                 )
                             )
@@ -219,6 +218,7 @@ public struct ChannelView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                     .accessibilityIdentifier("channel.tab.\(tab.rawValue)")
                 }
             }
@@ -243,7 +243,7 @@ public struct ChannelView: View {
     private var channelSearchField: some View {
         HStack(spacing: 8) {
             Image(systemName: AppSymbol.search)
-                .font(.system(size: searchIconSize, weight: .semibold))
+                .font(DesignTokens.Typography.subheadlineSemibold)
                 .foregroundStyle(.secondary)
             TextField("Search in channel", text: $searchQuery)
                 .textFieldStyle(.plain)
@@ -271,7 +271,7 @@ public struct ChannelView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.1), lineWidth: 0.8))
         .padding(.horizontal)
         .padding(.bottom, 4)
         .accessibilityIdentifier(AccessibilityID.Channel.searchBar)
@@ -407,7 +407,7 @@ public struct ChannelView: View {
     private var searchEmptyTab: some View {
         VStack(spacing: 12) {
             Image(systemName: AppSymbol.search)
-                .font(.title2)
+                .font(DesignTokens.Typography.channelTitle)
                 .foregroundStyle(.secondary)
             Text("No results for \"\(trimmedSearchQuery)\"")
                 .font(DesignTokens.Typography.subheadline)
@@ -559,7 +559,7 @@ public struct ChannelView: View {
                             }
                             .overlay(alignment: .bottomLeading) {
                                 Image(systemName: "rectangle.stack.fill")
-                                    .font(.system(size: playlistBadgeIconSize, weight: .semibold))
+                                    .font(DesignTokens.Typography.caption2Semibold)
                                     .foregroundStyle(DesignTokens.Overlay.onMediaText)
                                     .padding(6)
                                     .background(
@@ -613,7 +613,7 @@ public struct ChannelView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.1), lineWidth: 0.8)
             )
 
             VStack(alignment: .leading, spacing: 10) {
@@ -658,7 +658,7 @@ public struct ChannelView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.1), lineWidth: 0.8)
             )
 
             if !channel.links.isEmpty {
@@ -698,7 +698,7 @@ public struct ChannelView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+                        .strokeBorder(DesignTokens.Surface.border(opacity: 0.1), lineWidth: 0.8)
                 )
             }
         }
@@ -857,11 +857,11 @@ public struct ChannelView: View {
             }
         } label: {
             Image(systemName: notificationsMuted ? AppSymbol.bellSlash : AppSymbol.bell)
-                .font(.system(size: bellIconSize, weight: .semibold))
+                .font(DesignTokens.Typography.subheadlineSemibold)
                 .foregroundStyle(notificationsMuted ? Color.secondary : Color.primary)
                 .frame(width: 34, height: 34)
                 .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8))
+                .overlay(Circle().strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 0.8))
                 // 34pt visual disc, 44pt hit area (header row is already 72pt tall).
                 .frame(width: DesignTokens.Layout.minTapTarget, height: DesignTokens.Layout.minTapTarget)
                 .contentShape(Rectangle())

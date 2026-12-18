@@ -60,6 +60,10 @@ public struct VideoCardView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(\.innerTubeAPI) private var api
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Large decorative placeholder glyph: no Typography role at this size,
+    // so it stays @ScaledMetric (Dynamic Type-scaled, look unchanged).
+    @ScaledMetric(relativeTo: .largeTitle) private var systemPlaylistIconSize: CGFloat = 36
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -255,10 +259,17 @@ public struct VideoCardView: View {
                 }
                 #endif
             }
-            .shadow(color: isFocused ? .white.opacity(0.9) : .clear, radius: 18, x: 0, y: 0)
-            .scaleEffect(isFocused ? 1.08 : 1.0)
+            .shadow(
+                color: isFocused ? DesignTokens.Overlay.onMediaText(opacity: 0.9) : .clear, radius: 18, x: 0, y: 0
+            )
+            .scaleEffect(
+                DesignTokens.Motion.shouldAnimate(reduceMotion: reduceMotion) && isFocused ? 1.08 : 1.0
+            )
             .zIndex(isFocused ? 1 : 0)
-            .animation(.easeInOut(duration: 0.15), value: isFocused)
+            .animation(
+                DesignTokens.Motion.animation(reduceMotion: reduceMotion, DesignTokens.Motion.focus),
+                value: isFocused
+            )
             .alert(item: $watchLaterAlert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
             }
@@ -521,9 +532,10 @@ public struct VideoCardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                        .strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 1)
                 )
-                .shadow(color: .black.opacity(0.42), radius: 12, x: 0, y: 6)
+                // Media shadow over the thumbnail: on-media scrim token, every theme.
+                .shadow(color: DesignTokens.Overlay.mediaScrim(opacity: 0.42), radius: 12, x: 0, y: 6)
                 .overlay(alignment: .bottomTrailing) {
                     let dur = video.formattedDuration
                     if !dur.isEmpty { durationBadge(dur) }
@@ -545,7 +557,7 @@ public struct VideoCardView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(displayTitle)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(DesignTokens.Typography.subheadlineSemibold)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                         .accessibilityIdentifier("video.card.title")
@@ -554,7 +566,7 @@ public struct VideoCardView: View {
                     // so a long channel name can never squeeze the views/upload date away.
                     if !video.channelTitle.isEmpty {
                         Text(video.channelTitle)
-                            .font(.caption.weight(.medium))
+                            .font(DesignTokens.Typography.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .onTapGesture { openChannelIfAvailable() }
@@ -562,7 +574,7 @@ public struct VideoCardView: View {
                     }
                     if !secondaryMetadataLine.isEmpty {
                         Text(secondaryMetadataLine)
-                            .font(.caption)
+                            .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .accessibilityIdentifier("video.card.metadata")
@@ -577,13 +589,17 @@ public struct VideoCardView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .rotationEffect(.degrees(90))
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(DesignTokens.Typography.subheadlineSemibold)
                         .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
+                        // 15pt glyph, 44pt transparent hit target (row is taller).
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("More options")
+                .accessibilityLabel(Text("More options for \(displayTitle)"))
                 #endif
             }
             .padding(.horizontal, 4)
@@ -605,7 +621,7 @@ public struct VideoCardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
+                        .strokeBorder(DesignTokens.Surface.border(opacity: 0.11), lineWidth: 1)
                 )
                 .overlay(alignment: .bottomTrailing) {
                     let dur = video.formattedDuration
@@ -619,12 +635,12 @@ public struct VideoCardView: View {
                 }
             VStack(alignment: .leading, spacing: 4) {
                 Text(displayTitle)
-                    .font(.subheadline.weight(.semibold))
+                    .font(DesignTokens.Typography.subheadlineSemibold)
                     .lineLimit(2)
                     .accessibilityIdentifier("video.card.title")
                 if !video.channelTitle.isEmpty {
                     Text(video.channelTitle)
-                        .font(.caption.weight(.medium))
+                        .font(DesignTokens.Typography.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .onTapGesture { openChannelIfAvailable() }
@@ -632,7 +648,7 @@ public struct VideoCardView: View {
                 }
                 if !secondaryMetadataLine.isEmpty {
                     Text(secondaryMetadataLine)
-                        .font(.caption2)
+                        .font(DesignTokens.Typography.caption2)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                         .accessibilityIdentifier("video.card.metadata")
@@ -645,13 +661,17 @@ public struct VideoCardView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .rotationEffect(.degrees(90))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(DesignTokens.Typography.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
+                    // 13pt glyph, 44pt transparent hit target (row is taller).
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("More options")
+            .accessibilityLabel(Text("More options for \(displayTitle)"))
             #endif
         }
         .contentShape(Rectangle())
@@ -695,8 +715,10 @@ public struct VideoCardView: View {
         .clipShape(Circle())
         .overlay(
             Circle()
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                .strokeBorder(DesignTokens.Surface.border(opacity: 0.18), lineWidth: 1)
         )
+        // Decorative: the channel-name text below carries the same meaning/action.
+        .accessibilityHidden(true)
     }
 
     // MARK: Shared
@@ -789,7 +811,7 @@ public struct VideoCardView: View {
         return ZStack {
             Rectangle().fill(Color.secondary.opacity(0.15))
             Image(systemName: icon)
-                .font(.system(size: 36, weight: .light))
+                .font(.system(size: systemPlaylistIconSize, weight: .light))
                 .foregroundStyle(Color.secondary)
         }
     }
@@ -802,13 +824,13 @@ public struct VideoCardView: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Rectangle()
-                    .fill(Color.black.opacity(0.45))
+                    .fill(DesignTokens.Overlay.mediaScrim(opacity: DesignTokens.Overlay.progressTrackOpacity))
                 Rectangle()
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color(red: 1.0, green: 0.0, blue: 0.22),
-                                Color(red: 0.37, green: 0.92, blue: 0.83),
+                                DesignTokens.Brand.progressGradientStart,
+                                DesignTokens.Brand.progressGradientEnd,
                             ],
                             startPoint: .leading,
                             endPoint: .trailing
@@ -820,38 +842,39 @@ public struct VideoCardView: View {
         .frame(height: 3.5)
     }
 
+    // On-thumbnail badges keep dark scrims + light text in every theme
+    // (Overlay tokens); only the token source changes, not the look.
     private func durationBadge(_ text: String) -> some View {
         Text(text)
-            .font(.caption2.monospacedDigit())
-            .fontWeight(.semibold)
+            .font(DesignTokens.Typography.durationBadge)
             .padding(.horizontal, 7)
             .padding(.vertical, 3.5)
             .background(.ultraThinMaterial, in: Capsule())
-            .background(Color.black.opacity(0.55), in: Capsule())
+            .background(DesignTokens.Overlay.mediaScrim(opacity: 0.55), in: Capsule())
             .overlay(
                 Capsule()
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
+                    .strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.16), lineWidth: 0.75)
             )
-            .foregroundStyle(.white)
+            .foregroundStyle(DesignTokens.Overlay.onMediaText)
             .padding(8)
     }
 
     private var liveBadge: some View {
         HStack(spacing: 4) {
             Circle()
-                .fill(.white)
+                .fill(DesignTokens.Overlay.onMediaText)
                 .frame(width: 5, height: 5)
             Text("LIVE")
-                .font(.caption2.weight(.heavy))
+                .font(DesignTokens.Typography.caption2.weight(.heavy))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3.5)
         .background(Color(red: 1.0, green: 0.0, blue: 0.2), in: Capsule())
         .overlay(
             Capsule()
-                .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.75)
+                .strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.25), lineWidth: 0.75)
         )
-        .foregroundStyle(.white)
+        .foregroundStyle(DesignTokens.Overlay.onMediaText)
         .shadow(color: Color.red.opacity(0.5), radius: 6, y: 2)
         .padding(8)
         .accessibilityLabel("LIVE")
@@ -863,15 +886,15 @@ public struct VideoCardView: View {
     /// Later state from other clients.
     private var watchLaterSavedBadge: some View {
         Image(systemName: "bookmark.fill")
-            .font(.caption2)
+            .font(DesignTokens.Typography.caption2)
             .padding(6)
             .background(.ultraThinMaterial, in: Circle())
-            .background(Color.black.opacity(0.55), in: Circle())
+            .background(DesignTokens.Overlay.mediaScrim(opacity: 0.55), in: Circle())
             .overlay(
                 Circle()
-                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+                    .strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.18), lineWidth: 0.75)
             )
-            .foregroundStyle(Color(red: 0.37, green: 0.92, blue: 0.83))
+            .foregroundStyle(DesignTokens.Brand.accentOnMedia)
             .padding(8)
             .accessibilityLabel(Text("Saved to Watch Later", bundle: .module))
     }

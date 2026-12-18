@@ -11,12 +11,14 @@ struct AddRSSFeedView: View {
     @State private var isAdding = false
     @State private var errorMessage: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var appTheme
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Feed Details") {
                     TextField("Feed Title (e.g. Tech Reviews)", text: $feedTitle)
+                        .accessibilityLabel(Text("Feed Title (e.g. Tech Reviews)"))
                         .accessibilityIdentifier("rss.addFeed.titleField")
                     TextField("RSS Feed URL", text: $feedURL)
                         .textContentType(.URL)
@@ -25,6 +27,7 @@ struct AddRSSFeedView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                         #endif
+                        .accessibilityLabel(Text("RSS Feed URL"))
                         .accessibilityIdentifier("rss.addFeed.urlField")
                 }
 
@@ -50,7 +53,7 @@ struct AddRSSFeedView: View {
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(appTheme.error)
                     }
                 }
 
@@ -58,7 +61,7 @@ struct AddRSSFeedView: View {
                     Text(
                         "YouTube RSS feed URLs look like:\n**youtube.com/feeds/videos.xml?channel_id=…**\n\nYou can also find a channel's RSS feed via their channel page URL."
                     )
-                    .font(.caption)
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
                 }
             }
