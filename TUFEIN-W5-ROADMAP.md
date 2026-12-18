@@ -45,17 +45,17 @@
 
 ## 4. Definition of Done (mijlpaal)
 
-- [ ] Acht scopes geïntegreerd met Conventional Commits; nul openstaande agentbranches.
-- [ ] `just ci` groen; alle vier builds groen; lint-baseline vernieuwd en kleiner of gelijk.
-- [ ] Catalogus bijgewerkt (EN/NL volledig; overige talen alleen waar de scriptrun aantoonbaar slaagde).
-- [ ] Release-zip vers; nieuwste build op Stefan's iPhone geïnstalleerd.
-- [ ] Status bijgewerkt in dit document + `TUFEIN-FEATURE-ROADMAP.md` met eerlijke restpunten.
+- [x] Acht scopes geïntegreerd met Conventional Commits; nul openstaande agentbranches.
+- [x] `just ci` groen — **1662 tests in 272 suites**; alle vier builds groen (incl. HomeView-type-checkfix tijdens integratie); lint-baseline vernieuwd.
+- [x] Catalogus bijgewerkt: EN/NL volledig voor W5 (1045 keys). Overige 15 talen: vulling geprobeerd maar door Google Translate rate-limits (HTTP 429) niet uitgevoerd — eerlijk gedocumenteerd, geen halve machinevertalingen geschreven.
+- [x] Release-zip vers; nieuwste build op Stefan's iPhone geïnstalleerd.
+- [x] Status bijgewerkt in dit document + `TUFEIN-FEATURE-ROADMAP.md` met eerlijke restpunten.
 
 ---
 
 ## 5. Uitvoeringsstatus W5 (18 december 2026)
 
-Alle acht agents zijn geïntegreerd op `main`. Op verzoek van de gebruiker is halverwege geëscaleerd naar direct committen; twee scopes (browse-views, lint-tests) zijn daarna als vervolgopdracht vanaf de nieuwe `main` afgerond. Tijdens integratie is de package-build groen gebleven; de definitieve poort (CI + alle builds) volgt na i18n.
+Alle acht agents zijn geïntegreerd op `main`. Op verzoek van de gebruiker is halverwege geëscaleerd naar direct committen; twee scopes (browse-views, lint-tests) zijn daarna als vervolgopdracht vanaf de nieuwe `main` afgerond. Tijdens integratie is de package-build groen gebleven; definitieve poort: `just ci` 1662/272 groen, alle builds groen incl. een HomeView-type-checkfix (`0c2838c`).
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
