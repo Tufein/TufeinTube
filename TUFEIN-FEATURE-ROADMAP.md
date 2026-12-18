@@ -397,3 +397,17 @@ Zie [`TUFEIN-W4-ROADMAP.md`](TUFEIN-W4-ROADMAP.md). Acht agents geïntegreerd; E
 - **ENG-04 🟡:** budgetevaluator + dashboard in Diagnostics/Service Health (`noData` is nooit falen).
 - **VX-07 🟡:** Mono/Midnight-iconsets + `CFBundleIcons` klaar; build-setting is maintainer-actie in Xcode UI.
 - **S6/ENG-02:** 39 parser-contracttests + `docs/how-to/device-smoke-checklist.md` voor de toestelronde.
+
+
+---
+
+## 14. W5-uitwerkronde — Optimaliseer alles (18 december 2026)
+
+Zie [`TUFEIN-W5-ROADMAP.md`](TUFEIN-W5-ROADMAP.md) voor planning en status per agent.
+
+- **Start:** niet-kritiek launchwerk uitgesteld tot na first-active (annuleerbaar); splash-timing puur en Reduce-Motion-veilig.
+- **Surfaces browse/player/settings/channel:** tokenmigratie afgerond op alle hoofdschermen; speler-identifiers centraal (byte-identiek), browse-feeds lezen gecachte VM-lijsten i.p.v. per-render filteren.
+- **ENG-06 🟡:** `InnerTubeAPI+Social` 1236→519 regels via nieuwe `+Comments`-extensie; Channel deels gesplitst. Grote spelerbestanden blijven vervolg-decompositie.
+- **Dead code:** legacy app-struct, Shorts-spike en onbereikbare standby-promotie verwijderd (ADR-0008 gerespecteerd).
+- **Lint:** niet-lengte-overtredingen in tests/BotGuardClient 128+21 → 5 resterend; baseline vernieuwd bij integratie.
+- **i18n:** EN/NL voor W5 in dezelfde ronde; overige talen via `translate_strings.py` (uitkomst in §5 van de W5-roadmap).

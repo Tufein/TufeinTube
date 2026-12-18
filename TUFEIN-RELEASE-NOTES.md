@@ -1,5 +1,23 @@
 # TufeinTube — release notes
 
+## W5-ronde — Optimaliseer alles (18 december 2026)
+
+- **Start:** alleen kritiek werk vóór de eerste interactie; widget/Spotlight/polling
+  starten uitgesteld en annuleerbaar na first-active. Splash respecteert Reduce Motion
+  volledig.
+- **Overal mooi en consistent:** Home/Browse/Search/Library, alle speleroppervlakken,
+  Settings/onboarding/sign-in en Kanaal/Playlist/RSS zijn gemigreerd naar semantische
+  design tokens; 44pt targets en VoiceOver-labels op de resterende icon-only knoppen.
+- **Vloeiender feeds:** Browse/Home/Library lezen gecachte, gefilterde lijsten uit de
+  viewmodels in plaats van per render opnieuw te filteren.
+- **Code op orde:** `InnerTubeAPI+Social` gesplitst (1236→519 regels + nieuwe
+  `+Comments`-extensie), dode spike-/standby-/legacycode verwijderd, en de
+  SwiftLint-schuld in tests/BotGuardClient vrijwel volledig weggewerkt.
+
+---
+
+# TufeinTube — release notes
+
 ## W4-ronde — Signature (17 december 2026)
 
 - **Smart Queue:** Start Radio en Play Next bouwen een wachtrij uit gerelateerde

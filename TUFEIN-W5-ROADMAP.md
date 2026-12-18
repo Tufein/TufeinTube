@@ -50,3 +50,22 @@
 - [ ] Catalogus bijgewerkt (EN/NL volledig; overige talen alleen waar de scriptrun aantoonbaar slaagde).
 - [ ] Release-zip vers; nieuwste build op Stefan's iPhone geïnstalleerd.
 - [ ] Status bijgewerkt in dit document + `TUFEIN-FEATURE-ROADMAP.md` met eerlijke restpunten.
+
+---
+
+## 5. Uitvoeringsstatus W5 (18 december 2026)
+
+Alle acht agents zijn geïntegreerd op `main`. Op verzoek van de gebruiker is halverwege geëscaleerd naar direct committen; twee scopes (browse-views, lint-tests) zijn daarna als vervolgopdracht vanaf de nieuwe `main` afgerond. Tijdens integratie is de package-build groen gebleven; de definitieve poort (CI + alle builds) volgt na i18n.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| startup-fluid | Niet-kritiek werk (widget-attach, Spotlight, polling) uitgesteld tot na first-active, annuleerbaar; splash-timing puur getest (Reduce Motion = direct klaar) | `babe0af` |
+| surfaces-browse | Browse/Home/Library lezen gecachte displaylijsten uit de VM's; tokenmigratie + labels afgerond in tweede ronde | `ca8ddc2` + `d8ca152` |
+| surfaces-player | Tokenmigratie speler + AccessibilityID-register byte-identiek voor alle spelerbestanden | `5654fdf` |
+| surfaces-settings | Settings/onboarding/sign-in op tokens, 44pt targets, Dynamic Type; identifiers byte-identiek | `516f782` |
+| surfaces-channel | Kanaal/Playlist/RSS/kaarten op tokens + labels (79 identifiers geverifieerd identiek) | `264faa8` |
+| core-split | Social 1236→519 regels (nieuw `+Comments` 724), Channel deels gesplitst (`+ChannelPlaylists`); puur mechanisch, build groen | `42c2871` |
+| deadcode-cleanup | Legacy `SmartTubeApp`-struct, Shorts-spike en onbereikbare standby-promotie verwijderd (grep-bewijs); VM-standby-infrastructuur bewust behouden conform ADR-0008 | `b31f2b0` |
+| lint-debt | BotGuardClient 21→0 targetovertredingen; testbestanden 128→5 (resterend: 1× tautologie-assert, 4× large_tuple buiten scope) | `06a5a22` + `2cb7c2a` |
+
+**Restpunten:** i18n voor overige talen (scriptpoging loopt), definitieve CI/buildpoort na i18n, toestelverificatie van startup-deferral en oppervlaktewijzigingen, resterende lange-bestand-baselineposten (Fallback/TOS-WatchPage/PlayerView blijven groot; decompositie is vervolgwerk), overige `empty_count`/`large_tuple` in tests.

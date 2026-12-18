@@ -72,6 +72,9 @@ not on the App Store or TestFlight.
   polls by continuation with backoff and hides cleanly when unavailable
 - Smart Queue: Start Radio and Play Next build a queue from related videos; Feed
   Focus modes (All / No Shorts / No Live / Calm) filter Home and subscriptions
+- Faster cold start (non-critical launch work deferred until first active), cached
+  feed display lists, and token-consistent surfaces across browse, player, settings,
+  channel and playlist screens
 - TOS playback-stats overlay (honest embed state only), iPad two-column Search/Library
   layouts, and a performance-budget dashboard in Diagnostics/Service Health
 
