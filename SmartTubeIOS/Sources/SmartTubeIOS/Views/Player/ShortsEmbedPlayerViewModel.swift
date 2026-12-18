@@ -15,8 +15,7 @@ private let shortsLog = Logger(subsystem: appSubsystem, category: "ShortsPlayer"
 /// Owns ONE persistent `WKWebView` for the lifetime of a `ShortsPlayerView` session.
 /// `loadShort(video:)` is called once per Short: the first call loads the HTML
 /// wrapper page via `webView.loadHTMLString`; every subsequent call swaps the
-/// already-loaded `<iframe id="yt">`'s `src` via `eval()` — the mechanism validated
-/// by Task 1's `ShortsEmbedSrcSwapSpikeViewModel.swapToNextVideo()`.
+/// already-loaded `<iframe id="yt">`'s `src` via `eval()`.
 ///
 /// Structurally mirrors `TOSPlayerViewModel` (same JS-bridge architecture, same
 /// frame-targeted `eval()` pattern via `embedFrameInfo`), but is a separate type per
@@ -295,9 +294,8 @@ final class ShortsEmbedPlayerViewModel: NSObject {
 
     /// Loads `video` into the persistent `WKWebView`. The first call loads the HTML
     /// wrapper page (`startEmbed`); every subsequent call swaps the already-loaded
-    /// `<iframe id="yt">`'s `src` (`swapEmbed`) — the mechanism validated by Task 1's
-    /// spike. Resets all per-video `@Observable` state before loading, per the design
-    /// spec's Data Flow section.
+    /// `<iframe id="yt">`'s `src` (`swapEmbed`). Resets all per-video `@Observable`
+    /// state before loading, per the design spec's Data Flow section.
     func loadShort(video: Video) {
         transitionWatchHistory(to: video.id, videoMetadata: video)
         currentVideoMetadata = video
@@ -365,7 +363,7 @@ final class ShortsEmbedPlayerViewModel: NSObject {
 
     /// Promotes this VM to active: clears the standby flag and begins playback.
     /// Call after swapping this VM into the active `vm` slot — either a fresh
-    /// forward standby (#272) or a cached `previousVM` being resumed after a
+    /// forward standby (#272) or a cached retired VM being resumed after a
     /// backward swipe (#277).
     ///
     /// The "ready" Darwin notification is posted here rather than relying on a
@@ -375,7 +373,7 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     ///
     /// `hasReceivedFirstTick` is reset here unconditionally. It's a one-shot
     /// gate ("has this VM ever ticked") that a fresh forward standby naturally
-    /// starts at `false` — but `previousVM` is the SAME instance that was
+    /// starts at `false` — but a cached retired VM is the SAME instance that was
     /// already active before being retired, so its first tick already fired
     /// and the flag is permanently `true` without this reset. Left unreset, the
     /// "tickstarted" Darwin notification (and downstream UI relying on it)
@@ -448,8 +446,7 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     }
 
     /// Every load after the first — swaps the already-loaded `<iframe id="yt">`'s
-    /// `src` to the new video's embed URL. This is the core mechanic validated by
-    /// Task 1's `ShortsEmbedSrcSwapSpikeViewModel.swapToNextVideo()`.
+    /// `src` to the new video's embed URL.
     private func swapEmbed(to videoId: String) {
         let url = ShortsEmbedURL.embedURL(videoId: videoId)
         shortsLog.notice(
@@ -605,10 +602,10 @@ final class ShortsEmbedPlayerViewModel: NSObject {
 
 // MARK: - ShortsNavigationDelegate
 
-/// Minimal navigation delegate — logs provisional-navigation failures only. Modeled
-/// on Task 1's `SpikeNavigationDelegate`; per-Short "ready"/"tick" notifications
-/// (Task 5) already give Task 10's UI test what it needs without porting
-/// `TOSNavigationDelegate`'s full set of diagnostic notifications.
+/// Minimal navigation delegate — logs provisional-navigation failures only.
+/// Per-Short "ready"/"tick" notifications already give the Shorts UI tests what
+/// they need without porting `TOSNavigationDelegate`'s full set of diagnostic
+/// notifications.
 private final class ShortsNavigationDelegate: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         shortsLog.error("[nav] provisional navigation failed: \(error)")
@@ -620,7 +617,7 @@ private final class ShortsNavigationDelegate: NSObject, WKNavigationDelegate {
 /// Breaks the retain cycle: `WKUserContentController` retains its handlers strongly.
 /// This proxy holds a `weak` reference so `ShortsEmbedPlayerViewModel` is not kept
 /// alive by the web view's content controller — mirrors `ScriptMessageProxy` in
-/// TOSPlayerViewModel.swift:631-656 / `SpikeScriptMessageProxy` in Task 1.
+/// TOSPlayerViewModel.swift.
 private final class ShortsScriptMessageProxy: NSObject, WKScriptMessageHandler, @unchecked Sendable {
     weak var target: ShortsEmbedPlayerViewModel?
 

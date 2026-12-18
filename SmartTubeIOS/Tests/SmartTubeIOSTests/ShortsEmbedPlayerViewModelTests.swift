@@ -235,6 +235,10 @@ struct ShortsEmbedPlayerViewModelTests {
     }
 
     // MARK: - Standby pre-warm (#271)
+    //
+    // VM-level standby flag/`activate()` are retained: the W5 cleanup removed
+    // only the View-level pre-warm/promotion in ShortsPlayerView (unreachable
+    // since ADR-0008 disabled standby-swap), not this view-model infrastructure.
 
     @Test("isStandby is false on fresh VM")
     func standbyFalseOnInit() {
@@ -272,7 +276,7 @@ struct ShortsEmbedPlayerViewModelTests {
 
     @Test("activate resets hasReceivedFirstTick so tickstarted can refire on re-promotion")
     func activateResetsHasReceivedFirstTick() {
-        // Backward-swap (#277) reuses an ALREADY-ticked VM instance (previousVM),
+        // Backward-swap (#277) reuses an ALREADY-ticked VM instance (a cached retired VM),
         // unlike the forward standby path which always promotes a fresh VM (where
         // this flag is already false). Without resetting it here, the
         // "tickstarted" Darwin notification would never refire after a backward

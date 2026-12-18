@@ -22,17 +22,6 @@ public struct ShortsPlayerView: View {
     @State var videos: [Video]
     #if os(iOS)
     @State var vm: ShortsEmbedPlayerViewModel
-    /// Pre-warmed VM for Short N+1. Loaded in the background while Short N plays
-    /// so swipe-to-next has no black-screen delay. Swapped into `vm` by `goTo(_:)`
-    /// when the user swipes up and the standby is ready.
-    @State var standbyVM: ShortsEmbedPlayerViewModel? = nil
-    /// The just-retired Short N-1, kept alive (paused, not stopped) instead of
-    /// torn down on every forward swipe — so swipe-DOWN (backward) is also
-    /// instant, mirroring `standbyVM`'s forward case. Without this, backward
-    /// navigation always cold-reloads; if the user swipes back faster than a
-    /// cold reload can finish, every swipe interrupts the last one before it
-    /// ever paints a frame, producing a run of black screens. See #277.
-    @State var previousVM: ShortsEmbedPlayerViewModel? = nil
     #else
     @State var vm: PlaybackViewModel
     #endif
@@ -82,29 +71,6 @@ public struct ShortsPlayerView: View {
                         ShortsTOSWebView(vm: vm)
                             .frame(width: geo.size.width, height: videoH)
                             .accessibilityHidden(true)
-                        // Currently unreachable: goTo(_:) no longer ever promotes standbyVM
-                        // (the WKWebView-reparenting bug in #279 made that path unfixable
-                        // here), so prewarmStandby is never called and this never becomes
-                        // non-nil. Left in place, off-screen rather than near-zero-opacity
-                        // (an earlier attempt — opacity made WebKit deprioritize the video
-                        // compositor and never properly reinstate it after a reparent), in
-                        // case the underlying bug is fixed and this is revisited. See #279.
-                        if let standby = standbyVM {
-                            ShortsTOSWebView(vm: standby)
-                                .frame(width: geo.size.width, height: videoH)
-                                .offset(y: geo.size.height * 3)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                        // Host the retired-but-cached Short N-1's WKWebView the same way —
-                        // same constraints as standbyVM. See #277/#279.
-                        if let previous = previousVM {
-                            ShortsTOSWebView(vm: previous)
-                                .frame(width: geo.size.width, height: videoH)
-                                .offset(y: geo.size.height * 3)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
                         // Cover the video area (not the margins) while the new embed loads.
                         if !vm.isReady {
                             Color.black
@@ -335,9 +301,6 @@ public struct ShortsPlayerView: View {
             .onDisappear {
                 guard !isInBackground else { return }
                 vm.stop()
-                #if os(iOS)
-                previousVM?.stop()
-                #endif
             }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {

@@ -365,7 +365,6 @@ struct MainTabView: View {
     @Environment(TOSPlayerStateStore.self) private var tosState
     @Environment(PlayerRouter.self) private var playerRouter
     @Environment(BrowseViewModel.self) private var browseVM
-    @State private var showSrcSwapSpike = false
     #endif
 
     /// Largest bottom inset a sidebar layout can legitimately report — the
@@ -623,14 +622,6 @@ struct MainTabView: View {
                     Color.clear.frame(width: 44, height: 44)
                 }
                 .accessibilityIdentifier(AccessibilityID.MainTab.uitestingReopenDeeplink)
-            }
-        }
-        .fullScreenCover(isPresented: $showSrcSwapSpike) {
-            ShortsEmbedSrcSwapSpikeView()
-        }
-        .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("--uitesting-shorts-srcswap-spike") {
-                showSrcSwapSpike = true
             }
         }
         #endif

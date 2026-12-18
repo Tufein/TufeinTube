@@ -1,15 +1,13 @@
 #if !os(tvOS)
 import Foundation
 
-/// JS source strings and embed-URL/HTML-wrapper helpers shared by the Task 1
-/// iframe-src-swap spike (`ShortsEmbedSrcSwapSpikeViewModel`) and, from Task 4
-/// onward, `ShortsEmbedPlayerViewModel`.
+/// JS source strings and embed-URL/HTML-wrapper helpers used by
+/// `ShortsEmbedPlayerViewModel`.
 ///
-/// `embedURL`/`htmlWrapper` intentionally duplicate what Task 2 extracts as a pure
-/// function in `SmartTubeIOSCore` (`ShortsEmbedURL.swift`). Task 1 cannot depend on
-/// Task 2 — the spike must be self-contained and runnable first. Once Task 2 lands,
-/// `ShortsEmbedPlayerViewModel` (Task 4) uses the `SmartTubeIOSCore` version; these
-/// copies remain spike-only.
+/// `embedURL`/`htmlWrapper` intentionally duplicate what is extracted as a pure
+/// function in `SmartTubeIOSCore` (`ShortsEmbedURL.swift`), which the production
+/// view model uses; these copies are kept (and unit-tested) as the standalone
+/// JS-source helpers.
 enum ShortsEmbedJS {
 
     /// Injected at `.atDocumentStart` into every frame — verbatim copy of
