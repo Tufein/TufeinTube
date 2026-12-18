@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// Pure splash-timing decisions (ENG-04 startup fluidity), kept outside the
+/// iOS-only view so they are unit-testable on any platform.
+enum TufeinSplashTiming {
+    /// Reduce Motion: present the final frame and finish immediately — no
+    /// artificial minimum display time beyond the (skipped) animation.
+    static let reducedMotionDelayNanoseconds: UInt64 = 0
+
+    /// Full motion: finish when the longest finite intro animation ends.
+    /// The satellite's 1.15 s ease-in-out is the longest timeline entry
+    /// (the shimmer ends at 0.28 s delay + 0.65 s duration = 0.93 s, and
+    /// the springs settle earlier); the infinitely pulsing glow is simply
+    /// cut off by finishing. Replaces the previous fixed 1.55 s linger.
+    static let animationFinishDelayNanoseconds: UInt64 = 1_150_000_000
+
+    static func finishDelayNanoseconds(reduceMotion: Bool) -> UInt64 {
+        reduceMotion ? reducedMotionDelayNanoseconds : animationFinishDelayNanoseconds
+    }
+}
+
 #if os(iOS)
 // MARK: - TufeinAnimatedSplashView
 
@@ -221,6 +240,9 @@ struct TufeinAnimatedSplashView: View {
         }
         .task {
             if reduceMotion {
+                // Respect Reduce Motion fully: jump straight to the final
+                // frame (no animation, no repeat-forever pulse is started)
+                // and finish immediately — no lingering display time.
                 cardScale = 1.0
                 cardRotation = 0
                 playIconScale = 1.0
@@ -231,7 +253,6 @@ struct TufeinAnimatedSplashView: View {
                 shimmerOffset = 160
                 textOpacity = 1.0
                 textOffset = 0
-                try? await Task.sleep(nanoseconds: 600_000_000)
                 onFinish()
                 return
             }
@@ -262,7 +283,10 @@ struct TufeinAnimatedSplashView: View {
                 textOpacity = 1.0
                 textOffset = 0
             }
-            try? await Task.sleep(nanoseconds: 1_550_000_000)
+            try? await Task.sleep(
+                nanoseconds: TufeinSplashTiming.animationFinishDelayNanoseconds)
+            // A tap-to-skip cancels this task; never finish twice.
+            guard !Task.isCancelled else { return }
             onFinish()
         }
     }

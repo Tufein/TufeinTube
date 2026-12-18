@@ -39,6 +39,12 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
     @State private var pendingVideoArgConsumed = false
     @State private var channelDeepLinkConsumed = false
     @State private var queueInjectConsumed = false
+    /// Deferred launch work (ENG-04): a single cancellable utility-priority
+    /// task started after the first `.active` scene phase. Re-scheduling
+    /// cancels the previous run and bumps the generation so a superseded
+    /// run can never finish late. See `scheduleDeferredLaunchWork()`.
+    @State private var deferredLaunchTask: Task<Void, Never>?
+    @State private var deferredLaunchGeneration = 0
     /// Shared download service for video cards. See SmartTubeIOS/RootView.swift.
     #if ENABLE_DOWNLOADS
     @State private var cardDownloadService: VideoDownloadService
@@ -108,10 +114,13 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
         UNUserNotificationCenter.current().delegate = ChannelNotificationCenterDelegate.shared
         #endif
         #if os(iOS)
-        // Task #353: keep the Home Screen widget's snapshot in step with the Home page.
-        HomeWidgetPublisher.attach(to: browseViewModel)
         // Player-control App Intents (play/pause, skip, next) act on these stores.
+        // Attached synchronously here (two weak references): an intent can
+        // cold-launch the app and ask for playback control before any scene
+        // becomes active, so this must not wait for the deferred launch task.
         PlayerRemote.attach(playerState: playerStateStore, tosState: tosPlayerStateStore)
+        // Task #353 widget publishing (HomeWidgetPublisher.attach) is deferred
+        // to `scheduleDeferredLaunchWork()` after first active — see there.
         #endif
 
         // --uitesting-force-stream-method=<method>: restricts exhaustiveRetry to a
@@ -198,9 +207,10 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
                         Task { await authService.refreshIfNeeded() }
                         authService.handleForeground()
                         browseViewModel.refreshIfStale()
-                        pollChannelNotifications()
+                        scheduleDeferredLaunchWork()
                         updateBackgroundNotificationRefreshSchedule()
                     } else if phase == .background {
+                        cancelDeferredLaunchWork()
                         Task { await persistNotificationChannelsFromSources() }
                         updateBackgroundNotificationRefreshSchedule()
                     }
@@ -348,8 +358,11 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
                     handleOpenURL(route.url)
                 }
                 // Spotlight: recently watched videos (removed when history is off or cleared)
-                // and subscribed channels (removed on sign-out).
-                .onChange(of: LocalWatchHistoryStore.shared.entries.map(\.video.id), initial: true) { _, _ in
+                // and subscribed channels (removed on sign-out). The initial
+                // launch sync runs inside the deferred launch task
+                // (`scheduleDeferredLaunchWork()`) instead of synchronously
+                // on first appear; later changes still sync immediately.
+                .onChange(of: LocalWatchHistoryStore.shared.entries.map(\.video.id)) { _, _ in
                     syncSpotlightHistory()
                 }
                 .onChange(of: settingsStore.settings.historyState) { _, _ in syncSpotlightHistory() }
@@ -382,18 +395,18 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
                         Task { await authService.refreshIfNeeded() }
                         authService.handleForeground()
                         browseViewModel.refreshIfStale()
-                        pollChannelNotifications()
+                        scheduleDeferredLaunchWork()
                         updateBackgroundNotificationRefreshSchedule()
                         consumePendingRSSFeedURL()
                         #if os(iOS)
                         consumePendingWatchLaterID()
                         consumePendingQueueVideoID()
-                        syncSpotlightWatchLaterAndQueue()
                         if playerStateStore.presentation == .miniPlayer {
                             playerStateStore.vm.handleForeground()
                         }
                         #endif
                     } else if phase == .background {
+                        cancelDeferredLaunchWork()
                         Task { await persistNotificationChannelsFromSources() }
                         updateBackgroundNotificationRefreshSchedule()
                         #if os(iOS)
@@ -711,36 +724,96 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
         #endif
     }
 
-    /// Handles `--uitesting-inject-queue-video-ids=<id1,id2,...>` launch argument.
-    ///
-    /// Populates `CurrentQueueStore` with the given video IDs in order so UI tests
-    /// can exercise queue auto-advance and prefetch behaviour without navigating
-    /// through the full Library UI. The first video is also opened via deeplink
-    /// so the player starts automatically. Fires only once per launch.
+    // MARK: - Deferred launch work (ENG-04 startup fluidity)
+    //
+    // Non-critical work that used to block the launch / first-active path:
+    // Home widget publisher attach side-effects, Spotlight re-indexing and
+    // foreground notification polling. It now runs in a single cancellable
+    // utility-priority task started after the scene first becomes active,
+    // so the first interaction never waits behind it. Re-scheduling cancels
+    // the previous run and bumps `deferredLaunchGeneration`; every step
+    // re-checks the generation so a superseded or backgrounded run drops
+    // out instead of finishing late. Backgrounding cancels the task.
+    //
+    // Deliberately NOT deferred (unchanged, synchronous where they were):
+    // Firebase gating and auth token propagation (init + token onChanges),
+    // UNUserNotificationCenter delegate setup (init), PlayerRemote.attach
+    // (init; App Intents can cold-launch without an active scene), pending
+    // deep-link/App Group consumption and BGTask scheduling (scenePhase
+    // handler), and all sign-out Spotlight/widget clearing.
+    //
+    // Note: PerformanceSignposts has no generic deferred-work finish mark
+    // (only launch→first-active, playback-first-frame, thumbnail and cache
+    // events), so completion is recorded with an os.Logger note here
+    // instead of abusing an unrelated signpost.
+
     @MainActor
+    private func scheduleDeferredLaunchWork() {
+        deferredLaunchTask?.cancel()
+        deferredLaunchGeneration += 1
+        let generation = deferredLaunchGeneration
+        appEntryLog.notice(
+            "deferred launch work scheduled (generation \(generation, privacy: .public))")
+        deferredLaunchTask = Task(priority: .utility) { @MainActor in
+            #if os(iOS)
+            // Attach first so a Home load completing during the remaining
+            // deferred steps still publishes to the widget. `attach(to:)` is
+            // idempotent (its notification observers are registered once),
+            // so re-scheduling on later foregroundings is safe.
+            HomeWidgetPublisher.attach(to: browseViewModel)
+            guard isDeferredLaunchWorkCurrent(generation) else { return }
+            syncSpotlightHistory()
+            syncSpotlightWatchLaterAndQueue()
+            guard isDeferredLaunchWorkCurrent(generation) else { return }
+            #endif
+            await pollChannelNotifications(generation: generation)
+            guard isDeferredLaunchWorkCurrent(generation) else { return }
+            appEntryLog.notice(
+                "deferred launch work completed (generation \(generation, privacy: .public))")
+        }
+    }
+
+    @MainActor
+    private func cancelDeferredLaunchWork() {
+        guard deferredLaunchTask != nil else { return }
+        deferredLaunchTask?.cancel()
+        deferredLaunchTask = nil
+        deferredLaunchGeneration += 1
+        appEntryLog.notice("deferred launch work cancelled (backgrounding)")
+    }
+
+    @MainActor
+    private func isDeferredLaunchWorkCurrent(_ generation: Int) -> Bool {
+        !Task.isCancelled && generation == deferredLaunchGeneration
+    }
+
     /// Foreground upload check (opt-in setting): polls subscribed + locally
     /// followed channels via RSS and posts local notifications for new videos.
-    private func pollChannelNotifications() {
-        Task {
-            let local = await LocalSubscriptionStore.shared.allChannels()
-            var channels = browseViewModel.subscribedChannels.map { (id: $0.id, title: $0.title) }
-            for channel in local where !channels.contains(where: { $0.id == channel.id }) {
-                channels.append((id: channel.id, title: channel.title))
-            }
-            if channels.isEmpty {
-                // Subscriptions may not be loaded yet on cold start — fall back to the
-                // persisted list so background polling has a usable channel snapshot.
-                channels = ChannelNotificationSubscriptionStore.load().map { (id: $0.id, title: $0.title) }
-            } else {
-                ChannelNotificationSubscriptionStore.save(
-                    channels.map { ChannelNotificationChannel(id: $0.id, title: $0.title) })
-            }
-            await ChannelNotificationService.pollIfNeeded(
-                channels: channels,
-                enabled: settingsStore.settings.channelNotificationsEnabled
-            )
-            updateBackgroundNotificationRefreshSchedule()
+    /// Runs as the last step of the deferred launch task; the
+    /// generation/cancellation guards drop the run if the app backgrounded
+    /// or a newer schedule superseded it while awaiting.
+    @MainActor
+    private func pollChannelNotifications(generation: Int) async {
+        let local = await LocalSubscriptionStore.shared.allChannels()
+        guard isDeferredLaunchWorkCurrent(generation) else { return }
+        var channels = browseViewModel.subscribedChannels.map { (id: $0.id, title: $0.title) }
+        for channel in local where !channels.contains(where: { $0.id == channel.id }) {
+            channels.append((id: channel.id, title: channel.title))
         }
+        if channels.isEmpty {
+            // Subscriptions may not be loaded yet on cold start — fall back to the
+            // persisted list so background polling has a usable channel snapshot.
+            channels = ChannelNotificationSubscriptionStore.load().map { (id: $0.id, title: $0.title) }
+        } else {
+            ChannelNotificationSubscriptionStore.save(
+                channels.map { ChannelNotificationChannel(id: $0.id, title: $0.title) })
+        }
+        await ChannelNotificationService.pollIfNeeded(
+            channels: channels,
+            enabled: settingsStore.settings.channelNotificationsEnabled
+        )
+        guard isDeferredLaunchWorkCurrent(generation) else { return }
+        updateBackgroundNotificationRefreshSchedule()
     }
 
     /// Persists the current subscribed + local channel list for background refresh.
@@ -817,6 +890,12 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
         }
     }
 
+    /// Handles `--uitesting-inject-queue-video-ids=<id1,id2,...>` launch argument.
+    ///
+    /// Populates `CurrentQueueStore` with the given video IDs in order so UI tests
+    /// can exercise queue auto-advance and prefetch behaviour without navigating
+    /// through the full Library UI. The first video is also opened via deeplink
+    /// so the player starts automatically. Fires only once per launch.
     private func consumeQueueInjectFromLaunchArgs() {
         guard !queueInjectConsumed else { return }
         let args = ProcessInfo.processInfo.arguments
