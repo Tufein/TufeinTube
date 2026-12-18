@@ -42,6 +42,7 @@ public struct SearchView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
+    @Environment(\.appTheme) private var appTheme
     @State private var selectedVideo: Video?
     @State private var selectedPlaylist: PlaylistInfo?
     @State private var channelDestination: ChannelDestination?
@@ -189,7 +190,7 @@ public struct SearchView: View {
                     systemName: vm.filter.isDefault
                         ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
                 )
-                .foregroundStyle(vm.filter.isDefault ? .secondary : Color.accentColor)
+                .foregroundStyle(vm.filter.isDefault ? .secondary : appTheme.brandAccent)
                 .frame(
                     width: DesignTokens.Layout.minTapTarget,
                     height: DesignTokens.Layout.minTapTarget
@@ -205,9 +206,9 @@ public struct SearchView: View {
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(
             Capsule()
-                .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.9)
+                .strokeBorder(DesignTokens.Surface.border(opacity: 0.16), lineWidth: 0.9)
         )
-        .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+        .shadow(color: DesignTokens.Overlay.mediaScrim(opacity: 0.28), radius: 8, y: 3)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
@@ -382,7 +383,7 @@ public struct SearchView: View {
         return List {
             // History section — only shown when there are matching entries
             if !vm.filteredHistory.isEmpty {
-                Section(header: Text("Recent").font(.caption).foregroundStyle(.secondary)) {
+                Section(header: Text("Recent").font(DesignTokens.Typography.caption).foregroundStyle(.secondary)) {
                     ForEach(vm.filteredHistory) { entry in
                         Button {
                             vm.query = entry.query
@@ -399,7 +400,7 @@ public struct SearchView: View {
                                 #if os(iOS)
                                 Image(systemName: AppSymbol.xmark)
                                     .foregroundStyle(.secondary)
-                                    .font(.caption)
+                                    .font(DesignTokens.Typography.caption)
                                     .frame(
                                         width: DesignTokens.Layout.minTapTarget,
                                         height: DesignTokens.Layout.minTapTarget
@@ -423,7 +424,7 @@ public struct SearchView: View {
                         vm.clearHistory()
                     } label: {
                         Text("Clear History")
-                            .font(.subheadline)
+                            .font(DesignTokens.Typography.subheadline)
                             .frame(maxWidth: .infinity)
                     }
                     .searchAccessibilityID(AccessibilityID.Search.historyClearAll)
@@ -431,7 +432,7 @@ public struct SearchView: View {
             }
 
             // Suggestions / Recommended section (existing behaviour)
-            Section(header: Text(suggestionsHeader).font(.caption).foregroundStyle(.secondary)) {
+            Section(header: Text(suggestionsHeader).font(DesignTokens.Typography.caption).foregroundStyle(.secondary)) {
                 ForEach(vm.suggestions, id: \.self) { suggestion in
                     Button {
                         vm.query = suggestion
@@ -447,7 +448,7 @@ public struct SearchView: View {
                             Spacer()
                             Image(systemName: "arrow.up.left")
                                 .foregroundStyle(.secondary)
-                                .font(.caption)
+                                .font(DesignTokens.Typography.caption)
                                 .frame(
                                     width: DesignTokens.Layout.minTapTarget,
                                     height: DesignTokens.Layout.minTapTarget

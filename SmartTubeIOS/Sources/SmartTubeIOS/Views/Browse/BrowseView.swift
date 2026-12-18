@@ -18,6 +18,7 @@ public struct BrowseView: View {
     @State private var networkMonitor = NetworkStatusMonitor.shared
     @State private var reconnectRetryPolicy = ReconnectRetryPolicy()
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
+    @ScaledMetric(relativeTo: .title2) private var guestBannerIconSize: CGFloat = 22
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -72,7 +73,23 @@ public struct BrowseView: View {
         .onAppear {
             networkMonitor.start()
             vm.setSettingsProvider(settings)
+            vm.updateDisplaySettings(settings.settings)
             if vm.videoGroups.isEmpty && vm.error == nil { vm.loadContent() }
+        }
+        .onChange(of: settings.settings.hideShorts) { _, _ in
+            vm.updateDisplaySettings(settings.settings)
+        }
+        .onChange(of: settings.settings.contentFiltersEnabled) { _, _ in
+            vm.updateDisplaySettings(settings.settings)
+        }
+        .onChange(of: settings.settings.blockedKeywords) { _, _ in
+            vm.updateDisplaySettings(settings.settings)
+        }
+        .onChange(of: settings.settings.blockedChannels) { _, _ in
+            vm.updateDisplaySettings(settings.settings)
+        }
+        .onChange(of: settings.settings.safeModeEnabled) { _, _ in
+            vm.updateDisplaySettings(settings.settings)
         }
         .onDisappear {
             networkMonitor.stop()
@@ -113,19 +130,14 @@ public struct BrowseView: View {
 
     private var content: some View {
         let isShorts = vm.currentSection.type == .shorts
-        let currentSettings = settings.settings
-        let filterPolicy = ContentFilterPolicy(settings: currentSettings)
-        let hideShorts = currentSettings.hideShorts
         let axis: Axis.Set = isShorts ? .vertical : .horizontal
 
-        // Flatten all video groups into a single ordered list, filtering hidden shorts
-        // and content-filter matches.
+        // Cached display list from the view model (flattened groups filtered
+        // by hideShorts + content-filter policy, rebuilt on change) — no
+        // flatMap/filter work per body evaluation.
         // Non-Shorts chips show portrait cards in a horizontal shelf; the Shorts chip
         // shows them in a vertical scrolling layout.
-        let allVideos: [Video] = filterPolicy.filter(
-            vm.videoGroups
-                .flatMap(\.videos)
-                .filter { !hideShorts || !$0.isShort })
+        let allVideos: [Video] = vm.displayVideos
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -186,8 +198,9 @@ public struct BrowseView: View {
     private var guestBanner: some View {
         HStack(spacing: 12) {
             Image(systemName: AppSymbol.personCircle)
-                .font(.title2)
+                .font(.system(size: guestBannerIconSize))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sign in for your personal feed")
                     .font(DesignTokens.Typography.subheadlineSemibold)

@@ -16,7 +16,6 @@ public struct HomeView: View {
     @Environment(AuthService.self) private var auth
     @Environment(SettingsStore.self) private var store
     @Environment(\.innerTubeAPI) private var api
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTheme) private var appTheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
@@ -24,6 +23,7 @@ public struct HomeView: View {
     @ScaledMetric(relativeTo: .body) private var brandPlayGlyphSize: CGFloat = 10
     @ScaledMetric(relativeTo: .body) private var topBarIconSize: CGFloat = 13
     @ScaledMetric(relativeTo: .body) private var signInIconSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .title2) private var queueRowIconSize: CGFloat = 22
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -152,8 +152,30 @@ public struct HomeView: View {
         }
         .task(id: auth.accessToken) {
             sectionVM.setSettingsProvider(store)
+            homeVM.updateHomeDisplaySettings(store.settings)
             await homeVM.updateAuthToken(auth.accessToken)
             await sectionVM.updateAuthToken(auth.accessToken)
+        }
+        .onChange(of: store.settings.hideShorts) { _, _ in
+            homeVM.updateHomeDisplaySettings(store.settings)
+        }
+        .onChange(of: store.settings.hideShortsRow) { _, _ in
+            homeVM.updateHomeDisplaySettings(store.settings)
+        }
+        .onChange(of: store.settings.hideMostRelevantSection) { _, _ in
+            homeVM.updateHomeDisplaySettings(store.settings)
+        }
+        .onChange(of: store.settings.contentFiltersEnabled) { _, _ in
+            homeVM.updateHomeDisplaySettings(store.settings)
+        }
+        .onChange(of: store.settings.blockedKeywords) { _, _ in
+            homeVM.updateHomeDisplaySettings(store.settings)
+        }
+        .onChange(of: store.settings.blockedChannels) { _, _ in
+            homeVM.updateHomeDisplaySettings(store.settings)
+        }
+        .onChange(of: store.settings.safeModeEnabled) { _, _ in
+            homeVM.updateHomeDisplaySettings(store.settings)
         }
         .task { await refreshContinueWatching() }
         .onReceive(NotificationCenter.default.publisher(for: .localWatchHistoryDidChange)) { _ in
@@ -243,7 +265,7 @@ public struct HomeView: View {
                     Image(systemName: AppSymbol.search)
                         .font(.system(size: topBarIconSize, weight: .semibold))
                     Text("Search")
-                        .font(.caption.weight(.medium))
+                        .font(DesignTokens.Typography.caption.weight(.medium))
                 }
                 .foregroundStyle(.primary.opacity(0.9))
                 .padding(.horizontal, 12)
@@ -379,7 +401,7 @@ public struct HomeView: View {
                 )
                 .foregroundStyle(
                     (isSelected || isFocused)
-                        ? Color(white: colorScheme == .dark ? 0 : 1)
+                        ? appTheme.background
                         : Color.primary
                 )
                 .focusEffectDisabled()
@@ -446,6 +468,7 @@ public struct HomeView: View {
             value: selectedSection
         )
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityLabel(section.title)
         #endif
     }
 
@@ -536,15 +559,10 @@ public struct HomeView: View {
     @ViewBuilder
     private var homeShelves: some View {
         let settings = store.settings
-        let filterPolicy = ContentFilterPolicy(settings: settings)
-        let regularVideos = filterPolicy.filter(
-            homeVM.homeRegularVideos.filter {
-                !settings.hideMostRelevantSection || !$0.isMostRelevant
-            })
-        let shortsVideos =
-            InterfaceClutterPolicy.showsHomeShortsShelf(settings: settings)
-            ? filterPolicy.filter(homeVM.homeShortsVideos)
-            : []
+        // Cached display lists from HomeViewModel (partitions + view-layer
+        // display filters, rebuilt on change) — no filter work per body eval.
+        let regularVideos = homeVM.homeDisplayRegularVideos
+        let shortsVideos = homeVM.homeDisplayShortsVideos
         if regularVideos.isEmpty && shortsVideos.isEmpty && homeVM.isLoadingAny {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -655,7 +673,7 @@ public struct HomeView: View {
     private var homeRefreshErrorBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: AppSymbol.warning)
-                .foregroundStyle(.orange)
+                .foregroundStyle(appTheme.warning)
             Text("Couldn't refresh your feed.")
                 .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
@@ -716,7 +734,7 @@ public struct HomeView: View {
                 sectionVM.recommendedShortsVideos.filter { !hideLiveShorts || !($0.isLive && $0.isShort) })
         } else {
             pinnedShorts = filterPolicy.filter(
-                sectionVM.videoGroups.flatMap(\.videos).filter(\.isShort).filter {
+                sectionVM.flattenedVideos.filter(\.isShort).filter {
                     !hideLiveShorts || !($0.isLive && $0.isShort)
                 })
         }
@@ -762,7 +780,7 @@ public struct HomeView: View {
             guard isSubscriptions else { return [] }
             var seen = Set<String>()
             var result: [(id: String, title: String)] = []
-            for video in sectionVM.videoGroups.flatMap(\.videos) {
+            for video in sectionVM.flattenedVideos {
                 guard let channelId = video.channelId, !settings.blockedChannels.keys.contains(channelId),
                     seen.insert(channelId).inserted
                 else { continue }
@@ -835,7 +853,7 @@ public struct HomeView: View {
                         // retrying until both shorts AND non-shorts have grown (or pages
                         // are exhausted). Without setting needsMoreNonShorts here, pages
                         // that arrive with only non-shorts would not re-trigger the loop.
-                        let allVideos = sectionVM.videoGroups.flatMap(\.videos)
+                        let allVideos = sectionVM.flattenedVideos
                         shortsCountAtTrigger = allVideos.filter(\.isShort).count
                         nonShortsCountAtTrigger = allVideos.filter { !$0.isShort }.count
                         needsMoreShorts = true
@@ -853,7 +871,7 @@ public struct HomeView: View {
                 // Shorts chip: vertical portrait card list driven by ShortsRowSection's
                 // internal ScrollView. frame(maxHeight: .infinity) ensures the internal
                 // ScrollView gets the full remaining height rather than sizing to content.
-                let shortsVideos = filterPolicy.filter(sectionVM.videoGroups.flatMap(\.videos))
+                let shortsVideos = filterPolicy.filter(sectionVM.flattenedVideos)
                 ShortsRowSection(
                     videos: shortsVideos,
                     onSelect: { selectVideo($0, from: shortsVideos) },
@@ -862,7 +880,7 @@ public struct HomeView: View {
                         // Set retry flag so onChange keeps fetching pages until the
                         // Shorts chip has more videos — guards in loadMoreIfNeeded
                         // prevent duplicate in-flight requests.
-                        shortsCountAtTrigger = sectionVM.videoGroups.flatMap(\.videos).count
+                        shortsCountAtTrigger = sectionVM.flattenedVideos.count
                         needsMoreShorts = true
                         if let last = paginationTrigger {
                             sectionVM.loadMoreIfNeeded(lastVideo: last)
@@ -903,7 +921,7 @@ public struct HomeView: View {
                                     // only shorts (no new grid videos) would stall the
                                     // retry — and the pinned shorts row would never grow
                                     // unless the user also manually scrolls it to the end.
-                                    let allVideos = sectionVM.videoGroups.flatMap(\.videos)
+                                    let allVideos = sectionVM.flattenedVideos
                                     nonShortsCountAtTrigger = allVideos.filter { !$0.isShort }.count
                                     shortsCountAtTrigger = allVideos.filter(\.isShort).count
                                     needsMoreNonShorts = true
@@ -929,7 +947,7 @@ public struct HomeView: View {
                 #endif
             }
         }
-        .onChange(of: sectionVM.videoGroups.flatMap(\.videos).count) { _, _ in
+        .onChange(of: sectionVM.flattenedVideos.count) { _, _ in
             // After each page load, check whether the type(s) each trigger was
             // waiting for actually appeared. Compare against the count snapshot
             // recorded when the scroll trigger fired — NOT the last-page slice,
@@ -946,7 +964,7 @@ public struct HomeView: View {
                 let trigger = sectionVM.videoGroups.last?.videos.last
             else { return }
 
-            let allVideos = sectionVM.videoGroups.flatMap(\.videos)
+            let allVideos = sectionVM.flattenedVideos
             var shouldTrigger = false
 
             if isShortsSectionActive {
@@ -998,9 +1016,10 @@ public struct HomeView: View {
     @ViewBuilder private var currentQueueRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "list.number")
-                .font(.title2)
+                .font(.system(size: queueRowIconSize))
                 .frame(width: 44, height: 44)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(appTheme.brandAccent)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Current Queue")
                     .font(DesignTokens.Typography.subheadline)
@@ -1014,6 +1033,7 @@ public struct HomeView: View {
             Image(systemName: "chevron.right")
                 .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -1025,6 +1045,8 @@ public struct HomeView: View {
                 channelTitle: ""
             )
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("home.currentQueueRow")
         Divider().padding(.horizontal)
     }
@@ -1036,7 +1058,7 @@ public struct HomeView: View {
                     .font(.system(size: emptyStateIconSize))
                     .foregroundStyle(.secondary)
                 Text("Sign in to see this section")
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                 Text("Your Google account is required.")
                     .font(DesignTokens.Typography.subheadline)
                     .foregroundStyle(.secondary)
@@ -1049,7 +1071,7 @@ public struct HomeView: View {
                     .font(.system(size: emptyStateIconSize))
                     .foregroundStyle(.secondary)
                 Text("Follow channels to see their latest videos here")
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                     .multilineTextAlignment(.center)
                 Text("Search for a channel and tap Follow.")
                     .font(DesignTokens.Typography.subheadline)
@@ -1063,7 +1085,7 @@ public struct HomeView: View {
                     .font(.system(size: emptyStateIconSize))
                     .foregroundStyle(.secondary)
                 Text("Nothing here yet")
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                     .foregroundStyle(.secondary)
                 Button("Refresh") { sectionVM.loadContent(refresh: true) }
                     .buttonStyle(.borderedProminent)

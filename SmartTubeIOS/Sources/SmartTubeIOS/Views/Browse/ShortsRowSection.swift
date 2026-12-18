@@ -59,6 +59,7 @@ struct ShortsRowSection: View {
                         .frame(width: cardWidth, height: cardWidth * 16 / 9)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(video.title)
                 .accessibilityIdentifier("shorts.card.\(video.id)")
             }
         }
@@ -128,6 +129,7 @@ struct ShortsRowSection: View {
                         .aspectRatio(9 / 16, contentMode: .fit)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(video.title)
                 .accessibilityIdentifier("shorts.card.\(video.id)")
             }
         }

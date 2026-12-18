@@ -12,6 +12,7 @@ public struct LibraryView: View {
     @Environment(BrowseViewModel.self) private var browseVM
     @Environment(\.innerTubeAPI) private var api
     @Environment(SettingsStore.self) private var store
+    @Environment(\.appTheme) private var appTheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
@@ -31,6 +32,8 @@ public struct LibraryView: View {
     @State private var networkMonitor = NetworkStatusMonitor.shared
     @State private var reconnectRetryPolicy = ReconnectRetryPolicy()
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var newPlaylistGlyphSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .title2) private var currentQueueIconSize: CGFloat = 22
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -140,7 +143,10 @@ public struct LibraryView: View {
     }
 
     private var libraryContent: some View {
-        let browseVideos = browseVM.videoGroups.flatMap(\.videos)
+        // Cached flatten from BrowseViewModel (rebuilt on groups change) —
+        // no flatMap allocation per body evaluation, and none at all while
+        // RSS/Downloads/Liked sections are showing.
+        let hasBrowseVideos = !browseVM.flattenedVideos.isEmpty
         return VStack(spacing: 0) {
             #if os(tvOS)
             HStack(spacing: 8) {
@@ -159,22 +165,26 @@ public struct LibraryView: View {
                                 in: Capsule()
                             )
                             .foregroundStyle(
-                                (isSelected || focusedSection == sec) ? Color(white: 0) : Color.primary
+                                (isSelected || focusedSection == sec) ? appTheme.background : Color.primary
                             )
                     }
                     .buttonStyle(.borderless)
-                    .scaleEffect(reduceMotion ? 1.0 : (focusedSection == sec ? 1.12 : 1.0))
+                    .scaleEffect(
+                        DesignTokens.Motion.focusScale(
+                            isFocused: focusedSection == sec, reduceMotion: reduceMotion)
+                    )
                     .animation(
                         DesignTokens.Motion.animation(
-                            reduceMotion: reduceMotion, .easeInOut(duration: 0.15)),
+                            reduceMotion: reduceMotion, DesignTokens.Motion.focus),
                         value: focusedSection
                     )
                     .animation(
                         DesignTokens.Motion.animation(
-                            reduceMotion: reduceMotion, .easeInOut(duration: 0.15)),
+                            reduceMotion: reduceMotion, DesignTokens.Motion.focus),
                         value: selectedSection
                     )
                     .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                    .accessibilityLabel(Text(LocalizedStringKey(sec.rawValue), bundle: .module))
                     .accessibilityIdentifier(AccessibilityID.Library.chip(sec.rawValue))
                     .focused($focusedSection, equals: sec)
                 }
@@ -198,13 +208,15 @@ public struct LibraryView: View {
                             showCreatePlaylist = true
                         } label: {
                             Image(systemName: "plus")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: newPlaylistGlyphSize, weight: .semibold))
                                 .frame(
                                     width: DesignTokens.Layout.compactIconSize,
                                     height: DesignTokens.Layout.compactIconSize
                                 )
                                 .background(.ultraThinMaterial, in: Circle())
-                                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                                .overlay(
+                                    Circle().strokeBorder(DesignTokens.Surface.border(opacity: 0.14), lineWidth: 0.8)
+                                )
                                 .frame(
                                     width: DesignTokens.Layout.minTapTarget,
                                     height: DesignTokens.Layout.minTapTarget
@@ -233,7 +245,7 @@ public struct LibraryView: View {
             }
             .background(.ultraThinMaterial)
             Rectangle()
-                .fill(Color.white.opacity(0.08))
+                .fill(DesignTokens.Surface.border(opacity: 0.08))
                 .frame(height: 0.75)
             #endif
 
@@ -252,9 +264,9 @@ public struct LibraryView: View {
                     }
                 } else if !auth.isSignedIn && selectedSection != .subscriptions {
                     segmentSignInPrompt
-                } else if browseVM.isLoading && browseVideos.isEmpty {
+                } else if browseVM.isLoading && !hasBrowseVideos {
                     LoadingStateView(accessibilityID: AccessibilityID.Library.loadingIndicator)
-                } else if let error = browseVM.error, browseVideos.isEmpty {
+                } else if let error = browseVM.error, !hasBrowseVideos {
                     LoadStateView(
                         title: "Couldn't Load Library",
                         systemImage: AppSymbol.warning,
@@ -263,13 +275,13 @@ public struct LibraryView: View {
                         onDismiss: { browseVM.error = nil },
                         accessibilityID: AccessibilityID.Library.errorState
                     )
-                } else if browseVideos.isEmpty && !browseVM.isLoading {
+                } else if !hasBrowseVideos && !browseVM.isLoading {
                     emptyLibraryView
                 } else {
                     let applyHideShorts = store.settings.hideShorts && selectedSection != .history
                     let filterPolicy = ContentFilterPolicy(settings: store.settings)
                     let videos = filterPolicy.filter(
-                        browseVideos.filter { !applyHideShorts || !$0.isShort })
+                        browseVM.flattenedVideos.filter { !applyHideShorts || !$0.isShort })
                     ScrollView {
                         // KVO reader — always present; writes to ScrollOffsetStore
                         // without triggering SwiftUI re-renders on every scroll tick.
@@ -480,9 +492,9 @@ extension LibraryView {
     @ViewBuilder private var currentQueueRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "list.number")
-                .font(.title2)
+                .font(.system(size: currentQueueIconSize))
                 .frame(width: 44, height: 44)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(appTheme.brandAccent)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Current Queue")

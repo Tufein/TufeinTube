@@ -34,6 +34,29 @@ private struct HomeLoadSnapshot {
     let sectionTokens: [String: String?]
 }
 
+/// The `AppSettings` fields that affect the cached home display lists.
+/// Compared on every `updateHomeDisplaySettings` call so an unchanged
+/// snapshot never rebuilds the cached lists.
+private struct HomeDisplaySettingsFingerprint: Equatable {
+    let hideShorts: Bool
+    let hideShortsRow: Bool
+    let hideMostRelevantSection: Bool
+    let contentFiltersEnabled: Bool
+    let blockedKeywords: [String]
+    let blockedChannels: [String: String]
+    let safeModeEnabled: Bool
+
+    init(_ settings: AppSettings) {
+        hideShorts = settings.hideShorts
+        hideShortsRow = settings.hideShortsRow
+        hideMostRelevantSection = settings.hideMostRelevantSection
+        contentFiltersEnabled = settings.contentFiltersEnabled
+        blockedKeywords = settings.blockedKeywords
+        blockedChannels = settings.blockedChannels
+        safeModeEnabled = settings.safeModeEnabled
+    }
+}
+
 // MARK: - HomeViewModel
 //
 // Fetches Subscriptions and Recommended shelves in parallel
@@ -115,6 +138,7 @@ public final class HomeViewModel {
                 )
             }
             mergedVideos = deduped
+            rebuildHomeDisplayLists()
             return
         }
         guard !recs.isEmpty else {
@@ -126,6 +150,7 @@ public final class HomeViewModel {
                 )
             }
             mergedVideos = deduped
+            rebuildHomeDisplayLists()
             return
         }
 
@@ -157,11 +182,15 @@ public final class HomeViewModel {
             )
         }
         mergedVideos = deduped
+        rebuildHomeDisplayLists()
     }
 
     /// Non-Short videos from the interleaved home feed.
     /// Used by `homeShelves` to populate the main grid (Shorts are shown separately).
-    public var homeRegularVideos: [Video] { mergedVideos.filter { !$0.isShort } }
+    /// Cached: rebuilt by `rebuildHomeDisplayLists()` on every source change
+    /// (`mergedVideos` / `shortsVideos` / subscriptions section) instead of
+    /// re-filtering on every view read.
+    public private(set) var homeRegularVideos: [Video] = []
 
     /// Short videos for the dedicated Shorts row.
     /// Sources (in priority order, deduplicated by video ID):
@@ -169,11 +198,60 @@ public final class HomeViewModel {
     ///  2. Subscriptions section shorts — pulled directly from the full subs list so
     ///     they are not lost to the home/subs interleave ratio in `mergedVideos`
     ///  3. `mergedVideos` shorts — catches any shorts from the home-rec feed
-    public var homeShortsVideos: [Video] {
+    ///
+    /// Cached like `homeRegularVideos` (the concatenation + dedup used to run
+    /// on every `homeShelves` body evaluation).
+    public private(set) var homeShortsVideos: [Video] = []
+
+    /// `homeRegularVideos` with the Home view's display filters applied
+    /// (`hideMostRelevantSection` + `ContentFilterPolicy`). This is exactly
+    /// the list `homeShelves` used to derive per body evaluation; caching it
+    /// here keeps the view read-only. The raw partition above is preserved
+    /// so toggling a filter back off restores videos without a reload.
+    public private(set) var homeDisplayRegularVideos: [Video] = []
+
+    /// `homeShortsVideos` gated by `InterfaceClutterPolicy` and filtered by
+    /// `ContentFilterPolicy` — the exact derivation `homeShelves` used per
+    /// body evaluation before the display lists moved into the view model.
+    public private(set) var homeDisplayShortsVideos: [Video] = []
+
+    /// Bumped on every display-list rebuild; plain reads never bump it.
+    /// Tests use it to prove caching (no recompute on read, recompute on
+    /// source/settings change).
+    @ObservationIgnored var homeDisplayGeneration: Int = 0
+
+    private func effectiveHomeDisplaySettings() -> AppSettings {
+        homeDisplaySettingsOverride ?? focusSettingsProvider()
+    }
+
+    /// Pushes the view layer's current settings for display filtering.
+    /// Rebuilds the cached display lists only when a display-relevant field
+    /// actually changed.
+    public func updateHomeDisplaySettings(_ settings: AppSettings) {
+        homeDisplaySettingsOverride = settings
+        guard HomeDisplaySettingsFingerprint(settings) != lastHomeDisplaySettingsFingerprint else { return }
+        rebuildHomeDisplayLists()
+    }
+
+    /// Rebuilds the cached regular/Shorts partitions and their display
+    /// variants from the current sources and effective display settings.
+    /// Called on every source/settings/hidden change, never on view reads.
+    private func rebuildHomeDisplayLists() {
+        homeRegularVideos = mergedVideos.filter { !$0.isShort }
         let subsShorts = sections.first { $0.section.type == .subscriptions }?.videos.filter { $0.isShort } ?? []
         var seen = Set<String>()
-        return (shortsVideos + subsShorts + mergedVideos.filter { $0.isShort })
+        homeShortsVideos = (shortsVideos + subsShorts + mergedVideos.filter { $0.isShort })
             .filter { seen.insert($0.id).inserted }
+
+        let settings = effectiveHomeDisplaySettings()
+        lastHomeDisplaySettingsFingerprint = HomeDisplaySettingsFingerprint(settings)
+        let filterPolicy = ContentFilterPolicy(settings: settings)
+        homeDisplayRegularVideos = filterPolicy.filter(
+            homeRegularVideos.filter { !settings.hideMostRelevantSection || !$0.isMostRelevant })
+        homeDisplayShortsVideos =
+            InterfaceClutterPolicy.showsHomeShortsShelf(settings: settings)
+            ? filterPolicy.filter(homeShortsVideos) : []
+        homeDisplayGeneration += 1
     }
 
     // MARK: - Dependencies
@@ -193,6 +271,12 @@ public final class HomeViewModel {
     public var feedFocusMode: AppSettings.FeedFocusMode {
         focusSettingsProvider().feedFocusMode
     }
+
+    /// Settings snapshot pushed by the view layer (`SettingsStore`) for
+    /// display filtering. `nil` falls back to `focusSettingsProvider()`, so
+    /// injected providers (tests) keep working when no view pushed yet.
+    private var homeDisplaySettingsOverride: AppSettings?
+    private var lastHomeDisplaySettingsFingerprint: HomeDisplaySettingsFingerprint?
 
     /// Applies hidden-video filtering and then feed focus filtering.
     /// Both are pure order-preserving filters; applying focus alongside
@@ -224,6 +308,7 @@ public final class HomeViewModel {
         self.notificationCenter = notificationCenter
         self.focusSettingsProvider = focusSettingsProvider
         self.sections = Self.shelfSections.map { SectionState(section: $0) }
+        rebuildHomeDisplayLists()
         observeFeedHideNotifications()
     }
 
@@ -268,6 +353,7 @@ public final class HomeViewModel {
         }
         mergedVideos.removeAll { $0.id == id }
         shortsVideos.removeAll { $0.id == id }
+        rebuildHomeDisplayLists()
     }
 
     public func removeChannel(id: String) {
@@ -276,6 +362,7 @@ public final class HomeViewModel {
         }
         mergedVideos.removeAll { $0.channelId == id }
         shortsVideos.removeAll { $0.channelId == id }
+        rebuildHomeDisplayLists()
     }
 
     /// Cancels all in-flight and background work (the main load task, the
@@ -317,6 +404,7 @@ public final class HomeViewModel {
                 sections[i].nextPageToken = nil
             }
         }
+        rebuildHomeDisplayLists()
         let api = self.api
         loadTask = Task { [self] in
             await performLoad(snapshot: snapshot, api: api)
@@ -361,6 +449,7 @@ public final class HomeViewModel {
             // never appear; dropping the token stops Shorts pagination.
             shortsNextPageToken = feedFocusMode.hidesShorts ? nil : shorts.token
         }
+        rebuildHomeDisplayLists()
         error = anyFeedFailure ? HomeFeedError.unavailable : nil
         // Fill the initial threshold (6 iOS / 8 tvOS) quickly. Further pages are
         // loaded lazily as the user scrolls to the last card. Shorts-hiding
@@ -415,6 +504,7 @@ public final class HomeViewModel {
                 mergedVideos = visible
             }
         }
+        rebuildHomeDisplayLists()
         sections[idx].isLoading = false
     }
 
@@ -482,6 +572,7 @@ public final class HomeViewModel {
                 mergedVideos.append(contentsOf: newForMerged)
                 sections[idx].nextPageToken = nextToken
                 sections[idx].isLoadingMore = false
+                rebuildHomeDisplayLists()
             }
         }
     }
@@ -541,6 +632,7 @@ public final class HomeViewModel {
                 homeLog.notice(
                     "fetchOneShortsPage search: added \(newVideos.count) total=\(shortsVideos.count) hasMore=\(more.nextPageToken != nil)"
                 )
+                rebuildHomeDisplayLists()
                 if !newVideos.isEmpty {
                     return true
                 }
@@ -563,6 +655,7 @@ public final class HomeViewModel {
             let newShorts = newVideos.filter { $0.isShort }.count
             homeLog.notice(
                 "fetchOneShortsPage subs: added \(newVideos.count) (\(newShorts) shorts) hasMore=\(more.1 != nil)")
+            rebuildHomeDisplayLists()
             return !newVideos.isEmpty
         }
         return false

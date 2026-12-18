@@ -61,7 +61,7 @@ struct SearchChannelRow: View {
             .frame(width: 48, height: 48)
             .overlay(
                 Image(systemName: AppSymbol.personCircle)
-                    .font(.title3)
+                    .font(DesignTokens.Typography.title)
                     .foregroundStyle(.secondary)
             )
     }
@@ -134,7 +134,7 @@ struct FilterChip: View {
                 .font(DesignTokens.Typography.caption)
             Button(action: onRemove) {
                 Image(systemName: AppSymbol.xmark)
-                    .font(.caption2)
+                    .font(DesignTokens.Typography.caption2)
                     .frame(width: DesignTokens.Layout.minTapTarget, height: DesignTokens.Layout.minTapTarget)
                     .contentShape(Rectangle())
             }
