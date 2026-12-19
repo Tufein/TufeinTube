@@ -675,5 +675,68 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
             XCTWaiter().wait(for: [hittable], timeout: 5), .completed,
             "miniPlayer.bar must be hittable after a drag to an offset")
     }
+
+    // MARK: - W13 Video Fit row presence (fill-avplayer)
+
+    /// W13 (TUFEIN-W13-ROADMAP §1/§2, siblings `fill-avplayer` + `fill-tos`):
+    /// the AVPlayer more menu exposes the Video Fit toggle row, labelled with
+    /// the current mode ("Video Fit: Fit" / "Video Fit: Fill"). Presence +
+    /// hittable only in this file — the tap-and-flip assertion lives in
+    /// TOSPlayerIOSUITests.testTOSPlayerVideoFitToggleFlipsModeLabel, since
+    /// this file's shared launch (`--uitesting-disable-tos-player-on-ios`)
+    /// exercises the AVPlayer path and its more-menu rows surface through
+    /// `player.moreButton` / `player.moreMenu.*` (the identifiers sibling
+    /// UITests already use, e.g. VideoDownloadUITests).
+    ///
+    /// Depends on sibling rows landing before this can pass: the Video Fit
+    /// row from `fill-tos`/`fill-avplayer` and its VoiceOver label from
+    /// `fill-stats-a11y`, queried here by label prefix `Video Fit` so either
+    /// mode passes; integrator runs this targeted after the sibling merge.
+    /// Skip doctrine: pre-player unreachable skips via openPlayerFromHome();
+    /// a more button/menu that never opens skips as timing-dependent; once
+    /// the menu is proven open (`player.moreMenu.cancel`), a missing Video
+    /// Fit row is a FAILURE.
+    func testVideoFitRowExistsInMoreMenu() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+        showControls()
+
+        let moreButton = app.buttons["player.moreButton"].firstMatch
+        guard moreButton.waitForExistence(timeout: 10), moreButton.isHittable else {
+            try captureAndSkip(
+                "player.moreButton not found or not hittable — controls overlay may not "
+                    + "respond reliably on simulator (timing-dependent)",
+                in: app)
+        }
+        moreButton.tap()
+
+        let cancelRow = app.buttons["player.moreMenu.cancel"].firstMatch
+        guard cancelRow.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "player.moreMenu.cancel not found — more menu did not open (timing-dependent)",
+                in: app)
+        }
+
+        let fitRow = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Video Fit'")).firstMatch
+        XCTAssertTrue(
+            fitRow.waitForExistence(timeout: 10),
+            "Video Fit row (label prefix 'Video Fit', e.g. 'Video Fit: Fit') must appear in the "
+                + "AVPlayer more menu — depends on sibling fill-tos/fill-avplayer row + "
+                + "fill-stats-a11y label landing")
+        if !fitRow.isHittable {
+            // Row may sit below the fold of the scrollable more-menu sheet.
+            let menu = app.scrollViews["player.moreMenu.scrollView"].firstMatch
+            if menu.exists { menu.swipeUp() }
+            let hittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: fitRow)
+            XCTAssertEqual(
+                XCTWaiter().wait(for: [hittable], timeout: 5), .completed,
+                "Video Fit row must become hittable after scrolling the more menu")
+        }
+        XCTAssertTrue(
+            fitRow.isHittable,
+            "Video Fit row must be hittable in the AVPlayer more menu")
+    }
     #endif
 }

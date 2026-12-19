@@ -776,5 +776,107 @@ final class TOSPlayerIOSUITests: XCTestCase {
                 "tosPlayer.miniPlayerBar should reappear after minimizing the restored player via the back button")
         }
     }
+
+    // MARK: - W13 Video Fit toggle (fill-tos)
+
+    /// W13 (TUFEIN-W13-ROADMAP §1/§2, sibling `fill-tos`): the TOS more menu
+    /// carries a Video Fit toggle row labelled with the current mode
+    /// ("Video Fit: Fit" / "Video Fit: Fill"); tapping it flips the label to
+    /// the other mode. Follows testTOSPlayerIOSPlaybackStatsToggleShowsOverlay:
+    /// wait for "playing", tap the surface to reveal controls, open
+    /// `tosPlayer.moreButton`.
+    ///
+    /// Depends on sibling identifiers/labels landing before this can pass:
+    /// the menu-toggle row from `fill-tos` (`TOSPlayerView.swift`) and its
+    /// VoiceOver label from `fill-stats-a11y`. The row is queried by label
+    /// prefix `Video Fit` so either starting mode passes the initial query;
+    /// integrator runs this targeted after the sibling merge.
+    ///
+    /// Skip doctrine (file header): pre-player unreachable (no cards / no
+    /// stateLabel / never "playing") skips; once the player is up and the
+    /// more menu is open, a missing row or a non-flipping label is a FAILURE.
+    /// No fixed sleeps — existence/hittable/label-change predicate waits only.
+    func testTOSPlayerVideoFitToggleFlipsModeLabel() throws {
+        launchApp()
+        guard let cards = waitForVideoCards() else {
+            throw XCTSkip("No video cards found — network unavailable or home feed empty")
+        }
+        guard let card = firstNonShortCard(from: cards) else {
+            throw XCTSkip("No non-short video card found in first 20 cards")
+        }
+        let playingNote = XCTDarwinNotificationExpectation(notificationName: "com.void.smarttube.tosplayer.playing")
+        guard openTOSPlayer(from: card) != nil else {
+            throw XCTSkip("tosPlayer.stateLabel did not appear — TOS player was not opened")
+        }
+        guard XCTWaiter().wait(for: [playingNote], timeout: 20) == .completed else {
+            throw XCTSkip("playing notification never fired — IFrame embed failed to load")
+        }
+
+        // Controls (including the more button) are hidden until the surface is
+        // tapped — same reveal pattern as the playback-stats test. Must wait
+        // for "playing" first — tapping while paused calls vm.play() instead.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let moreButton = app.buttons["tosPlayer.moreButton"]
+        let moreHittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"), object: moreButton)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [moreHittable], timeout: 10), .completed,
+            "tosPlayer.moreButton must become hittable after tapping the player surface")
+        moreButton.tap()
+
+        let fitRow = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Video Fit'")).firstMatch
+        XCTAssertTrue(
+            fitRow.waitForExistence(timeout: 10),
+            "Video Fit toggle row (label prefix 'Video Fit', e.g. 'Video Fit: Fit') must appear "
+                + "in the TOS more menu — depends on sibling fill-tos/fill-stats-a11y landing")
+        if !fitRow.isHittable {
+            // Row may sit below the fold of the scrollable more-menu sheet.
+            app.scrollViews.firstMatch.swipeUp()
+            let rowHittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: fitRow)
+            _ = XCTWaiter().wait(for: [rowHittable], timeout: 5)
+        }
+
+        let beforeLabel = fitRow.label
+        let beforeValue = fitRow.value as? String ?? ""
+        let expectedAfter =
+            (beforeLabel.contains(": Fill") || beforeValue == "Fill") ? "Fit" : "Fill"
+        fitRow.tap()
+
+        // The menu may stay open with the label flipped in place, or close on
+        // toggle — accept either, and verify the flipped mode in both cases.
+        let flipped = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != %@ OR value != %@", beforeLabel, beforeValue),
+            object: fitRow)
+        if XCTWaiter().wait(for: [flipped], timeout: 3) == .completed {
+            let afterValue = fitRow.value as? String ?? ""
+            XCTAssertTrue(
+                fitRow.label.contains(expectedAfter) || afterValue.contains(expectedAfter),
+                "Video Fit row must flip to '\(expectedAfter)' after tapping "
+                    + "(before label='\(beforeLabel)' value='\(beforeValue)', "
+                    + "after label='\(fitRow.label)' value='\(afterValue)')")
+        } else {
+            // Menu closed on toggle (or controls hid) — reopen and re-read.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let moreHittableAgain = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: moreButton)
+            XCTAssertEqual(
+                XCTWaiter().wait(for: [moreHittableAgain], timeout: 5), .completed,
+                "tosPlayer.moreButton must become hittable again to re-open the more menu after the Video Fit tap")
+            moreButton.tap()
+            let reopenedRow = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH 'Video Fit'")).firstMatch
+            XCTAssertTrue(
+                reopenedRow.waitForExistence(timeout: 10),
+                "Video Fit row must reappear when the TOS more menu is reopened after toggling")
+            let reopenedValue = reopenedRow.value as? String ?? ""
+            XCTAssertTrue(
+                reopenedRow.label.contains(expectedAfter) || reopenedValue.contains(expectedAfter),
+                "Video Fit row must show '\(expectedAfter)' after toggling "
+                    + "(before label='\(beforeLabel)' value='\(beforeValue)', "
+                    + "after label='\(reopenedRow.label)' value='\(reopenedValue)')")
+        }
+    }
 }
 #endif  // os(iOS)

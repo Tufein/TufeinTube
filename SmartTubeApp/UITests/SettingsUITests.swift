@@ -151,4 +151,186 @@ final class SettingsUITests: XCTestCase {
                 + "existence only, enabled state intentionally not asserted)")
     }
     #endif
+
+    // MARK: - W13 Video Fit picker + Service Health no-false-404
+
+    /// W13 (TUFEIN-W13-ROADMAP §1/§2, sibling `fill-settings-ui`): the Video Fit
+    /// picker exists in Player settings under the "Video Fit" search keyword,
+    /// Fit→Fill toggling changes its value/label, the choice persists across a
+    /// relaunch, and toggling back restores the initial mode.
+    ///
+    /// Depends on sibling identifiers landing before this can pass: the picker
+    /// row from `fill-settings-ui` (`PlayerSettingsSection.swift` /
+    /// `SettingsSection.swift` search keyword "Video Fit"). The preferred
+    /// identifier `settings.videoFitPicker` (mirroring
+    /// `settings.feedFocusModePicker` / `settings.appIconPicker`) is tried
+    /// first, with a label-prefix (`Video Fit…`) fallback so the test still
+    /// passes if the sibling chooses a different identifier. Integrator runs
+    /// this targeted after the sibling merge.
+    private func videoFitPicker() -> XCUIElement {
+        let byIdentifier = element(identifier: "settings.videoFitPicker")
+        if byIdentifier.exists { return byIdentifier }
+        return app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Video Fit'")).firstMatch
+    }
+
+    /// Current mode ("Fit"/"Fill") read from the picker's label/value, or nil
+    /// when neither carries a mode (e.g. label is exactly "Video Fit").
+    private func videoFitMode(of picker: XCUIElement) -> String? {
+        for text in [picker.label, picker.value as? String ?? ""] {
+            if text.contains(": Fill") || text.contains(", Fill") || text == "Fill" {
+                return "Fill"
+            }
+            if text.contains(": Fit") || text.contains(", Fit") || text == "Fit" {
+                return "Fit"
+            }
+        }
+        return nil
+    }
+
+    /// Taps the Video Fit picker and chooses `option` ("Fit"/"Fill") by label,
+    /// following the Focus Mode picker's tap-option-then-maybe-back pattern.
+    private func selectVideoFit(_ option: String) {
+        let form = app.collectionViews.firstMatch
+        let picker = videoFitPicker()
+        UITestHelpers.scrollUntilVisible(picker, in: form)
+        XCTAssertTrue(
+            picker.waitForExistence(timeout: 10),
+            "Video Fit picker must exist when filtering Settings by 'Video Fit'")
+        picker.tap()
+        let optionElement = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", option)).firstMatch
+        XCTAssertTrue(
+            optionElement.waitForExistence(timeout: 5),
+            "'\(option)' option must appear after tapping the Video Fit picker — "
+                + "depends on sibling fill-settings-ui picker landing")
+        optionElement.tap()
+
+        let pickerAfter = videoFitPicker()
+        if !pickerAfter.waitForExistence(timeout: 5) {
+            // Still on the pushed picker page — go back to the form.
+            let backButton = app.navigationBars.buttons.firstMatch
+            if backButton.waitForExistence(timeout: 2) {
+                backButton.tap()
+            }
+        }
+        XCTAssertTrue(
+            pickerAfter.waitForExistence(timeout: 5),
+            "Video Fit picker must be visible again after selecting '\(option)'")
+    }
+
+    func testVideoFitPickerExistsTogglesAndPersistsAcrossRelaunch() {
+        openSettingsFiltered(to: "Video Fit")
+        let form = app.collectionViews.firstMatch
+        let picker = videoFitPicker()
+        UITestHelpers.scrollUntilVisible(picker, in: form)
+        XCTAssertTrue(
+            picker.waitForExistence(timeout: 10),
+            "Video Fit picker must exist when filtering Settings by 'Video Fit' "
+                + "(W13 fill-settings-ui; identifier 'settings.videoFitPicker' or label prefix 'Video Fit')")
+
+        // After --uitesting-reset-settings the default is Fit (roadmap §1).
+        let initialMode = videoFitMode(of: picker) ?? "Fit"
+        let otherMode = initialMode == "Fill" ? "Fit" : "Fill"
+        selectVideoFit(otherMode)
+        let afterToggle = videoFitPicker()
+        XCTAssertEqual(
+            videoFitMode(of: afterToggle), otherMode,
+            "Video Fit must change to '\(otherMode)' after selecting it "
+                + "(label='\(afterToggle.label)' value='\(afterToggle.value ?? "")')")
+
+        // Persistence across relaunch: this file's launch pattern supports it
+        // cheaply (testSignInButtonVisibleWhenSignedOut terminates+relaunches).
+        // Relaunch WITHOUT --uitesting-reset-settings so SettingsStore decodes
+        // the persisted AppSettings instead of resetting to defaults.
+        app.terminate()
+        app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+        openSettingsFiltered(to: "Video Fit")
+        let relaunchedForm = app.collectionViews.firstMatch
+        let relaunchedPicker = videoFitPicker()
+        UITestHelpers.scrollUntilVisible(relaunchedPicker, in: relaunchedForm)
+        XCTAssertTrue(
+            relaunchedPicker.waitForExistence(timeout: 10),
+            "Video Fit picker must exist again after relaunch under 'Video Fit' search")
+        XCTAssertEqual(
+            videoFitMode(of: relaunchedPicker), otherMode,
+            "Video Fit choice '\(otherMode)' must persist across relaunch "
+                + "(label='\(relaunchedPicker.label)' value='\(relaunchedPicker.value ?? "")')")
+
+        // Toggle back to the initial mode and assert immediate change.
+        selectVideoFit(initialMode)
+        XCTAssertEqual(
+            videoFitMode(of: videoFitPicker()), initialMode,
+            "Video Fit must change back to '\(initialMode)' after selecting it")
+    }
+
+    /// W13 (roadmap §2 `health-reporting` / `services-404-fix`): Service Health
+    /// must not show failure wording for SponsorBlock in the no-data case
+    /// (segment-less 404 = empty, not an outage).
+    ///
+    /// Deterministically reachable slice: this file launches fresh with
+    /// `--uitesting-reset-settings` and this test never starts playback, so
+    /// SponsorBlock has recorded no attempt — the no-data state ("Not checked
+    /// yet"; sibling `health-reporting` may relabel it, e.g. "No data"). In
+    /// that state the row/status must carry no failure wording and no 404
+    /// error text.
+    ///
+    /// The full segment-less-404 case (play a video with no SponsorBlock
+    /// segments, then read the row) is NOT deterministically reachable here:
+    /// it needs a live call to sponsor.ajay.app for a chosen segment-less
+    /// video plus async completion timing, and this UITest target has no
+    /// network-stub seam. If background preload already recorded an attempt
+    /// this session (any other status), skip with that rationale instead of
+    /// asserting against a state this test did not create.
+    ///
+    /// Depends on sibling `health-reporting` landing for the final no-data
+    /// wording; identifiers used here already exist in base
+    /// (`settings.serviceHealthLink`, `serviceHealth.status.sponsorBlock`,
+    /// `serviceHealth.error.sponsorBlock`).
+    func testServiceHealthSponsorBlockShowsNoFailureWordingWithoutData() throws {
+        openSettingsFiltered(to: "Service Health")
+        let form = app.collectionViews.firstMatch
+        var link = element(identifier: "settings.serviceHealthLink")
+        if !link.exists {
+            link =
+                app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == 'Service Health'")).firstMatch
+        }
+        UITestHelpers.scrollUntilVisible(link, in: form)
+        XCTAssertTrue(
+            link.waitForExistence(timeout: 10),
+            "Service Health link (settings.serviceHealthLink) must exist under 'Service Health' search")
+        link.tap()
+
+        let status = element(identifier: "serviceHealth.status.sponsorBlock")
+        XCTAssertTrue(
+            status.waitForExistence(timeout: 10),
+            "serviceHealth.status.sponsorBlock must appear on the Service Health screen")
+        let statusLabel = status.label
+        let lowered = statusLabel.lowercased()
+        let isNoDataState =
+            lowered.contains("not checked") || lowered.contains("no data")
+            || lowered.contains("never")
+        guard isNoDataState else {
+            throw XCTSkip(
+                "SponsorBlock status is '\(statusLabel)' — an attempt was already recorded "
+                    + "this session, so the segment-less-404 no-data case cannot be forced "
+                    + "deterministically from UITests (needs a network stub or a live "
+                    + "segment-less-video playback, neither available in this target)")
+        }
+        for wording in ["failing", "failed", "failure", "404", "error", "unreachable"] {
+            XCTAssertFalse(
+                lowered.contains(wording),
+                "SponsorBlock status '\(statusLabel)' must not contain failure wording '\(wording)' in the no-data state"
+            )
+        }
+        let errorElement = element(identifier: "serviceHealth.error.sponsorBlock")
+        if errorElement.exists {
+            XCTAssertFalse(
+                errorElement.label.lowercased().contains("404"),
+                "SponsorBlock error text must not show a false 404 in the no-data state, got '\(errorElement.label)'")
+        }
+    }
 }
