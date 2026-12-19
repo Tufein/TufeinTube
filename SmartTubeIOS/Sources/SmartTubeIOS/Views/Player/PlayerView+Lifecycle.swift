@@ -653,18 +653,13 @@ extension PlayerView {
             && !hasOpenPlayerOverlay
     }
 
-    /// W9 §1: navigate Home after a successful swipe-down pop-up/mini.
-    /// Posts the existing `.smartTubeOpenSection` route exactly as
-    /// `AppEntry.handleOpenURL` does for `SmartTubeRoute.section(.home)`
-    /// (RootView's receiver selects the Home tab; HomeView picks its own
-    /// section). No shared `PopupHomeNavigator` exists in this base yet —
-    /// the integrator dedupes this call site to that helper when it lands.
-    /// Called from exactly one switch branch per eligible release, after
-    /// `minimize()`, so navigation happens exactly once per release.
+    /// W9 §1: navigate Home after a successful swipe-down pop-up/mini via
+    /// the shared deduped `PopupHomeNavigator` (posts the existing
+    /// `.smartTubeOpenSection` route; RootView selects the Home tab and
+    /// HomeView picks its own section). Called from exactly one switch
+    /// branch per eligible release, after `minimize()`.
     private func goHomeAfterSwipeDownPopup() {
-        NotificationCenter.default.post(
-            name: .smartTubeOpenSection, object: nil,
-            userInfo: ["section": BrowseSection.SectionType.home.rawValue])
+        PopupHomeNavigator.shared.goHome(source: .avPlayer)
     }
     #endif
 
