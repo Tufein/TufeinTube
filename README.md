@@ -47,6 +47,12 @@ not on the App Store or TestFlight.
   supported devices), mini-player with background audio, adjustable and custom speeds
   (including per-channel speed memory), seek intervals, sleep timer with fade-out, and
   TOS AirPlay route picker
+- Swipe-down from the full player opens the Picture-in-Picture pop-up first (TOS and
+  AVPlayer); when PiP cannot start, the in-app mini-player is the fallback, and that
+  mini-player is draggable (it follows your finger and snaps to a corner/edge). PiP
+  pop-up behaviour still needs on-device verification — the Simulator cannot run PiP,
+  so there the mini-player fallback is the expected result (see
+  [`docs/how-to/device-smoke-checklist.md`](docs/how-to/device-smoke-checklist.md))
 - Orientation lock on iPhone, captions/subtitles, multi-track audio selection, and Now
   Playing metadata; iPad shows a two-column watch page in regular width / Stage Manager
 - SponsorBlock undo/report parity across TOS, AVPlayer and Shorts, with hidden-toast

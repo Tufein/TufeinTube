@@ -1,5 +1,35 @@
 # TufeinTube — release notes
 
+## W8-ronde — Pop-up eerst (19 december 2026, na de W7-ronde)
+
+- **Swipe-down wordt pop-up (primair):** omlaag vegen in de volledige speler opent nu
+  eerst het Picture-in-Picture-venster (zwevend boven andere apps), in zowel de TOS-
+  als de AVPlayer-speler, bij dezelfde drempels als W7 (≥ 90pt of ≥ 800pt/s). Tikken
+  op de pop-up herstelt inline; sluiten met ✕ stopt de weergave volgens het bestaande
+  gedrag.
+- **Mini-player blijft terugval:** kan PiP echt niet starten (geen controller/bron of
+  niet ondersteund), dan volgt de bestaande terugval naar de in-app mini-player, met
+  één logregel die zegt waarom PiP niet startte. Op de simulator is die terugval het
+  verwachte gedrag; de echte pop-up is alleen op een toestel te verifiëren.
+- **Mini-player versleepbaar:** die terugval-miniplayer zweeft in de app en sleep je
+  over het scherm; hij snapt naar een hoek en de weergave loopt door. Het
+  systeem-PiP-venster verplaats je zoals altijd met de gebaren van iOS zelf.
+- **Shorts ongewijzigd:** alleen een veeg die bovenaan begint sluit de speler; het
+  pagineren omhoog/omlaag blijft exact zoals in W7.
+- **Comments ongewijzigd (W6):** edit/delete/pin blijft gegate op tokens uit de
+  serverpayload — alleen aangeboden als zo'n token bestaat — en er wordt niets
+  verstuurd zonder geverifieerde endpointvorm.
+- TAALDEKKING: *(integrator: vervang alleen deze regel door het definitieve resultaat
+  per taal.)* De resterende talen worden gevuld via een alternatieve bron (de oude
+  endpoint geeft HTTP 429); per taal alleen volledig en placeholder-veilig schrijven,
+  nooit Engels als nepvertaling. Uitgangspunt uit de W8-roadmap was 275/1055 keys
+  voor de 15 resterende talen — vul hier per taal in of hij compleet is, of eerlijk
+  als onvoldoende gerapporteerde bron.
+
+---
+
+# TufeinTube — release notes
+
 ## W7-ronde — Swipe-down pop-up (19 december 2026, na v1.2.1)
 
 - **Swipe-down naar pop-up venster (prioriteit):** in de volledige speler omlaag vegen
