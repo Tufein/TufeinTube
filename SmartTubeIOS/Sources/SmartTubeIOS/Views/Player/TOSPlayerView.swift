@@ -745,6 +745,19 @@ public struct TOSPlayerView: View {
                 #endif
             }
             #if os(macOS)
+            // W11 integrator wiring: the macOS-owned VM (created directly by
+            // MainSidebarView, not via TOSPlayerStateStore) gets its
+            // onPlayNext here so ⌥⌘↓ Next (and queue/suggestion advance)
+            // routes through browseVM.deepLinkedVideo. RootView recreates
+            // this view per video via `.id(video.id)`, so wiring on appear
+            // covers every VM. Previous stays limited: hasPrevious is only
+            // set by the iOS state store's history, so it no-ops on macOS.
+            .onAppear {
+                let currentBrowseVM = browseVM
+                vm.onPlayNext = { next in
+                    currentBrowseVM.deepLinkedVideo = next
+                }
+            }
             // Esc key closes the player. This is the ONLY dismissal path on macOS — every
             // on-screen back/close button tried so far ("X", then a back-chevron)
             // ended up rendered on/near the OS-level titlebar chrome (traffic lights,

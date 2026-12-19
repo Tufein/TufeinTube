@@ -798,6 +798,9 @@ struct MainSidebarView: View {
                         // Mark this video ID so the guard above drops to PlayerView.
                         tosPlayerFallbackVideoId = video.id
                     }
+                    // Recreate the TOS view (and its @State VM) per video so
+                    // macOS Next/Previous navigation via deepLinkedVideo works.
+                    .id(video.id)
                     .environment(store)
                     .environment(auth)
                     .environment(browseVM)
