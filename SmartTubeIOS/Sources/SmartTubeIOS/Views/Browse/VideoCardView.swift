@@ -508,13 +508,13 @@ public struct VideoCardView: View {
             } label: {
                 Label("Custom Title…", systemImage: "textformat")
             }
-            .accessibilityIdentifier("video.menu.deArrowCustomTitle")
+            .accessibilityIdentifier(AccessibilityID.DeArrowLocal.customTitleMenuItem)
             Button {
                 deArrowEditorMode = .thumbnail
             } label: {
                 Label("Custom Thumbnail…", systemImage: "photo")
             }
-            .accessibilityIdentifier("video.menu.deArrowCustomThumbnail")
+            .accessibilityIdentifier(AccessibilityID.DeArrowLocal.customThumbnailMenuItem)
         }
         if localOverride != nil {
             Button(role: .destructive) {
@@ -523,7 +523,7 @@ public struct VideoCardView: View {
             } label: {
                 Label("Remove customizations", systemImage: "xmark.circle")
             }
-            .accessibilityIdentifier("video.menu.deArrowRemoveCustomizations")
+            .accessibilityIdentifier(AccessibilityID.DeArrowLocal.removeCustomizationsMenuItem)
         }
         #if os(iOS)
         Button {
@@ -1049,7 +1049,7 @@ private struct DeArrowLocalOverrideEditorView: View {
                     TextField("Custom title", text: $titleText)
                         .focused($focusedField, equals: .title)
                         .accessibilityLabel(Text("Custom title"))
-                        .accessibilityIdentifier("dearrow.local.titleField")
+                        .accessibilityIdentifier(AccessibilityID.DeArrowLocal.titleField)
                 }
                 Section("Custom Thumbnail") {
                     TextField("Thumbnail URL", text: $thumbnailURLText)
@@ -1061,7 +1061,7 @@ private struct DeArrowLocalOverrideEditorView: View {
                         #endif
                         .focused($focusedField, equals: .thumbnail)
                         .accessibilityLabel(Text("Thumbnail URL"))
-                        .accessibilityIdentifier("dearrow.local.thumbnailURLField")
+                        .accessibilityIdentifier(AccessibilityID.DeArrowLocal.thumbnailURLField)
                     if thumbnailURLIsInvalid || showInvalidThumbnailURL {
                         Text("Enter a valid http or https image URL, or leave this empty.")
                             .font(DesignTokens.Typography.caption)
@@ -1085,7 +1085,7 @@ private struct DeArrowLocalOverrideEditorView: View {
                             Text("Remove customizations")
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
-                        .accessibilityIdentifier("dearrow.local.removeButton")
+                        .accessibilityIdentifier(AccessibilityID.DeArrowLocal.removeButton)
                     }
                 }
             }
@@ -1102,11 +1102,11 @@ private struct DeArrowLocalOverrideEditorView: View {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .frame(minHeight: DesignTokens.Layout.minTapTarget)
-                        .accessibilityIdentifier("dearrow.local.saveButton")
+                        .accessibilityIdentifier(AccessibilityID.DeArrowLocal.saveButton)
                 }
             }
         }
-        .accessibilityIdentifier("dearrow.local.editor")
+        .accessibilityIdentifier(AccessibilityID.DeArrowLocal.editor)
         .onAppear {
             focusedField = mode == .title ? .title : .thumbnail
         }

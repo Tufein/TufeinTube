@@ -387,6 +387,17 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static func row(_ id: Int) -> String { "transcript.row.\(id)" }
     }
 
+    public enum DeArrowLocal {
+        public static let customTitleMenuItem = "video.menu.deArrowCustomTitle"
+        public static let customThumbnailMenuItem = "video.menu.deArrowCustomThumbnail"
+        public static let removeCustomizationsMenuItem = "video.menu.deArrowRemoveCustomizations"
+        public static let editor = "dearrow.local.editor"
+        public static let titleField = "dearrow.local.titleField"
+        public static let thumbnailURLField = "dearrow.local.thumbnailURLField"
+        public static let removeButton = "dearrow.local.removeButton"
+        public static let saveButton = "dearrow.local.saveButton"
+    }
+
     public enum Diagnostics {
         public static let view = "settings.diagnostics.view"
         public static let logsText = "settings.diagnostics.logsText"
