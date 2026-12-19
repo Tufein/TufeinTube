@@ -48,3 +48,20 @@
 - [ ] `just ci` + alle builds groen; gebouwde app toont 1.3.0 (26).
 - [ ] Catalogus compleet in alle talen voor nieuwe strings (of eerlijk gerapporteerd).
 - [ ] Gepusht; v1.3.0-release live met zip; iPhone bijgewerkt; roadmapstatussen bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus W11 (19 december 2026)
+
+Alle acht agents geïntegreerd op `main`; integrator-wiring meegenomen (overlay edit/delete bedraad, gedeelde navigator in beide spelers, macOS TOS-next-callback + `.id(video.id)`). i18n voor de nieuwe strings loopt; daarna pas definitieve poort + v1.3.0-release.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| shorts-pip ⭐ | Portrait PiP-pop-up voor Shorts (AVKit-transplant, dismiss-terugval); standby hard uit (ADR-0008) | `e1d8f4f` |
+| comment-edit-ui | Edit/delete live in watch page én overlays (integrator-bedraad); pin blijft geblokkeerd | `c5991f8` + `41fd36f` |
+| avplayer-stats | Eerlijke AVPlayer-stats (resolutie/codec/bitrate alleen als gerapporteerd); legacy paneel verwijderd | `b6a1793` + `1bf1590` |
+| voice-search | Mic-dictatie met on-device voorkeur + eerlijke permissieflow; Info.plist-keys toegevoegd | `6359657` + `38a1ef3` |
+| history-export | JSON/CSV-export van lokale geschiedenis vanuit Diagnostics | `bfdafa8` |
+| macos-playback-commands | ⌥⌘-menu: toggle/seek/next/prev (TOS-next bedraad door integrator; TOS-prev blijft iOS-history-gebonden) | `16a53e3` + `08648f2` |
+| queue-management | Queue-sheet: herschikken/verwijderen/clear-played/shuffle + Core-API | `8dbca3f` + `ffea232` |
+| notification-history | Laatste 100 meldingen bewaard + lijstweergave met tik-naar-video | `b4817bf` + `2cffaf0` |

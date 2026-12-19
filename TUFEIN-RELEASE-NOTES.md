@@ -1,5 +1,20 @@
 # TufeinTube — release notes
 
+## W11-ronde — Laatste versie 1.3.0 (19 december 2026)
+
+- **Shorts pop-up:** ook Shorts opent nu een portrait PiP-pop-up bij swipe-down (mini/dismiss als terugval); paging blijft onaangeroerd.
+- **Comments bewerken:** eigen reacties bewerken en verwijderen vanuit de watch page én de speler-overlay (geverifieerde endpointvormen uit W10), met rollback bij falen.
+- **Voice search:** microfoonknop in Zoeken — dicteer je zoekopdracht (on-device herkenning waar beschikbaar, eerlijke permissieflow).
+- **AVPlayer-stats:** “Stats for nerds” ook in de AVPlayer (resolutie/codec/bitrate alleen als de stream ze echt rapporteert).
+- **Queue-beheer:** vanuit Library de wachtrij herschikken, items verwijderen, gespeelde items wissen en shufflen.
+- **Notificatiegeschiedenis:** recente uploadmeldingen terugvinden en openen in Instellingen.
+- **Meer:** kijkgeschiedenis exporteren (JSON/CSV), macOS-speelcommando’s (⌥⌘-menu), adaptieve embed-polling.
+- **Versie:** project staat op 1.3.0 (build 26), aantoonbaar in de gebouwde app.
+
+---
+
+# TufeinTube — release notes
+
 ## W10-ronde — Laatste gaten (19 december 2026, na v1.2.2)
 
 - **Comments:** eigen reacties verwijderen en bewerken werken nu echt (endpointvormen uit publieke broncode geverifieerd; verwijderen is optimistisch met rollback). Vastzetten blijft geblokkeerd tot een creator-capture de vorm bewijst.
