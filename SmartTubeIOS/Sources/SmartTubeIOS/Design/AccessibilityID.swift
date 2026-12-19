@@ -20,7 +20,6 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let signInButton = "settings.signInButton"
 
         public static let playbackSpeedPicker = "settings.playbackSpeed"
-        public static let videoFitPicker = "settings.videoFitPicker"
         public static let preferredQualityPicker = "settings.preferredQualityPicker"
         public static let preferredAudioLanguageRow = "settings.preferredAudioLanguageRow"
         public static let seekBackRow = "settings.seekBackRow"
