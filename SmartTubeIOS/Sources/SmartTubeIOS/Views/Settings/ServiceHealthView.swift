@@ -6,7 +6,10 @@ import SwiftUI
 // Standalone Settings sub-screen showing the health of the community-data
 // services (Return YouTube Dislike, SponsorBlock, DeArrow), their last
 // attempt/success/error timestamps, and the in-memory/disk caches with
-// per-type and global clear actions.
+// per-type and global clear actions. A successful-but-empty response (for
+// example SponsorBlock reporting no segments for a video) shows as
+// "No data yet" in the neutral info style — never as a red failure; only
+// genuine failures (5xx/timeout/network) show as Failing with Retry enabled.
 //
 // UX integration: link from SettingsView with
 //   NavigationLink("Service Health") { ServiceHealthView() }
@@ -66,7 +69,7 @@ public struct ServiceHealthView: View {
             Text("Services")
         } footer: {
             Text(
-                "Failed requests are reported here and are never cached as empty results. Retry uses the most recent video requested for community services."
+                "\"No data yet\" is healthy, not a failure: the service responded successfully but had nothing for the last video (for example, no SponsorBlock segments or no DeArrow branding). Real failures (5xx, timeouts, network errors) show as Failing, are never cached as empty results, and are the only state where Retry is enabled. Retry uses the most recent video requested for community services."
             )
         }
     }
@@ -74,19 +77,28 @@ public struct ServiceHealthView: View {
     @ViewBuilder
     private func serviceHealthBlock(_ kind: ServiceKind) -> some View {
         let health = healthStore.health(for: kind)
+        let status = healthStore.status(for: kind)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: DesignTokens.Spacing.sm) {
-                Circle()
-                    .fill(statusColor(health.status))
-                    .frame(width: 10, height: 10)
+                Image(systemName: statusSymbol(status))
+                    .font(DesignTokens.Typography.captionSemibold)
+                    .foregroundStyle(statusColor(status))
+                    .frame(width: 16)
                     .accessibilityHidden(true)
                 Text(kind.displayName)
                     .font(DesignTokens.Typography.subheadlineSemibold)
                 Spacer()
-                Text(health.status.label)
+                Text(status.label)
                     .font(DesignTokens.Typography.captionSemibold)
-                    .foregroundStyle(statusColor(health.status))
+                    .foregroundStyle(statusColor(status))
                     .accessibilityIdentifier(ServiceHealthA11y.status(kind))
+            }
+
+            if status.isHealthyEmpty {
+                Text("Healthy \u{2014} nothing to report for the last video checked.")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let lastAttempt = health.lastAttemptAt {
@@ -103,7 +115,7 @@ public struct ServiceHealthView: View {
             if let lastFailure = health.lastFailureAt {
                 healthDateRow("Last failure", date: lastFailure)
             }
-            if let error = health.lastError, !error.isEmpty {
+            if status.isFailure, let error = health.lastError, !error.isEmpty {
                 Text(error)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(theme.error)
@@ -119,15 +131,13 @@ public struct ServiceHealthView: View {
                         if retryingKind == kind {
                             ProgressView().controlSize(.small)
                         } else {
-                            Label("Retry", systemImage: "arrow.clockwise")
+                            Label("Retry", systemImage: AppSymbol.arrowClockwise)
                         }
                     }
                     .frame(minHeight: DesignTokens.Layout.minTapTarget)
                     .contentShape(Rectangle())
                 }
-                .disabled(
-                    retryingKind != nil || health.lastVideoId == nil || !kind.supportsManualRetry
-                )
+                .disabled(retryingKind != nil || !healthStore.canManuallyRetry(for: kind))
                 .accessibilityIdentifier(ServiceHealthA11y.retry(kind))
 
                 if let videoId = health.lastVideoId {
@@ -193,7 +203,17 @@ public struct ServiceHealthView: View {
         switch status {
         case .unknown: return .secondary
         case .healthy: return theme.success
+        case .noData: return theme.info
         case .failing: return theme.error
+        }
+    }
+
+    private func statusSymbol(_ status: ServiceHealthStatus) -> String {
+        switch status {
+        case .unknown: return AppSymbol.questionCircle
+        case .healthy: return AppSymbol.checkmark
+        case .noData: return AppSymbol.minusCircle
+        case .failing: return AppSymbol.xmarkCircle
         }
     }
 
@@ -345,6 +365,7 @@ public struct ServiceHealthView: View {
     @MainActor
     private func retry(_ kind: ServiceKind) async {
         guard retryingKind == nil else { return }
+        guard healthStore.canManuallyRetry(for: kind) else { return }
         guard let videoId = healthStore.health(for: kind).lastVideoId, !videoId.isEmpty else { return }
         retryingKind = kind
         defer { retryingKind = nil }

@@ -8,6 +8,12 @@ import Observation
 // every network attempt's start and outcome so the Service Health screen can
 // show accurate status, last fetch time and errors — including failures that
 // must NOT be cached as empty results.
+//
+// W13: a successful response with no items (SponsorBlock 404 / zero segments,
+// DeArrow without branding, RYD without votes) is reported as a success with
+// an item count of zero and derives `.noData` ("No data yet") — a healthy
+// empty result, never a failure. Genuine failures (5xx, timeout, DNS,
+// decoding) are still reported via `recordFailure` and derive `.failing`.
 
 public enum ServiceKind: String, CaseIterable, Sendable, Identifiable, Hashable {
     case returnYouTubeDislike
@@ -43,15 +49,27 @@ public enum ServiceKind: String, CaseIterable, Sendable, Identifiable, Hashable 
 public enum ServiceHealthStatus: String, Sendable, Equatable {
     case unknown
     case healthy
+    /// Most recent completed request succeeded but returned no items (for
+    /// example SponsorBlock has no segments for the video, DeArrow has no
+    /// branding, or RYD has no votes). Healthy-empty: the service responded,
+    /// there is simply nothing to report — never style this as a failure.
+    case noData
     case failing
 
     public var label: String {
         switch self {
         case .unknown: return "Not checked yet"
         case .healthy: return "Working"
+        case .noData: return "No data yet"
         case .failing: return "Failing"
         }
     }
+
+    /// True only for a genuine failure (5xx, timeout, DNS, decoding errors).
+    public var isFailure: Bool { self == .failing }
+
+    /// True for a successful-but-empty response. This is a healthy outcome.
+    public var isHealthyEmpty: Bool { self == .noData }
 }
 
 public struct ServiceHealth: Equatable, Sendable {
@@ -66,12 +84,37 @@ public struct ServiceHealth: Equatable, Sendable {
 
     public init() {}
 
+    /// Status derived from the most recent completed outcome. A failure at
+    /// or after the last success is `.failing`; otherwise a last success
+    /// recorded with an item count of zero is `.noData`, and any other last
+    /// success (positive count, or a nil count from the nil-count reporters
+    /// InnerTube/BotGuard) is `.healthy`. An attempt with no recorded
+    /// outcome yet stays `.unknown`.
     public var status: ServiceHealthStatus {
         guard lastAttemptAt != nil else { return .unknown }
         if let failure = lastFailureAt, failure >= (lastSuccessAt ?? .distantPast) {
             return .failing
         }
-        return lastSuccessAt != nil ? .healthy : .unknown
+        guard lastSuccessAt != nil else { return .unknown }
+        return lastItemCount == 0 ? .noData : .healthy
+    }
+
+    /// Kind-aware status. `.noData` only applies to the item-based community
+    /// services (SponsorBlock/DeArrow/RYD report empty results with a zero
+    /// count); a successful InnerTube/BotGuard request is `.healthy` even if
+    /// a caller ever records a zero count for it.
+    public func status(for kind: ServiceKind) -> ServiceHealthStatus {
+        let derived = status
+        guard derived == .noData, !kind.isCommunityService else { return derived }
+        return .healthy
+    }
+
+    /// Manual retry is only meaningful after a genuine failure of a
+    /// community service for which a video id was recorded.
+    public func canManuallyRetry(for kind: ServiceKind) -> Bool {
+        kind.supportsManualRetry
+            && status(for: kind).isFailure
+            && !(lastVideoId?.isEmpty ?? true)
     }
 
     public var lastFetchAt: Date? {
@@ -129,7 +172,11 @@ public final class ServiceHealthStore {
     }
 
     public func status(for kind: ServiceKind) -> ServiceHealthStatus {
-        health(for: kind).status
+        health(for: kind).status(for: kind)
+    }
+
+    public func canManuallyRetry(for kind: ServiceKind) -> Bool {
+        health(for: kind).canManuallyRetry(for: kind)
     }
 
     public func recordAttempt(for kind: ServiceKind, videoId: String? = nil, at date: Date = Date()) {
@@ -139,6 +186,9 @@ public final class ServiceHealthStore {
         entries[kind] = entry
     }
 
+    /// Records a successful response. An `itemCount` of zero means the
+    /// service responded successfully but had no items (healthy-empty
+    /// `.noData`); `nil` means the service does not count items.
     public func recordSuccess(
         for kind: ServiceKind,
         videoId: String? = nil,
