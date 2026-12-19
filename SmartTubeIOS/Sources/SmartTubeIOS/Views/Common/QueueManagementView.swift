@@ -1,28 +1,6 @@
 import SmartTubeIOSCore
 import SwiftUI
 
-// MARK: - QueueManagementAccessibilityID
-//
-// Accessibility identifiers for the queue-management sheet. Literals live here
-// (instead of AccessibilityID.swift, which is owned by another W11 agent this
-// wave) — the integrator migrates them into AccessibilityID.Library later.
-
-enum QueueManagementAccessibilityID {
-    static let libraryManageButton = "library.currentQueue.manageButton"
-    static let sheet = "queueManagement.sheet"
-    static let list = "queueManagement.list"
-    static let emptyState = "queueManagement.emptyState"
-    static let loadingState = "queueManagement.loadingState"
-    static let closeButton = "queueManagement.closeButton"
-    static let clearPlayedButton = "queueManagement.clearPlayedButton"
-    static let shuffleButton = "queueManagement.shuffleButton"
-
-    static func row(_ videoId: String) -> String { "queueManagement.row.\(videoId)" }
-    static func moveUpButton(_ videoId: String) -> String { "queueManagement.moveUp.\(videoId)" }
-    static func moveDownButton(_ videoId: String) -> String { "queueManagement.moveDown.\(videoId)" }
-    static func removeButton(_ videoId: String) -> String { "queueManagement.remove.\(videoId)" }
-}
-
 // MARK: - QueueManageButton
 
 /// Library row's secondary "Manage Queue" button (44pt target).
@@ -39,7 +17,7 @@ struct QueueManageButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(Text("Manage Queue", bundle: .module))
-        .accessibilityIdentifier(QueueManagementAccessibilityID.libraryManageButton)
+        .accessibilityIdentifier(AccessibilityID.QueueManagement.libraryManageButton)
     }
 }
 
@@ -105,21 +83,21 @@ public struct QueueManagementView: View {
         VStack(spacing: 0) {
             header
             if !isLoaded {
-                LoadingStateView(accessibilityID: QueueManagementAccessibilityID.loadingState)
+                LoadingStateView(accessibilityID: AccessibilityID.QueueManagement.loadingState)
             } else if videos.isEmpty {
                 LoadStateView(
                     title: "Queue Is Empty",
                     systemImage: AppSymbol.stackLayers,
                     message: "Videos you queue will appear here.",
                     tone: .neutral,
-                    accessibilityID: QueueManagementAccessibilityID.emptyState
+                    accessibilityID: AccessibilityID.QueueManagement.emptyState
                 )
             } else {
                 actionsBar
                 queueList
             }
         }
-        .accessibilityIdentifier(QueueManagementAccessibilityID.sheet)
+        .accessibilityIdentifier(AccessibilityID.QueueManagement.sheet)
         .task { await reloadFromStore() }
         .alert("Clear Played Videos?", isPresented: $showClearPlayedConfirm) {
             Button("Clear Played", role: .destructive) { clearPlayed() }
@@ -158,7 +136,7 @@ public struct QueueManagementView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Done", bundle: .module))
-            .accessibilityIdentifier(QueueManagementAccessibilityID.closeButton)
+            .accessibilityIdentifier(AccessibilityID.QueueManagement.closeButton)
         }
         .padding(.horizontal, DesignTokens.Spacing.lg)
         .padding(.vertical, DesignTokens.Spacing.md)
@@ -182,7 +160,7 @@ public struct QueueManagementView: View {
             .disabled(isMutating || playedCount == 0)
             .accessibilityValue(Text(clearPlayedValue))
             .accessibilityHint(Text(clearPlayedHint, bundle: .module))
-            .accessibilityIdentifier(QueueManagementAccessibilityID.clearPlayedButton)
+            .accessibilityIdentifier(AccessibilityID.QueueManagement.clearPlayedButton)
 
             Button {
                 shuffleQueue()
@@ -199,7 +177,7 @@ public struct QueueManagementView: View {
             .buttonStyle(.bordered)
             .disabled(isMutating || videos.count < 2)
             .accessibilityLabel(Text("Shuffle Queue", bundle: .module))
-            .accessibilityIdentifier(QueueManagementAccessibilityID.shuffleButton)
+            .accessibilityIdentifier(AccessibilityID.QueueManagement.shuffleButton)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, DesignTokens.Spacing.lg)
@@ -235,7 +213,7 @@ public struct QueueManagementView: View {
             }
         }
         .listStyle(.plain)
-        .accessibilityIdentifier(QueueManagementAccessibilityID.list)
+        .accessibilityIdentifier(AccessibilityID.QueueManagement.list)
     }
 
     private func rowThumbnail(video: Video) -> some View {
@@ -299,7 +277,7 @@ public struct QueueManagementView: View {
         .buttonStyle(.plain)
         .disabled(isMutating || index == 0)
         .accessibilityLabel(Text("Move \(video.title) up", bundle: .module))
-        .accessibilityIdentifier(QueueManagementAccessibilityID.moveUpButton(video.id))
+        .accessibilityIdentifier(AccessibilityID.QueueManagement.moveUpButton(video.id))
 
         Button {
             moveItem(at: index, by: 1)
@@ -314,7 +292,7 @@ public struct QueueManagementView: View {
         .buttonStyle(.plain)
         .disabled(isMutating || index + 1 >= videos.count)
         .accessibilityLabel(Text("Move \(video.title) down", bundle: .module))
-        .accessibilityIdentifier(QueueManagementAccessibilityID.moveDownButton(video.id))
+        .accessibilityIdentifier(AccessibilityID.QueueManagement.moveDownButton(video.id))
 
         #if !os(iOS)
         // No swipe actions off iOS (tvOS/macOS): the button is the remove path.
@@ -331,7 +309,7 @@ public struct QueueManagementView: View {
         .buttonStyle(.plain)
         .disabled(isMutating)
         .accessibilityLabel(Text("Remove \(video.title) from queue", bundle: .module))
-        .accessibilityIdentifier(QueueManagementAccessibilityID.removeButton(video.id))
+        .accessibilityIdentifier(AccessibilityID.QueueManagement.removeButton(video.id))
         #endif
     }
 
@@ -356,7 +334,7 @@ public struct QueueManagementView: View {
         .padding(.vertical, DesignTokens.Spacing.xs)
         .listRowBackground(isCurrent ? appTheme.surface : Color.clear)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(QueueManagementAccessibilityID.row(video.id))
+        .accessibilityIdentifier(AccessibilityID.QueueManagement.row(video.id))
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {

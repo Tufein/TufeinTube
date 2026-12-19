@@ -355,6 +355,22 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         }
     }
 
+    public enum QueueManagement {
+        public static let libraryManageButton = "library.currentQueue.manageButton"
+        public static let sheet = "queueManagement.sheet"
+        public static let list = "queueManagement.list"
+        public static let emptyState = "queueManagement.emptyState"
+        public static let loadingState = "queueManagement.loadingState"
+        public static let closeButton = "queueManagement.closeButton"
+        public static let clearPlayedButton = "queueManagement.clearPlayedButton"
+        public static let shuffleButton = "queueManagement.shuffleButton"
+
+        public static func row(_ videoId: String) -> String { "queueManagement.row.\(videoId)" }
+        public static func moveUpButton(_ videoId: String) -> String { "queueManagement.moveUp.\(videoId)" }
+        public static func moveDownButton(_ videoId: String) -> String { "queueManagement.moveDown.\(videoId)" }
+        public static func removeButton(_ videoId: String) -> String { "queueManagement.remove.\(videoId)" }
+    }
+
     public enum Diagnostics {
         public static let view = "settings.diagnostics.view"
         public static let logsText = "settings.diagnostics.logsText"
