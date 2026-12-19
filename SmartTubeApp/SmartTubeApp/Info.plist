@@ -72,15 +72,12 @@
 	<string>TufeinTube uses the microphone so you can dictate a search query instead of typing.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>TufeinTube uses speech recognition to turn your voice into a search query. Where supported, recognition happens on your device.</string>
-	<!-- Downloading is compiled out (App Store guideline 5.2.3). When building with
-	     ENABLE_DOWNLOADS, restore these keys:
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>SmartTube needs access to save downloaded videos to your Photos library.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
-	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
