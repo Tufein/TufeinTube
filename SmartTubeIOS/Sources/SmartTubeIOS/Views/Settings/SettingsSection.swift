@@ -8,6 +8,7 @@ import SwiftUI
 enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
     case account
     case player
+    case playerButtons
     case gestures
     case captions
     case general
@@ -27,6 +28,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .account: return "Account"
         case .player: return "Player"
+        case .playerButtons: return "Player Buttons"
         case .gestures: return "Gestures"
         case .captions: return "Captions"
         case .general: return "General"
@@ -46,6 +48,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .account: return nil
         case .player: return .player
+        case .playerButtons: return nil
         case .gestures: return .gestures
         case .captions: return .captions
         case .general: return .general
@@ -71,6 +74,8 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
                 "background", "picture in picture", "pip", "keep screen on", "h264", "audio only",
                 "queue", "repeat", "sleep", "controls",
             ]
+        case .playerButtons:
+            return ["player buttons", "custom buttons", "control bar", "buttons", "pip", "airplay"]
         case .gestures:
             return ["gesture", "swipe", "brightness", "volume", "double tap", "hold", "hud", "haptics", "vibration"]
         case .captions: return ["caption", "subtitle", "subtitles", "opacity", "contrast"]
@@ -120,6 +125,11 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
                 "Background Playback", "Picture in Picture", "Keep Screen On While Playing",
                 "Prefer H.264 Codec", "Hide Player Top Controls", "Audio-Only Mode",
                 "Remember Quality per Channel", "Custom Playback Speeds", "Queue Repeat", "Sleep Timer Fade-Out",
+            ]
+        case .playerButtons:
+            return [
+                "Picture in Picture", "AirPlay", "More", "Previous video", "Previous chapter", "Next chapter",
+                "Landscape Lock", "Audio Only", "Next video", "Top Bar", "Bottom Bar", "Reset Player Buttons",
             ]
         case .gestures:
             return [
