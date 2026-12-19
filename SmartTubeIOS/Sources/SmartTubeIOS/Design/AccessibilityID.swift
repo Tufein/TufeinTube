@@ -336,6 +336,8 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     public enum Shorts {
         public static let muteButton = "shorts.muteButton"
         public static let loopButton = "shorts.loopButton"
+        public static let commentsButton = "shorts.commentsButton"
+        public static let commentsOverlay = "shorts.commentsOverlay"
         public static let skipToast = "shorts.skipToast"
         public static let undoAutoSkipToast = "shorts.undoAutoSkipToast"
         public static let reportSegmentButton = "shorts.reportSegmentButton"

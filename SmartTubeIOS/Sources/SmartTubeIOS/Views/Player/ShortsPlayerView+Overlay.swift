@@ -115,6 +115,29 @@ extension ShortsPlayerView {
                 .accessibilityIdentifier(AccessibilityID.Shorts.muteButton)
                 .accessibilityLabel(vm.isMuted ? "Unmute" : "Mute")
                 #endif
+                #if !os(tvOS)
+                // Comments (V2) — opens the shared comments bottom sheet for
+                // the current Short (see presentShortsComments below). No
+                // count is shown: `Video` carries no comment count and the
+                // controller's loaded count is only the first page, so a
+                // number here would be invented. Hidden on tvOS, where the
+                // shared overlay needs a focus namespace this player lacks.
+                Button {
+                    presentShortsComments()
+                } label: {
+                    Image(systemName: AppSymbol.bubbleLeftAndBubbleRight)
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .background(.black.opacity(0.4), in: Circle())
+                }
+                .accessibilityIdentifier(AccessibilityID.Shorts.commentsButton)
+                .accessibilityLabel(Text("Comments", bundle: .module))
+                .disabled(shortsCommentsVideoId == nil)
+                #endif
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -126,6 +149,57 @@ extension ShortsPlayerView {
         // .onTapGesture here would never fire — WKWebView absorbs UIKit touches
         // before the hosting UIView's gesture recognizers see them.
     }
+
+    #if !os(tvOS)
+    // MARK: - Comments (V2)
+    //
+    // Presentation mirrors TOSPlayerView/PlayerView+Overlays: a plain bool
+    // toggles the shared CommentsOverlayView (via ShortsCommentsSheet) in
+    // the hierarchy. The video id is snapshotted at tap time so paging
+    // state changes underneath can never retarget an open sheet; the
+    // gesture callbacks additionally gate on `showCommentsSheet` because
+    // Shorts' paging recognizers are window-level and simultaneous.
+
+    /// The playing view model's current video id, bridged across platforms:
+    /// the iOS embed VM exposes a non-optional `videoId`, the AVPlayer VM a
+    /// `currentVideo?.id`. Falls back to `videos[currentIndex]` through the
+    /// presenter when empty.
+    var shortsCommentsVideoId: String? {
+        ShortsCommentsPresenter.resolveVideoId(
+            vmVideoId: shortsVMVideoId, videos: videos, currentIndex: currentIndex)
+    }
+
+    private var shortsVMVideoId: String? {
+        #if os(iOS)
+        vm.currentVideoId
+        #else
+        vm.currentVideoId
+        #endif
+    }
+
+    /// Opens the comments sheet for the current Short (no-op when no video
+    /// id resolves). Presentation animation collapses under Reduce Motion.
+    func presentShortsComments() {
+        guard let videoId = shortsCommentsVideoId else { return }
+        commentsSheetVideoId = videoId
+        DesignTokens.Motion.perform(
+            reduceMotion: reduceMotion,
+            animation: .easeOut(duration: 0.2)
+        ) {
+            showCommentsSheet = true
+        }
+    }
+
+    /// Closes the comments sheet (scrim tap / close button in the overlay).
+    func dismissShortsComments() {
+        DesignTokens.Motion.perform(
+            reduceMotion: reduceMotion,
+            animation: .easeOut(duration: 0.2)
+        ) {
+            showCommentsSheet = false
+        }
+    }
+    #endif  // !os(tvOS)
 
     // MARK: - SponsorBlock toasts (PL-07)
 
@@ -261,7 +335,10 @@ extension ShortsPlayerView {
             // changed event of a drag.
             .onChanged { _ in topZoneDismissLatched = false }
             .onEnded { value in
-                guard !isTransitioning else { return }
+                // While the comments sheet is open its scroll/dismiss drags
+                // own the surface; paging must not fire underneath it.
+                guard !isTransitioning, ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                else { return }
                 let dy = value.translation.height
                 guard abs(dy) > abs(value.translation.width) else { return }
                 if dy < 0 {

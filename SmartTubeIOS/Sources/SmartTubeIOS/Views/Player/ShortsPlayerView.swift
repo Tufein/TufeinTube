@@ -46,6 +46,13 @@ public struct ShortsPlayerView: View {
     @State var isFetchingMore = false
     /// Feedback alert for "Report Incorrect Segment" (PL-07) on either SponsorBlock toast.
     @State var reportSegmentAlert: DownloadAlertItem?
+    /// Drives the comments bottom sheet (V2), mirroring
+    /// `TOSPlayerView.showCommentsSheet`. While presented, Shorts paging /
+    /// tap callbacks gate on it (see `ShortsCommentsPresenter`).
+    @State var showCommentsSheet = false
+    /// Video id snapshotted when the comments button is tapped — the sheet
+    /// always shows that Short's comments even if playback state moves on.
+    @State var commentsSheetVideoId: String?
     /// True while the app is backgrounded — guards onDisappear from calling stop()
     /// when iOS fires it as a side-effect of backgrounding rather than navigation.
     @State var isInBackground = false
@@ -125,6 +132,12 @@ public struct ShortsPlayerView: View {
                 // and its ended callback can latch a dismiss decision.
                 ShortsTopZonePanOverlay(
                     onBegan: { startY in
+                        // Comments sheet open: its own drags own the surface,
+                        // so don't arm top-zone state that could dismiss/page.
+                        guard ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet) else {
+                            topZoneStartY = nil
+                            return
+                        }
                         topZoneDismissLatched = false
                         topZoneTranslationX = 0
                         topZoneTranslationY = 0
@@ -135,14 +148,18 @@ public struct ShortsPlayerView: View {
                             ? startY : nil
                     },
                     onChanged: { ty, tx, vy in
-                        guard topZoneStartY != nil, !isTransitioning else { return }
+                        guard topZoneStartY != nil, !isTransitioning,
+                            ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                        else { return }
                         topZoneTranslationY = ty
                         topZoneTranslationX = tx
                         topZoneVelocityY = vy
                         slideOffset = ty
                     },
                     onEnded: { ty, tx, vy in
-                        guard let startY = topZoneStartY, !isTransitioning else { return }
+                        guard let startY = topZoneStartY, !isTransitioning,
+                            ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                        else { return }
                         if ShortsSwipeDownDismissPolicy.shouldDismiss(
                             startY: startY, translationY: ty, translationX: tx,
                             velocityY: vy, containerHeight: UIScreen.main.bounds.height)
@@ -159,7 +176,9 @@ public struct ShortsPlayerView: View {
                 SwipeGestureOverlay(
                     onSwipeUp: {
                         resetTopZoneDragState()
-                        guard !isTransitioning else { return }
+                        guard !isTransitioning,
+                            ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                        else { return }
                         if let next = ShortsNavigation.targetIndex(
                             vertical: -100, horizontal: 0, current: currentIndex, count: videos.count)
                         {
@@ -190,7 +209,9 @@ public struct ShortsPlayerView: View {
                         let armedTranslationX = topZoneTranslationX
                         let armedVelocityY = topZoneVelocityY
                         resetTopZoneDragState(clearLatch: false)
-                        guard !isTransitioning else { return }
+                        guard !isTransitioning,
+                            ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                        else { return }
                         let topZoneShouldDismiss =
                             armedStartY.map {
                                 ShortsSwipeDownDismissPolicy.shouldDismiss(
@@ -214,6 +235,9 @@ public struct ShortsPlayerView: View {
                         }
                     },
                     onTap: { point in
+                        // Comments sheet open (V2): taps belong to the sheet
+                        // (scrim dismiss / close button), not play/pause.
+                        guard ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet) else { return }
                         // Native controls occupy the bottom ~12% of the screen (the HTML5
                         // controls bar at the bottom of the 9:16 embed). Taps there are
                         // passed through to WKWebView when paused so native controls work.
@@ -225,7 +249,9 @@ public struct ShortsPlayerView: View {
                     },
                     onTwoFingerTap: {},
                     onPanChanged: { dy in
-                        guard !isTransitioning else { return }
+                        guard !isTransitioning,
+                            ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                        else { return }
                         // Top-zone drag in flight: follow the finger 1:1 for
                         // the dismiss interaction. If the drag ends below the
                         // dismiss threshold this same offset is the paging
@@ -342,6 +368,26 @@ public struct ShortsPlayerView: View {
             .overlay {
                 sponsorToastOverlay
             }
+            #if !os(tvOS)
+            // Comments bottom sheet (V2) — presented exactly like
+            // TOSPlayerView's comments overlay: conditional in-hierarchy
+            // overlay, move-from-bottom + opacity (opacity only under
+            // Reduce Motion), above the controls overlay. The paging
+            // callbacks above gate on `showCommentsSheet` while open
+            // because Shorts' window-level recognizers would otherwise
+            // recognize simultaneously with the sheet's own touches.
+            .overlay {
+                if showCommentsSheet, let commentsSheetVideoId {
+                    ShortsCommentsSheet(videoId: commentsSheetVideoId, api: api) {
+                        dismissShortsComments()
+                    }
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .animation(
+                        DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                        value: showCommentsSheet)
+                }
+            }
+            #endif
             .overlay {
                 #if os(iOS)
                 if let msg = vm.errorMessage {
@@ -442,7 +488,11 @@ public struct ShortsPlayerView: View {
             .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
             #if os(iOS)
             .onChange(of: vm.playerState) { _, newState in
-                if newState == .ended {
+                // While comments are open (V2) the current Short must not
+                // advance/replay underneath the sheet.
+                if newState == .ended
+                    && ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                {
                     handleShortEnded()
                 } else if newState == .playing {
                     // Restart auto-hide timer so controls fade out 3s after playback resumes.
@@ -450,7 +500,9 @@ public struct ShortsPlayerView: View {
                 }
             }
             .onChange(of: vm.playerError) { _, newError in
-                if newError != nil {
+                if newError != nil
+                    && ShortsCommentsPresenter.allowsPaging(commentsPresented: showCommentsSheet)
+                {
                     advanceAfterError()
                 }
             }
