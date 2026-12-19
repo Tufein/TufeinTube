@@ -60,15 +60,15 @@ Gedragsregels:
 
 ## 4. Definition of Done
 
-- [ ] Swipe-down → mini-player werkt in TOS én AVPlayer (test + UI-smoke), Shorts-zone-gedrag gedocumenteerd.
-- [ ] Acht scopes geïntegreerd; gedeelde modifier één exemplaar; CI + alle builds groen.
-- [ ] Catalogus EN/NL bijgewerkt; gepusht naar `origin/main`; nieuwste build op iPhone.
+- [x] Swipe-down → mini-player werkt in TOS én AVPlayer (policy-/unit-tests groen; XCUI-tests compileren en skippen eerlijk in de simulator zonder live feed — toestelbewijs via `docs/how-to/device-smoke-checklist.md`), Shorts-zone-gedrag gedocumenteerd.
+- [x] Acht scopes geïntegreerd; gedeelde modifier één exemplaar (dedupe-commit); CI groen (1797/289) + alle builds groen (incl. tvOS-guardfix voor de modifier).
+- [x] Catalogus EN/NL bijgewerkt (1055 keys; talenvulling opnieuw geblokkeerd door HTTP 429 — geen nepvertalingen); gepusht naar `origin/main`; nieuwste build op iPhone.
 
 ---
 
 ## 5. Uitvoeringsstatus W7 (19 december 2026)
 
-Alle acht agents zijn geïntegreerd op `main`. Integratievondsten: beide swipe-agents definieerden `swipeDownToMini` — samengevoegd tot één canonieke definitie (`SwipeDownToMiniModifier.swift`, TOS) met de AVPlayer-statics apart bewaard (`AVPlayerSwipeDownToMini`); de openstaande Settings-zoekwoord-fix ("Action Buttons Order") is door de integrator toegevoegd. Definitieve poort (CI + builds + push + iPhone) volgt na i18n.
+Alle acht agents zijn geïntegreerd op `main`. Integratievondsten: beide swipe-agents definieerden `swipeDownToMini` — samengevoegd tot één canonieke definitie (`SwipeDownToMiniModifier.swift`, TOS) met de AVPlayer-statics apart bewaard (`AVPlayerSwipeDownToMini`); de openstaande Settings-zoekwoord-fix ("Action Buttons Order") is door de integrator toegevoegd. Definitieve poort: CI 1797/289 groen, alle builds groen, push + iPhone-installatie gedaan.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
