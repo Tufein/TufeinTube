@@ -7,17 +7,22 @@ private let liveChatLog = Logger(subsystem: appSubsystem, category: "LiveChat")
 
 // MARK: - LiveChatController
 //
-// Read-only live chat state for the watch page (YT-07). One-shot `load` and
-// manual `refresh` remain the source-compatible entry points; in addition,
-// `startPolling`/`stopPolling` drive a continuation loop while the chat
-// section is visible: sleep (server interval or default, doubling up to a cap
-// on consecutive failures) → fetch next page → repeat. Requests never overlap
-// (the loop awaits each fetch, `startPolling` is idempotent per video, and a
-// manual refresh during an in-flight fetch is a no-op), a generation guard
-// keeps stale responses from overwriting newer state, and there is still no
-// send/write path. Failures collapse to `.failed` so the UI can show a
+// Live chat state for the watch page (YT-07, send added W12). One-shot
+// `load` and manual `refresh` remain the source-compatible entry points; in
+// addition, `startPolling`/`stopPolling` drive a continuation loop while the
+// chat section is visible: sleep (server interval or default, doubling up to
+// a cap on consecutive failures) → fetch next page → repeat. Requests never
+// overlap (the loop awaits each fetch, `startPolling` is idempotent per
+// video, a manual refresh during an in-flight fetch is a no-op, and a poll
+// tick during an in-flight send is skipped), a generation guard keeps stale
+// responses from overwriting newer state, and `send(text:api:)` posts via
+// the verified `live_chat/send_message` shape (see
+// `InnerTubeAPI.sendLiveChatMessage`), appending the server echo only after
+// acceptance. Fetch failures collapse to `.failed` so the UI can show a
 // graceful "Chat unavailable" state while keeping any already-fetched
-// messages; polling backs off and retries instead of giving up.
+// messages; polling backs off and retries instead of giving up. Send
+// failures also land on `.failed` (existing messages kept, polling
+// untouched) with the server's reason in `sendErrorMessage`.
 
 @MainActor
 @Observable
@@ -63,6 +68,14 @@ final class LiveChatController {
     private(set) var pollIntervalMs: Int?
     /// Whether the polling loop is currently running.
     private(set) var isPolling = false
+    /// Whether a `send` is currently in flight. Poll ticks and manual
+    /// refreshes are skipped while this is true (serialized, never concurrent).
+    private(set) var isSendingMessage = false
+    /// Reason the last send was refused (timeout, slow mode, not signed in…);
+    /// cleared when a new send starts. Mirrors the comment controller's
+    /// `writeErrorMessage`: the send failure reason is kept alongside the
+    /// shared `.failed` state so the UI can show *why* without losing chat.
+    private(set) var sendErrorMessage: String?
 
     /// Sleep seam for the polling loop, injected by tests so no test waits on
     /// real time. Defaults to `Task.sleep`, which throws on cancellation.
@@ -121,6 +134,53 @@ final class LiveChatController {
     /// Safe to call while polling is sleeping — it fetches immediately.
     func refresh(videoId: String, api: InnerTubeAPI) async {
         _ = await fetchNextPage(videoId: videoId, api: api)
+    }
+
+    // MARK: - Sending (W12)
+
+    /// Sends one chat message for the currently loaded live video. Guards
+    /// (all no-ops returning `false` with no request): empty/whitespace
+    /// text, no loaded video (not live / never loaded), a send already in
+    /// flight (dedupe), or a fetch already in flight. The poll loop is
+    /// serialized against the send: ticks are skipped while sending, and a
+    /// generation guard discards the echo if the video changed mid-send.
+    ///
+    /// On confirmed acceptance the server echo is appended (not optimistic:
+    /// proven echo semantics — Koda/masterchat/YouTube.js all read the
+    /// accepted message back from the response, and the normal id dedupe
+    /// absorbs the copy a later poll returns). On refusal the existing
+    /// controller error state is used: `state` becomes `.failed` (messages
+    /// kept, polling keeps its cadence and recovers it on the next good
+    /// poll) and `sendErrorMessage` carries the reason. Never throws.
+    func send(text: String, api: InnerTubeAPI) async -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let videoId = loadedVideoId, !isSendingMessage, state != .loading else {
+            return false
+        }
+        let targetVideoId = videoId
+        let generation = requestGeneration
+        isSendingMessage = true
+        sendErrorMessage = nil
+        defer { isSendingMessage = false }
+        do {
+            let echo = try await api.sendLiveChatMessage(videoId: targetVideoId, text: trimmed)
+            guard generation == requestGeneration, loadedVideoId == targetVideoId, !Task.isCancelled else {
+                return false
+            }
+            append(echo)
+            if state == .failed { state = .loaded }
+            return true
+        } catch {
+            guard generation == requestGeneration, loadedVideoId == targetVideoId, !Task.isCancelled else {
+                return false
+            }
+            sendErrorMessage = error.localizedDescription
+            state = .failed
+            liveChatLog.notice(
+                "Live chat send failed for videoId=\(targetVideoId, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+            return false
+        }
     }
 
     // MARK: - Polling lifecycle (YT-07)
@@ -198,7 +258,9 @@ final class LiveChatController {
     }
 
     private func fetchNextPage(videoId: String, api: InnerTubeAPI) async -> FetchOutcome {
-        guard state != .loading else { return .skipped }
+        // Serialized against sends (W12): a poll tick or manual refresh
+        // during an in-flight send is skipped, cadence unchanged.
+        guard state != .loading, !isSendingMessage else { return .skipped }
         if loadedVideoId != videoId {
             loadedVideoId = videoId
             messages = []
