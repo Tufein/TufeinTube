@@ -18,6 +18,9 @@ import SwiftUI
 // playhead). Such fields are omitted from `displayRows` rather than
 // placeholdered — the legacy `StatsForNerdsSnapshot` keeps its own
 // "—"/"Adaptive" conventions for Crashlytics-oriented diagnostics.
+// The one exception is Video Fit (W13): it comes from the persisted
+// `AppSettings.VideoGravityMode` setting, which is always known (default
+// `.fit`), so its row is always shown.
 //
 
 struct PlayerPlaybackStats: Equatable, Sendable {
@@ -66,6 +69,11 @@ struct PlayerPlaybackStats: Equatable, Sendable {
     /// Nil when the caller has no PiP flag (macOS/tvOS PlayerView does not
     /// track one) — the row is omitted.
     let isPictureInPictureActive: Bool?
+    /// Active Fit/Fill mode (W13). Sourced from the persisted settings
+    /// value, so — unlike the omittable fields above — it is always known
+    /// and its row is always shown. The builder input defaults to `.fit`
+    /// for call sites that do not feed the setting in yet.
+    let videoFitMode: AppSettings.VideoGravityMode
 
     /// Position as `current / duration` when a duration is known, otherwise
     /// just the position (live edge / not-yet-loaded metadata).
@@ -111,6 +119,7 @@ struct PlayerPlaybackStats: Equatable, Sendable {
                 Row(label: "Playback Rate", value: PlaybackSpeedFormatter.label(for: playbackRate)))
         }
         rows.append(Row(label: "SponsorBlock Segments", value: "\(sponsorSegmentCount)"))
+        rows.append(Row(label: "Video Fit", value: videoFitLabel))
         if let isPictureInPictureActive {
             rows.append(
                 Row(
@@ -120,7 +129,12 @@ struct PlayerPlaybackStats: Equatable, Sendable {
         return rows
     }
 
+    /// "Fit" / "Fill" wording for the Video Fit row (and, by convention,
+    /// the fill toggle's VoiceOver label: "Video Fit: Fit/Fill").
+    var videoFitLabel: String { Self.videoFitLabel(for: videoFitMode) }
+
     /// Single combined label for VoiceOver: every visible row, in order.
+    /// Includes the Video Fit row whenever it is displayed.
     var accessibilitySummary: String {
         let rows = displayRows.map { "\($0.label): \($0.value)" }
         return "Playback stats: " + rows.joined(separator: ", ")
@@ -146,7 +160,32 @@ struct PlayerPlaybackStats: Equatable, Sendable {
             bufferDuration: bufferDuration,
             playbackRate: playbackRate,
             sponsorSegmentCount: sponsorSegmentCount,
-            isPictureInPictureActive: value)
+            isPictureInPictureActive: value,
+            videoFitMode: videoFitMode)
+    }
+
+    /// Copy with the Video Fit mode supplied by the view layer (PlayerView
+    /// owns the persisted setting; the VM snapshot may predate the wiring).
+    /// A nil argument leaves the existing value untouched.
+    func withVideoFitMode(_ value: AppSettings.VideoGravityMode?) -> PlayerPlaybackStats {
+        guard let value, value != videoFitMode else { return self }
+        return PlayerPlaybackStats(
+            videoId: videoId,
+            playerStateLabel: playerStateLabel,
+            streamLabel: streamLabel,
+            isLive: isLive,
+            currentTime: currentTime,
+            duration: duration,
+            videoWidth: videoWidth,
+            videoHeight: videoHeight,
+            frameRate: frameRate,
+            codec: codec,
+            bitrateBps: bitrateBps,
+            bufferDuration: bufferDuration,
+            playbackRate: playbackRate,
+            sponsorSegmentCount: sponsorSegmentCount,
+            isPictureInPictureActive: isPictureInPictureActive,
+            videoFitMode: value)
     }
 
     /// Already-available player state fed to the pure builder. Grouped as one
@@ -167,6 +206,10 @@ struct PlayerPlaybackStats: Equatable, Sendable {
         let playbackRate: Double
         let sponsorSegmentCount: Int
         let isPictureInPictureActive: Bool?
+        /// Active Fit/Fill mode (W13). Additive input defaulting to `.fit`
+        /// so existing call sites compile unchanged; the view model should
+        /// feed `settings.videoGravityMode` once wired.
+        let videoFitMode: AppSettings.VideoGravityMode
 
         init(
             videoId: String,
@@ -182,7 +225,8 @@ struct PlayerPlaybackStats: Equatable, Sendable {
             bufferDuration: TimeInterval? = nil,
             playbackRate: Double,
             sponsorSegmentCount: Int,
-            isPictureInPictureActive: Bool? = nil
+            isPictureInPictureActive: Bool? = nil,
+            videoFitMode: AppSettings.VideoGravityMode = .fit
         ) {
             self.videoId = videoId
             self.playerState = playerState
@@ -198,6 +242,7 @@ struct PlayerPlaybackStats: Equatable, Sendable {
             self.playbackRate = playbackRate
             self.sponsorSegmentCount = sponsorSegmentCount
             self.isPictureInPictureActive = isPictureInPictureActive
+            self.videoFitMode = videoFitMode
         }
     }
 
@@ -254,13 +299,18 @@ struct PlayerPlaybackStats: Equatable, Sendable {
             bufferDuration: sanitizedBuffer,
             playbackRate: input.playbackRate,
             sponsorSegmentCount: max(0, input.sponsorSegmentCount),
-            isPictureInPictureActive: input.isPictureInPictureActive)
+            isPictureInPictureActive: input.isPictureInPictureActive,
+            videoFitMode: input.videoFitMode)
     }
 
     private static func sanitizedDimension(_ value: Double?) -> Int? {
         guard let value, value.isFinite, value > 0 else { return nil }
         let rounded = Int(value.rounded())
         return rounded >= 1 ? rounded : nil
+    }
+
+    static func videoFitLabel(for mode: AppSettings.VideoGravityMode) -> String {
+        mode == .fill ? "Fill" : "Fit"
     }
 
     static func playerStateLabel(for state: PlayerState) -> String {
@@ -299,6 +349,28 @@ struct PlayerPlaybackStats: Equatable, Sendable {
     }
 }
 
+// MARK: - VideoFitStatsRowModifier
+//
+// Applies the central `AccessibilityID.VideoFit.statsRow` identifier to the
+// Video Fit row of a stats overlay only; every other row carries no
+// identifier. Rows stay accessibility-hidden duplicates of the combined
+// panel label (see the overlays), so this pins the registered identifier to
+// its row for the day that structure changes. Internal (not private) so
+// `TOSStatsOverlay` — unavailable on tvOS, where this file still compiles —
+// shares the one definition.
+
+struct VideoFitStatsRowModifier: ViewModifier {
+    let label: String
+
+    func body(content: Content) -> some View {
+        if label == "Video Fit" {
+            content.accessibilityIdentifier(AccessibilityID.VideoFit.statsRow)
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - PlayerStatsOverlay
 //
 // Compact monospaced "Stats for nerds" panel for the AVPlayer, mirroring
@@ -317,14 +389,25 @@ struct PlayerPlaybackStats: Equatable, Sendable {
 struct PlayerStatsOverlay: View {
     let stats: PlayerPlaybackStats
     var isPictureInPictureActive: Bool?
+    /// View-layer Video Fit override (W13), mirroring the PiP flag above:
+    /// PlayerView owns the persisted setting. Nil keeps the snapshot's mode.
+    var videoFitMode: AppSettings.VideoGravityMode?
 
-    init(stats: PlayerPlaybackStats, isPictureInPictureActive: Bool? = nil) {
+    init(
+        stats: PlayerPlaybackStats,
+        isPictureInPictureActive: Bool? = nil,
+        videoFitMode: AppSettings.VideoGravityMode? = nil
+    ) {
         self.stats = stats
         self.isPictureInPictureActive = isPictureInPictureActive
+        self.videoFitMode = videoFitMode
     }
 
     var body: some View {
-        let effectiveStats = stats.withPictureInPictureActive(isPictureInPictureActive)
+        let effectiveStats =
+            stats
+            .withPictureInPictureActive(isPictureInPictureActive)
+            .withVideoFitMode(videoFitMode)
         // iOS reserves the top row for the auto-hiding back/speed/more cluster;
         // macOS/tvOS have no equivalent top-leading native row here.
         #if os(iOS)
@@ -348,6 +431,7 @@ struct PlayerStatsOverlay: View {
                         .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 }
                 .font(DesignTokens.Typography.caption).fontDesign(.monospaced)
+                .modifier(VideoFitStatsRowModifier(label: row.label))
                 // Purely duplicative of the panel's combined label below.
                 .accessibilityHidden(true)
             }

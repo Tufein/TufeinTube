@@ -29,7 +29,8 @@ struct PlayerPlaybackStatsTests {
         bufferDuration: TimeInterval? = 12.5,
         playbackRate: Double = 1.5,
         sponsorSegmentCount: Int = 3,
-        isPictureInPictureActive: Bool? = nil
+        isPictureInPictureActive: Bool? = nil,
+        videoFitMode: AppSettings.VideoGravityMode = .fit
     ) -> PlayerPlaybackStats {
         PlayerPlaybackStats.make(
             from: PlayerPlaybackStats.Input(
@@ -46,7 +47,8 @@ struct PlayerPlaybackStatsTests {
                 bufferDuration: bufferDuration,
                 playbackRate: playbackRate,
                 sponsorSegmentCount: sponsorSegmentCount,
-                isPictureInPictureActive: isPictureInPictureActive))
+                isPictureInPictureActive: isPictureInPictureActive,
+                videoFitMode: videoFitMode))
     }
 
     private func row(_ label: String, in stats: PlayerPlaybackStats) -> PlayerPlaybackStats.Row? {
@@ -249,6 +251,9 @@ struct PlayerPlaybackStatsTests {
         #expect(row("Buffer", in: stats) == nil)
         #expect(row("State", in: stats)?.value == "Playing")
         #expect(row("Position", in: stats)?.value == "0:45 / 2:00")
+        // Video Fit is the exception to the omission rules: the persisted
+        // setting always has a value, so the row is never omitted (W13).
+        #expect(row("Video Fit", in: stats)?.value == "Fit")
     }
 
     @Test("accessibility summary combines every display row in order")
@@ -263,6 +268,35 @@ struct PlayerPlaybackStatsTests {
         #expect(summary.contains("Resolution: 1920×1080"))
         #expect(summary.contains("Frame Rate: 30 fps"))
         #expect(summary.contains("SponsorBlock Segments: 3"))
+        #expect(summary.contains("Video Fit: Fit"))
         #expect(summary.contains("Picture in Picture: Inactive"))
+    }
+
+    @Test("Video Fit row defaults to Fit and reflects Fill when fed in (W13)")
+    func videoFitRow() {
+        // Default input is .fit, so call sites that predate the wiring
+        // still show the row — the persisted setting always has a value.
+        let defaulted = makeStats()
+        #expect(defaulted.videoFitMode == .fit)
+        #expect(defaulted.videoFitLabel == "Fit")
+        #expect(row("Video Fit", in: defaulted)?.value == "Fit")
+        #expect(defaulted.accessibilitySummary.contains("Video Fit: Fit"))
+
+        let fill = makeStats(videoFitMode: .fill)
+        #expect(fill.videoFitMode == .fill)
+        #expect(fill.videoFitLabel == "Fill")
+        #expect(row("Video Fit", in: fill)?.value == "Fill")
+        #expect(fill.accessibilitySummary.contains("Video Fit: Fill"))
+
+        #expect(PlayerPlaybackStats.videoFitLabel(for: .fit) == "Fit")
+        #expect(PlayerPlaybackStats.videoFitLabel(for: .fill) == "Fill")
+
+        // View-layer override mirrors PlayerView supplying the setting.
+        let overridden = defaulted.withVideoFitMode(.fill)
+        #expect(row("Video Fit", in: overridden)?.value == "Fill")
+        #expect(overridden.withVideoFitMode(nil) == overridden)
+        #expect(overridden.withVideoFitMode(.fit).videoFitMode == .fit)
+        // The PiP copy helper must preserve the fit mode.
+        #expect(overridden.withPictureInPictureActive(true).videoFitMode == .fill)
     }
 }

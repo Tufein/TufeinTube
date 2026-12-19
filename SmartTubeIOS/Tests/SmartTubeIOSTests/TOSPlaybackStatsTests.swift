@@ -27,7 +27,8 @@ struct TOSPlaybackStatsTests {
         playbackRate: Double = 1.5,
         sponsorSegmentCount: Int = 3,
         playlistIndex: Int? = nil,
-        isPictureInPictureActive: Bool? = nil
+        isPictureInPictureActive: Bool? = nil,
+        videoFitMode: AppSettings.VideoGravityMode = .fit
     ) -> TOSPlaybackStats {
         TOSPlaybackStats.make(
             from: TOSPlaybackStats.Input(
@@ -40,7 +41,8 @@ struct TOSPlaybackStatsTests {
                 playbackRate: playbackRate,
                 sponsorSegmentCount: sponsorSegmentCount,
                 playlistIndex: playlistIndex,
-                isPictureInPictureActive: isPictureInPictureActive))
+                isPictureInPictureActive: isPictureInPictureActive,
+                videoFitMode: videoFitMode))
     }
 
     private func row(_ label: String, in stats: TOSPlaybackStats) -> TOSPlaybackStats.Row? {
@@ -217,7 +219,42 @@ struct TOSPlaybackStatsTests {
         }
         #expect(summary.contains("Stream: VOD"))
         #expect(summary.contains("SponsorBlock Segments: 3"))
+        #expect(summary.contains("Video Fit: Fit"))
         #expect(summary.contains("Picture in Picture: Inactive"))
+    }
+
+    @Test("Video Fit row defaults to Fit and reflects Fill when fed in (W13)")
+    func videoFitRow() {
+        // Default input is .fit, so call sites that predate the wiring
+        // still show the row — the persisted setting always has a value.
+        let defaulted = makeStats()
+        #expect(defaulted.videoFitMode == .fit)
+        #expect(defaulted.videoFitLabel == "Fit")
+        #expect(row("Video Fit", in: defaulted)?.value == "Fit")
+        #expect(defaulted.accessibilitySummary.contains("Video Fit: Fit"))
+
+        let fill = makeStats(videoFitMode: .fill)
+        #expect(fill.videoFitMode == .fill)
+        #expect(fill.videoFitLabel == "Fill")
+        #expect(row("Video Fit", in: fill)?.value == "Fill")
+        #expect(fill.accessibilitySummary.contains("Video Fit: Fill"))
+
+        #expect(TOSPlaybackStats.videoFitLabel(for: .fit) == "Fit")
+        #expect(TOSPlaybackStats.videoFitLabel(for: .fill) == "Fill")
+    }
+
+    @Test("Video Fit row is shown even when every omittable row is absent (W13)")
+    func videoFitRowAlwaysShown() {
+        let bare = makeStats(
+            videoId: "",
+            duration: nil,
+            liveMediaState: .unknown,
+            playlistIndex: nil,
+            isPictureInPictureActive: nil,
+            videoFitMode: .fill)
+        #expect(row("Playlist Index", in: bare) == nil)
+        #expect(row("Picture in Picture", in: bare) == nil)
+        #expect(row("Video Fit", in: bare)?.value == "Fill")
     }
 }
 #endif  // !os(tvOS)

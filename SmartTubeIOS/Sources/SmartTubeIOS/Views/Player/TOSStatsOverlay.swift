@@ -21,6 +21,9 @@ import SwiftUI
 // a diagnostics overlay. Fields that are unavailable for the current platform
 // or stream (e.g. PiP on macOS, a seekable window at the live edge, an
 // unknown duration) are omitted from `displayRows` rather than placeholdered.
+// The one exception is Video Fit (W13): the mode comes from the persisted
+// `AppSettings.VideoGravityMode` setting, which is always known (default
+// `.fit`), so its row is always shown.
 
 struct TOSPlaybackStats: Equatable, Sendable {
 
@@ -48,6 +51,11 @@ struct TOSPlaybackStats: Equatable, Sendable {
     let playlistIndex: Int?
     /// Nil when the platform exposes no PiP flag (macOS) — the row is omitted.
     let isPictureInPictureActive: Bool?
+    /// Active Fit/Fill mode (W13). Sourced from the persisted settings
+    /// value, so — unlike the omittable fields above — it is always known
+    /// and its row is always shown. The builder input defaults to `.fit`
+    /// for call sites that do not feed the setting in yet.
+    let videoFitMode: AppSettings.VideoGravityMode
 
     /// Position as `current / duration` when a duration is known, otherwise
     /// just the position (live edge / not-yet-loaded metadata).
@@ -84,6 +92,7 @@ struct TOSPlaybackStats: Equatable, Sendable {
         if let playlistIndex {
             rows.append(Row(label: "Playlist Index", value: "\(playlistIndex)"))
         }
+        rows.append(Row(label: "Video Fit", value: videoFitLabel))
         if let isPictureInPictureActive {
             rows.append(
                 Row(
@@ -93,7 +102,12 @@ struct TOSPlaybackStats: Equatable, Sendable {
         return rows
     }
 
+    /// "Fit" / "Fill" wording for the Video Fit row (and, by convention,
+    /// the fill toggle's VoiceOver label: "Video Fit: Fit/Fill").
+    var videoFitLabel: String { Self.videoFitLabel(for: videoFitMode) }
+
     /// Single combined label for VoiceOver: every visible row, in order.
+    /// Includes the Video Fit row whenever it is displayed.
     var accessibilitySummary: String {
         let rows = displayRows.map { "\($0.label): \($0.value)" }
         return "Playback stats: " + rows.joined(separator: ", ")
@@ -113,6 +127,10 @@ struct TOSPlaybackStats: Equatable, Sendable {
         let sponsorSegmentCount: Int
         let playlistIndex: Int?
         let isPictureInPictureActive: Bool?
+        /// Active Fit/Fill mode (W13). Additive input defaulting to `.fit`
+        /// so existing call sites compile unchanged; the view model should
+        /// feed `settings.videoGravityMode` once wired.
+        let videoFitMode: AppSettings.VideoGravityMode
 
         init(
             videoId: String,
@@ -124,7 +142,8 @@ struct TOSPlaybackStats: Equatable, Sendable {
             playbackRate: Double,
             sponsorSegmentCount: Int,
             playlistIndex: Int? = nil,
-            isPictureInPictureActive: Bool? = nil
+            isPictureInPictureActive: Bool? = nil,
+            videoFitMode: AppSettings.VideoGravityMode = .fit
         ) {
             self.videoId = videoId
             self.playerState = playerState
@@ -136,6 +155,7 @@ struct TOSPlaybackStats: Equatable, Sendable {
             self.sponsorSegmentCount = sponsorSegmentCount
             self.playlistIndex = playlistIndex
             self.isPictureInPictureActive = isPictureInPictureActive
+            self.videoFitMode = videoFitMode
         }
     }
 
@@ -173,7 +193,12 @@ struct TOSPlaybackStats: Equatable, Sendable {
             playbackRate: input.playbackRate,
             sponsorSegmentCount: max(0, input.sponsorSegmentCount),
             playlistIndex: input.playlistIndex.flatMap { $0 >= 0 ? $0 : nil },
-            isPictureInPictureActive: input.isPictureInPictureActive)
+            isPictureInPictureActive: input.isPictureInPictureActive,
+            videoFitMode: input.videoFitMode)
+    }
+
+    static func videoFitLabel(for mode: AppSettings.VideoGravityMode) -> String {
+        mode == .fill ? "Fill" : "Fit"
     }
 
     static func playerStateLabel(for state: YTPlayerState) -> String {
@@ -244,6 +269,7 @@ struct TOSStatsOverlay: View {
                         .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 }
                 .font(DesignTokens.Typography.caption).fontDesign(.monospaced)
+                .modifier(VideoFitStatsRowModifier(label: row.label))
                 // Purely duplicative of the panel's combined label below.
                 .accessibilityHidden(true)
             }

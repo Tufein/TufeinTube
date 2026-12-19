@@ -20,6 +20,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let signInButton = "settings.signInButton"
 
         public static let playbackSpeedPicker = "settings.playbackSpeed"
+        public static let videoFitPicker = "settings.videoFitPicker"
         public static let preferredQualityPicker = "settings.preferredQualityPicker"
         public static let preferredAudioLanguageRow = "settings.preferredAudioLanguageRow"
         public static let seekBackRow = "settings.seekBackRow"
@@ -336,6 +337,34 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static func speedEditorRemoveButton(_ speed: Double) -> String {
             "tosPlayer.speedEditor.remove.\(String(format: "%.2f", speed))"
         }
+    }
+
+    // MARK: - Video Fit (W13)
+    //
+    // Central identifiers for the Fit/Fill video-surface mode
+    // (`AppSettings.VideoGravityMode`, default `.fit`). Naming follows the
+    // existing `player.<feature>.<element>` style of `Player` above.
+    //
+    // Application points (wired by the W13 fill agents; registered here so
+    // every surface agrees on one string):
+    // - `toggle`: the Fit/Fill toggle control — TOS more-menu row and the
+    //   AVPlayer toggle affordance. Only one player surface is on screen at
+    //   a time, so both players share this identifier (same precedent as
+    //   the shared `player.moreMenu.*` row naming). VoiceOver label must
+    //   mirror the stats-row wording: "Video Fit: Fit" / "Video Fit: Fill",
+    //   with the selected trait while Fill is active.
+    // - `canvas`: the video surface whose gravity/transform reflects the
+    //   mode — the AVPlayer layer view and the TOS embed container.
+    // - `statsRow`: the "Video Fit" row in both stats overlays
+    //   (`TOSStatsOverlay` / `PlayerStatsOverlay`); the row itself is
+    //   accessibility-hidden as a duplicate of the combined panel label,
+    //   which already includes the fit mode via `accessibilitySummary`.
+    // The Player-settings picker lives with the other settings pickers:
+    // `Settings.videoFitPicker`.
+    public enum VideoFit {
+        public static let toggle = "player.videoFit.toggle"
+        public static let canvas = "player.videoFit.canvas"
+        public static let statsRow = "player.videoFit.statsRow"
     }
 
     public enum Shorts {
