@@ -652,6 +652,20 @@ extension PlayerView {
             && !isTransitioning
             && !hasOpenPlayerOverlay
     }
+
+    /// W9 §1: navigate Home after a successful swipe-down pop-up/mini.
+    /// Posts the existing `.smartTubeOpenSection` route exactly as
+    /// `AppEntry.handleOpenURL` does for `SmartTubeRoute.section(.home)`
+    /// (RootView's receiver selects the Home tab; HomeView picks its own
+    /// section). No shared `PopupHomeNavigator` exists in this base yet —
+    /// the integrator dedupes this call site to that helper when it lands.
+    /// Called from exactly one switch branch per eligible release, after
+    /// `minimize()`, so navigation happens exactly once per release.
+    private func goHomeAfterSwipeDownPopup() {
+        NotificationCenter.default.post(
+            name: .smartTubeOpenSection, object: nil,
+            userInfo: ["section": BrowseSection.SectionType.home.rawValue])
+    }
     #endif
 
     private func applySwipeDownToMini<Content: View>(to view: Content) -> some View {
@@ -660,22 +674,47 @@ extension PlayerView {
             // Re-check at release: scrub/transition state may have changed
             // while the drag was in flight. Minimizing reuses the existing
             // PlayerStateStore.minimize() path (playback continues into
-            // the mini-player); it never stops playback.
-            guard playerState.presentation == .fullScreen, !vm.isScrubbing, !isTransitioning,
-                !vm.isHoldingToSpeed
-            else { return }
+            // the mini-player); it never stops playback. Spring-back /
+            // no-intent releases never reach this closure (the modifier
+            // only calls it past threshold), and a failed re-check here
+            // is likewise a silent no-op: no PiP attempt, no minimize,
+            // no navigation, no log.
+            let eligibleRelease =
+                playerState.presentation == .fullScreen && !vm.isScrubbing
+                && !isTransitioning && !vm.isHoldingToSpeed
+            guard eligibleRelease else { return }
             // Hide controls via the existing toggle so the pop-up/mini-player
             // (and a later re-expand) starts clean; the auto-hide timer
             // is cancelled by toggleControls() when hiding.
             if vm.controlsVisible { vm.toggleControls() }
-            // W8 §1: the PiP pop-up is the primary outcome of swipe-down on
-            // AVPlayer; the mini-player is only the fallback when PiP cannot
-            // start (disabled/unsupported/no player/already active). On
-            // success playback continues in the system PiP window and we
-            // must NOT also minimize.
-            if startPiPPopupIfPossible() { return }
-            swipeLog.notice("[PlayerView] swipe-down: PiP pop-up unavailable — falling back to mini-player")
-            playerState.minimize()
+            // W8 §1 + W9 §1: try the PiP pop-up first, while the fullscreen
+            // player layer is still attached; then, in both outcomes,
+            // minimize() and navigate Home exactly once:
+            // 1. start the pop-up (or learn why it is unavailable),
+            // 2. minimize() — dismisses the fullscreen cover so the tab
+            //    bar (pop-up case) / mini-player (fallback case) underneath
+            //    is revealed while playback continues,
+            // 3. post Home — RootView's `.smartTubeOpenSection` receiver
+            //    selects the Home tab now that the cover is going away.
+            // Posting Home before minimize would switch tabs under the
+            // still-presented fullscreen player for no benefit.
+            let decision = AVPlayerSwipeDownHomeDecision.decide(
+                eligibleRelease: eligibleRelease,
+                popup: startPiPPopupOrReportUnavailable()
+            )
+            switch decision {
+            case .openPopupMinimizeAndGoHome:
+                playerState.minimize()
+                goHomeAfterSwipeDownPopup()
+            case .fallBackToMiniAndGoHome(let reason):
+                swipeLog.notice(
+                    "[PlayerView] swipe-down: PiP pop-up unavailable (\(reason.rawValue)) — falling back to mini-player and going Home"
+                )
+                playerState.minimize()
+                goHomeAfterSwipeDownPopup()
+            case .noAction:
+                break
+            }
         }
         #else
         return view

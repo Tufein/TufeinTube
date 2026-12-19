@@ -24,9 +24,35 @@ import UIKit
 // `PlayerView+Lifecycle.swift`, and the button in `topBar` below): PiP
 // enabled in settings, supported on this device, a player attached to the
 // layer, and not already active/starting.
+/// Why a swipe-down PiP pop-up attempt cannot start (W9 §1 fallback log).
+/// Raw values are the stable log tokens named in the fallback log line.
+enum AVPlayerPiPPopupUnavailableReason: String, Equatable, Sendable {
+    case pipDisabled = "pip-disabled"
+    case unsupported = "unsupported"
+    case noPlayer = "no-player"
+    case alreadyActive = "already-active"
+    case controllerCreationFailed = "controller-creation-failed"
+}
+
 enum AVPlayerPiPPopupDecision: Equatable, Sendable {
     case startPiP
     case fallBackToMini
+
+    /// First failing precondition, in the same order `decide` has always
+    /// checked them; nil when a PiP start may be attempted.
+    static func unavailableReason(
+        pipEnabled: Bool,
+        isSupported: Bool,
+        hasPlayer: Bool,
+        isActive: Bool,
+        isControllerActive: Bool
+    ) -> AVPlayerPiPPopupUnavailableReason? {
+        if !pipEnabled { return .pipDisabled }
+        if !isSupported { return .unsupported }
+        if !hasPlayer { return .noPlayer }
+        if isActive || isControllerActive { return .alreadyActive }
+        return nil
+    }
 
     static func decide(
         pipEnabled: Bool,
@@ -35,10 +61,67 @@ enum AVPlayerPiPPopupDecision: Equatable, Sendable {
         isActive: Bool,
         isControllerActive: Bool
     ) -> AVPlayerPiPPopupDecision {
-        guard pipEnabled, isSupported, hasPlayer, !isActive, !isControllerActive else {
-            return .fallBackToMini
+        unavailableReason(
+            pipEnabled: pipEnabled,
+            isSupported: isSupported,
+            hasPlayer: hasPlayer,
+            isActive: isActive,
+            isControllerActive: isControllerActive
+        ) == nil ? .startPiP : .fallBackToMini
+    }
+}
+
+/// Outcome of one `startPiPPopup...` attempt (W9): started, or why not.
+enum AVPlayerPiPPopupStartOutcome: Equatable, Sendable {
+    case started
+    case unavailable(AVPlayerPiPPopupUnavailableReason)
+}
+
+/// One follow-up step after a successful swipe-down release (W9 §1).
+enum AVPlayerSwipeDownHomeAction: Equatable, Sendable {
+    case minimize
+    case goHome
+}
+
+/// W9 §1 pure order/decision for AVPlayer swipe-down.
+///
+/// A release past threshold (`eligibleRelease`) always ends in exactly one
+/// `minimize` followed by exactly one `goHome` — whether the PiP pop-up
+/// started or the mini-player is the fallback. A non-eligible release
+/// (spring-back / no vertical intent / release-time guard failure) is a
+/// `noAction`: no minimize, no navigation, no log. The PiP attempt itself
+/// happens before this decision is formed (see
+/// `startPiPPopupOrReportUnavailable()`), while the fullscreen hierarchy
+/// the player layer is attached to is still intact.
+enum AVPlayerSwipeDownHomeDecision: Equatable, Sendable {
+    case openPopupMinimizeAndGoHome
+    case fallBackToMiniAndGoHome(reason: AVPlayerPiPPopupUnavailableReason)
+    case noAction
+
+    /// Ordered follow-ups: minimize first (dismisses the fullscreen cover,
+    /// reveals the tab bar / mini-player underneath), then go Home
+    /// (`.smartTubeOpenSection` receiver selects the Home tab). Empty for
+    /// `noAction`.
+    var orderedActions: [AVPlayerSwipeDownHomeAction] {
+        switch self {
+        case .openPopupMinimizeAndGoHome, .fallBackToMiniAndGoHome:
+            return [.minimize, .goHome]
+        case .noAction:
+            return []
         }
-        return .startPiP
+    }
+
+    static func decide(
+        eligibleRelease: Bool,
+        popup: AVPlayerPiPPopupStartOutcome
+    ) -> AVPlayerSwipeDownHomeDecision {
+        guard eligibleRelease else { return .noAction }
+        switch popup {
+        case .started:
+            return .openPopupMinimizeAndGoHome
+        case .unavailable(let reason):
+            return .fallBackToMiniAndGoHome(reason: reason)
+        }
     }
 }
 
@@ -243,19 +326,31 @@ extension PlayerView {
     /// controller behind; a created controller is torn down by the existing
     /// rules (`isPiPActive` onChange / `onDisappear` in the Lifecycle file).
     func startPiPPopupIfPossible() -> Bool {
-        let decision = AVPlayerPiPPopupDecision.decide(
+        startPiPPopupOrReportUnavailable() == .started
+    }
+
+    /// W9: the same single start attempt as `startPiPPopupIfPossible()`,
+    /// but reporting why PiP is unavailable when it cannot start, so the
+    /// swipe-down caller can log the reason once and still minimize +
+    /// navigate Home exactly once. The PiP button and auto-PiP paths are
+    /// untouched — this only changes what the attempt returns.
+    func startPiPPopupOrReportUnavailable() -> AVPlayerPiPPopupStartOutcome {
+        if let reason = AVPlayerPiPPopupDecision.unavailableReason(
             pipEnabled: store.settings.pipEnabled,
             isSupported: AVPictureInPictureController.isPictureInPictureSupported(),
             hasPlayer: playerLayer.player != nil,
             isActive: isPiPActive,
             isControllerActive: pipController?.isPictureInPictureActive ?? false
-        )
-        guard decision == .startPiP else { return false }
+        ) {
+            return .unavailable(reason)
+        }
         let pip: AVPictureInPictureController
         if let existing = pipController {
             pip = existing
         } else {
-            guard let created = AVPictureInPictureController(playerLayer: playerLayer) else { return false }
+            guard let created = AVPictureInPictureController(playerLayer: playerLayer) else {
+                return .unavailable(.controllerCreationFailed)
+            }
             created.canStartPictureInPictureAutomaticallyFromInline = true
             let delegate = PiPDelegate(
                 onActiveChange: { active in isPiPActive = active },
@@ -267,7 +362,7 @@ extension PlayerView {
             pip = created
         }
         pip.startPictureInPicture()
-        return true
+        return .started
     }
 }
 #endif
