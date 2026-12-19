@@ -14,6 +14,7 @@ import SmartTubeIOSCore
 //   play/pause button → vm.play() / vm.pause()
 //   tap bar (thumbnail / title) → tosState.expand() → re-presents TOSPlayerView
 //   swipe up on bar → tosState.expand(); swipe down on bar → tosState.stop()
+//   drag bar (W8) → floating pop-up, snaps to nearest corner on release
 //   ✕ button → tosState.stop() → releases WKWebView, hides mini-player
 
 struct TOSMiniPlayerView: View {
@@ -154,15 +155,20 @@ struct TOSMiniPlayerView: View {
         .shadow(color: DesignTokens.Overlay.mediaScrim(opacity: 0.45), radius: 14, y: 6)
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
-        // W7: swipe up expands, swipe down stops (same paths as the expand
-        // button / ✕ above). The gesture is attached to this bar container —
-        // never to TOSMiniPlayerLayerView — and the modifier's offset is a
-        // render transform, so the live WKWebView stays attached to its
-        // container and playback is never interrupted.
+        // W7 swipe (up expands, down stops — same paths as the expand
+        // button / ✕ above) kept intact, plus W8 popup drag: other drags
+        // move the bar as a floating pop-up and snap it to the nearest
+        // corner on release. The gesture is attached to this bar container —
+        // never to TOSMiniPlayerLayerView — and the modifier's offset/scale
+        // are render transforms, so the live WKWebView stays attached to its
+        // container and playback is never interrupted. `resetID` is the
+        // current video's id, so a new video re-docks the pop-up (existing
+        // view identity — no store changes).
         .modifier(
             MiniPlayerSwipeModifier(
                 onExpand: { tosState.expand() },
-                onClose: { tosState.stop() }
+                onClose: { tosState.stop() },
+                resetID: tosState.currentVideo?.id
             )
         )
         // Without this, SwiftUI flattens this HStack's accessibility tree so each
