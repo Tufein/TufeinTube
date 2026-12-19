@@ -109,6 +109,7 @@ extension AppSettings {
     }
 
     private mutating func resetGeneral(_ defaults: AppSettings) {
+        searchRegion = defaults.searchRegion
         historyState = defaults.historyState
         iCloudSyncEnabled = defaults.iCloudSyncEnabled
         channelNotificationsEnabled = defaults.channelNotificationsEnabled

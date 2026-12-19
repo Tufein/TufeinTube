@@ -136,6 +136,13 @@ public struct AppSettings: Codable {
     /// requests so YouTube tailors recommendations to this device.
     /// When `false`, the token is cleared and YouTube returns its default shared feed.
     public var perDeviceRecommendationsEnabled: Bool
+    /// Search/browse region+language (W12): a `"<language>-<REGION>"` preset
+    /// (see `searchRegionPresets`), or `"system"` to follow the device locale.
+    /// Drives the `hl`/`gl` fields of the web/TV InnerTube client contexts used
+    /// for search and browse requests; player-only clients (iOS/Android/MWEB/…)
+    /// are unchanged. The default `"en-US"` exactly preserves the pre-W12
+    /// hardcoded `hl=en`/`gl=US` contexts, so untouched installs are unaffected.
+    public var searchRegion: String
     public var themeName: ThemeName
     public var accentColor: AccentColorChoice
     /// Video grid column count when the window is taller than wide (ignored on tvOS).
@@ -407,6 +414,22 @@ public struct AppSettings: Codable {
 
     // MARK: Types
 
+    /// Persisted preset meaning "follow the device locale" for `searchRegion`.
+    public static let systemSearchRegion = "system"
+
+    /// Default `searchRegion`. Matches the pre-W12 hardcoded `hl=en`/`gl=US`
+    /// InnerTube contexts exactly, so existing installs see no change.
+    public static let defaultSearchRegion = "en-US"
+
+    /// Curated `searchRegion` presets shown in Settings (≤12 by design):
+    /// system locale first, then common `"<language>-<REGION>"` pairs.
+    /// `"zh-Hans"` carries a script, not a region — its `gl` falls back to
+    /// `"US"` in `InnerTubeClients.searchLocale(forSearchRegion:)`.
+    public static let searchRegionPresets: [String] = [
+        "system", "en-US", "nl-NL", "de-DE", "fr-FR", "es-ES",
+        "pt-BR", "it-IT", "ja-JP", "ko-KR", "zh-Hans", "ru-RU",
+    ]
+
     /// Canonical ordered list of selectable playback speeds — single source of truth.
     public static let availableSpeeds: [Double] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
@@ -630,6 +653,7 @@ public struct AppSettings: Codable {
         feedFocusMode = .all
         showContinueWatchingShelf = true
         perDeviceRecommendationsEnabled = true
+        searchRegion = Self.defaultSearchRegion
         themeName = .dark
         accentColor = .system
         gridColumnsPortrait = 1
@@ -696,6 +720,15 @@ extension Notification.Name {
     /// without the settings UI reaching into view-model instances.
     /// userInfo key: "feedFocusMode" (`AppSettings.FeedFocusMode.rawValue`).
     public static let feedFocusModeDidChange = Notification.Name("com.smarttube.feedFocusModeDidChange")
+
+    /// Posted on `NotificationCenter.default` by the General settings
+    /// Search Region & Language picker after `SettingsStore` has persisted
+    /// the new value (same pattern as `feedFocusModeDidChange`). No view
+    /// model observes it yet — it is the seam a future reload trigger can
+    /// subscribe to; until then the new region applies passively to the
+    /// next search/browse request. userInfo key: "searchRegion" (the
+    /// persisted `searchRegion` string).
+    public static let searchRegionDidChange = Notification.Name("com.smarttube.searchRegionDidChange")
 }
 
 // MARK: - Forward-compatible Codable
@@ -776,6 +809,7 @@ extension AppSettings {
         case feedFocusMode
         case showContinueWatchingShelf
         case perDeviceRecommendationsEnabled
+        case searchRegion
         case themeName
         case accentColor
         case gridColumnsPortrait
@@ -901,6 +935,7 @@ extension AppSettings {
             Bool.self, forKey: .showContinueWatchingShelf, default: d.showContinueWatchingShelf)
         perDeviceRecommendationsEnabled = c.safeDecode(
             Bool.self, forKey: .perDeviceRecommendationsEnabled, default: d.perDeviceRecommendationsEnabled)
+        searchRegion = c.safeDecode(String.self, forKey: .searchRegion, default: d.searchRegion)
         themeName = c.safeDecode(ThemeName.self, forKey: .themeName, default: d.themeName)
         accentColor = c.safeDecode(AccentColorChoice.self, forKey: .accentColor, default: d.accentColor)
         let columns = Self.availableGridColumnCounts

@@ -102,6 +102,13 @@ public actor InnerTubeAPI {
     // MARK: - PoTokenProvider
     let poTokenProvider: (any PoTokenProvider)?
 
+    /// Supplies the persisted `AppSettings.searchRegion` preset, read at
+    /// request time so a Settings change applies to the next search/browse
+    /// request without recreating the client (same seam as the view
+    /// models' `focusSettingsProvider`). Production default reads the
+    /// persisted settings store; tests inject a fixed value.
+    let searchRegionProvider: @Sendable () -> String
+
     // MARK: - Network path monitoring
     //
     // Resets `visitorData` when the network path changes (VPN connect/disconnect,
@@ -112,14 +119,18 @@ public actor InnerTubeAPI {
     private var lastPathStatus: NWPath.Status? = nil
 
     /// The web client context used to fetch home/search/channel feeds.
-    let webClientContext: [String: Any] = [
-        "client": [
-            "hl": "en",
-            "gl": "US",
-            "clientName": InnerTubeClients.Web.name,
-            "clientVersion": InnerTubeClients.Web.version,
-        ]
-    ]
+    /// `hl`/`gl` come from the current `searchRegion` setting (W12);
+    /// with the default `"en-US"` setting this is identical to the
+    /// pre-W12 hardcoded context.
+    var webClientContext: [String: Any] {
+        InnerTubeClients.webClientContext(locale: currentSearchLocale())
+    }
+
+    /// The `hl`/`gl` pair the search/browse contexts currently resolve to,
+    /// from a fresh `searchRegionProvider()` read.
+    func currentSearchLocale() -> InnerTubeLocale {
+        InnerTubeClients.searchLocale(forSearchRegion: searchRegionProvider())
+    }
 
     /// The iOS client context used for stream URL retrieval.
     /// Returns c=iOS URLs and an HLS manifest, both playable natively by AVPlayer.
@@ -161,14 +172,13 @@ public actor InnerTubeAPI {
     /// (subscriptions, history, playlists, personalised home).
     /// The OAuth token issued by the TV device-code flow is bound to this client.
     /// The WEB client on www.youtube.com rejects Bearer tokens and returns 400.
-    let tvClientContext: [String: Any] = [
-        "client": [
-            "hl": "en",
-            "gl": "US",
-            "clientName": InnerTubeClients.TV.name,
-            "clientVersion": InnerTubeClients.TV.version,
-        ]
-    ]
+    /// `hl`/`gl` come from the current `searchRegion` setting (W12); with
+    /// the default `"en-US"` setting this is identical to the pre-W12
+    /// hardcoded context. Player-only clients below keep their fixed
+    /// contexts so playback language/track selection is unaffected.
+    var tvClientContext: [String: Any] {
+        InnerTubeClients.tvClientContext(locale: currentSearchLocale())
+    }
 
     /// The Android VR (Oculus Quest) client context used for audio-only fallback.
     /// Per yt-dlp research (May 2026), this client does not require a PO token for
@@ -277,7 +287,8 @@ public actor InnerTubeAPI {
     public init(
         authToken: String? = nil, poTokenProvider: (any PoTokenProvider)? = nil,
         activeChannel: ActiveChannel = .shared,
-        healthReporter: ServiceHealthReporter = .shared
+        healthReporter: ServiceHealthReporter = .shared,
+        searchRegionProvider: @escaping @Sendable () -> String = { AppSettings.load().searchRegion }
     ) {
         let config = URLSessionConfiguration.default
         // NW-4-FIX: 30 s request timeout. Slow/throttled youtubei.googleapis.com requests
@@ -290,6 +301,7 @@ public actor InnerTubeAPI {
         self.session = URLSession(configuration: config)
         self.authToken = authToken
         self.poTokenProvider = poTokenProvider
+        self.searchRegionProvider = searchRegionProvider
         self.activeChannel = activeChannel
         self.healthReporter = healthReporter
         // Start observing network path changes so visitorData is cleared on network transitions.
@@ -306,11 +318,13 @@ public actor InnerTubeAPI {
         authToken: String?,
         session: URLSession,
         activeChannel: ActiveChannel = ActiveChannel(),
-        healthReporter: ServiceHealthReporter = .noop
+        healthReporter: ServiceHealthReporter = .noop,
+        searchRegionProvider: @escaping @Sendable () -> String = { AppSettings.defaultSearchRegion }
     ) {
         self.session = session
         self.authToken = authToken
         self.poTokenProvider = nil
+        self.searchRegionProvider = searchRegionProvider
         self.activeChannel = activeChannel
         self.healthReporter = healthReporter
     }

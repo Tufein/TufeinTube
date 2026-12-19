@@ -136,4 +136,85 @@ package enum InnerTubeClients {
 
     /// Maximum number of videos fetched per shelf/related-videos request.
     package static let maxVideoResults = 20
+
+    // MARK: - Search region / language (W12)
+
+    /// Splits a persisted `AppSettings.searchRegion` preset into the
+    /// InnerTube `hl` (interface language) and `gl` (content region) pair.
+    ///
+    /// - `"system"` (case-insensitive) resolves against `systemIdentifier`
+    ///   (the device locale, e.g. `"nl_NL"`).
+    /// - Otherwise the value is parsed as `"<language>-<REGION>"` with `-`
+    ///   or `_` separators: the first subtag is `hl` (2–3 ASCII letters,
+    ///   lowercased); the first following 2-letter subtag is `gl`
+    ///   (uppercased). Script subtags such as `"Hans"` in `"zh-Hans"` are
+    ///   skipped, so `"zh-Hans"` yields `hl=zh`, `gl=US`, while
+    ///   `"zh-Hans-CN"` yields `gl=CN`.
+    /// - Anything malformed (empty, non-letter or wrong-length language
+    ///   subtag) falls back to `en`/`US` — the pre-W12 hardcoded pair.
+    package static func searchLocale(
+        forSearchRegion region: String,
+        systemIdentifier: String = Locale.current.identifier
+    ) -> InnerTubeLocale {
+        let trimmed = region.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate =
+            trimmed.caseInsensitiveCompare(AppSettings.systemSearchRegion) == .orderedSame
+            ? systemIdentifier : trimmed
+        let parts =
+            candidate.replacingOccurrences(of: "_", with: "-")
+            .split(separator: "-")
+            .map(String.init)
+        guard let language = parts.first,
+            (2...3).contains(language.count),
+            language.allSatisfy({ $0.isLetter && $0.isASCII })
+        else { return .fallback }
+        let gl =
+            parts.dropFirst()
+            .first(where: { $0.count == 2 && $0.allSatisfy({ $0.isLetter && $0.isASCII }) })?
+            .uppercased() ?? InnerTubeLocale.fallback.gl
+        return InnerTubeLocale(hl: language.lowercased(), gl: gl)
+    }
+
+    /// Web client context for search/browse requests, with `hl`/`gl` from
+    /// the resolved search locale. With `.fallback` this is byte-identical
+    /// to the pre-W12 hardcoded context.
+    package static func webClientContext(locale: InnerTubeLocale) -> [String: Any] {
+        [
+            "client": [
+                "hl": locale.hl,
+                "gl": locale.gl,
+                "clientName": Web.name,
+                "clientVersion": Web.version,
+            ]
+        ]
+    }
+
+    /// TVHTML5 client context for authenticated browse requests, with
+    /// `hl`/`gl` from the resolved search locale. With `.fallback` this is
+    /// byte-identical to the pre-W12 hardcoded context.
+    package static func tvClientContext(locale: InnerTubeLocale) -> [String: Any] {
+        [
+            "client": [
+                "hl": locale.hl,
+                "gl": locale.gl,
+                "clientName": TV.name,
+                "clientVersion": TV.version,
+            ]
+        ]
+    }
+}
+
+/// Resolved `hl`/`gl` pair for an InnerTube client context (W12).
+package struct InnerTubeLocale: Equatable, Sendable {
+    package let hl: String
+    package let gl: String
+
+    /// The pre-W12 hardcoded pair. Used for the default `searchRegion`
+    /// (`"en-US"`) and as the fallback for malformed values.
+    package static let fallback = InnerTubeLocale(hl: "en", gl: "US")
+
+    package init(hl: String, gl: String) {
+        self.hl = hl
+        self.gl = gl
+    }
 }

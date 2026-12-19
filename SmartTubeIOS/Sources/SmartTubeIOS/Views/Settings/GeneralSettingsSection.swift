@@ -28,6 +28,30 @@ struct GeneralSettingsSection: View {
                     Text("Disabled").tag(AppSettings.HistoryState.disabled)
                 }
             }
+            if filter.includes(section, row: "Search Region & Language") {
+                Picker("Search Region & Language", selection: $store.settings.searchRegion) {
+                    ForEach(AppSettings.searchRegionPresets, id: \.self) { preset in
+                        Text(searchRegionDisplayName(preset)).tag(preset)
+                    }
+                }
+                // No dedicated AccessibilityID.Settings constant exists for
+                // this picker yet (AccessibilityID is integrator-owned this
+                // wave); use the literal in the established
+                // "settings.<name>Picker" form until one is registered.
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("settings.searchRegionPicker")
+                .accessibilityLabel("Search Region & Language")
+                .onChange(of: store.settings.searchRegion) { _, newValue in
+                    // SettingsStore has already persisted the new value
+                    // (didSet save). No view model observes this yet, so the
+                    // region applies to the next search/browse request; the
+                    // post is the seam for a future immediate reload.
+                    NotificationCenter.default.post(
+                        name: .searchRegionDidChange,
+                        object: nil,
+                        userInfo: ["searchRegion": newValue])
+                }
+            }
             if !LocalWatchHistoryStore.shared.entries.isEmpty,
                 filter.includes(section, row: "Clear Watch History on This Device")
             {
@@ -110,7 +134,7 @@ struct GeneralSettingsSection: View {
             Text(section.title)
         } footer: {
             Text(
-                "Watch history is saved on this device. SmartTube also tries to report watches to your YouTube account, but YouTube may not always record them."
+                "Watch history is saved on this device. SmartTube also tries to report watches to your YouTube account, but YouTube may not always record them. Search Region & Language sets the language and region used for search and browse results."
             )
         }
         .task { await refreshPermissionStatus() }
@@ -119,6 +143,18 @@ struct GeneralSettingsSection: View {
                 Task { @MainActor in await refreshPermissionStatus() }
             }
         }
+    }
+
+    /// Display name for a `searchRegion` preset in the current UI locale,
+    /// e.g. "Dutch (Netherlands)" or "Chinese (Hans)".
+    private func searchRegionDisplayName(_ preset: String) -> String {
+        if preset == AppSettings.systemSearchRegion { return "System" }
+        let parts = preset.split(separator: "-").map(String.init)
+        let language =
+            Locale.current.localizedString(forLanguageCode: parts.first ?? preset) ?? preset
+        guard parts.count > 1 else { return language }
+        let qualifier = Locale.current.localizedString(forRegionCode: parts[1]) ?? parts[1]
+        return "\(language) (\(qualifier))"
     }
 
     private var permissionStatusText: String {
