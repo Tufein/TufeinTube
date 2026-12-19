@@ -731,6 +731,9 @@ struct MainSidebarView: View {
             .onReceive(NotificationCenter.default.publisher(for: .activeChannelDidChange)) { _ in
                 selectedSection = .home
             }
+            .onReceive(NotificationCenter.default.publisher(for: .navigateToSearch)) { _ in
+                selectedSection = .search
+            }
 
             // Full-window player overlay — avoids macOS sheet coordinate issues that
             // prevent XCUITest click events from reaching controls inside a popover window.
