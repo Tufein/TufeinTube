@@ -590,6 +590,7 @@ public struct PlaylistView: View {
                 showEditDescriptionSheet = true
             } label: {
                 Label("Edit Description", systemImage: "text.alignleft")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionButton)
             }
             Button(role: .destructive) {
                 showDeleteConfirm = true
@@ -631,11 +632,14 @@ public struct PlaylistView: View {
             TextEditor(text: $descriptionText)
                 .frame(minHeight: 120)
                 .accessibilityLabel(Text("Playlist Description"))
+                .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionField)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { showEditDescriptionSheet = false }
+                    .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionCancelButton)
                 Button("Save") { saveDescription() }
                     .disabled(isManagingPlaylist)
+                    .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionSaveButton)
             }
         }
         .padding()

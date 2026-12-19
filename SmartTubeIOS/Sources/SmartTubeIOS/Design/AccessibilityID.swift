@@ -657,6 +657,10 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let saveQueueButton = "playlistView.saveQueueButton"
         public static let clearQueueButton = "playlistView.clearQueueButton"
         public static let manageMenu = "playlistView.manageMenu"
+        public static let editDescriptionButton = "playlistView.editDescriptionButton"
+        public static let editDescriptionField = "playlistView.editDescriptionField"
+        public static let editDescriptionSaveButton = "playlistView.editDescriptionSaveButton"
+        public static let editDescriptionCancelButton = "playlistView.editDescriptionCancelButton"
 
         public static func videoCard(_ videoId: String) -> String {
             "video.card.\(videoId)"
