@@ -161,6 +161,11 @@ struct SwipeDownToMiniModifier: ViewModifier {
     /// Outer-strip fraction kept for brightness/volume (settings-driven at
     /// TOS call sites via GesturePolicy.clampedEdgeZoneFraction).
     var edgeZoneFraction = CGFloat(GesturePolicy.defaultEdgeZoneFraction)
+    /// Release-past-threshold hook. W7 minimized directly; W8 callers first
+    /// try to open the PiP pop-up here and fall back to mini-player minimize
+    /// only when no pop-up attempt can start (see TOSPlayerView). The name is
+    /// kept for the shared modifier API — the hook now means "open pop-up /
+    /// minimize", with the choice inside the closure.
     var onMinimize: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -269,11 +274,14 @@ struct SwipeDownToMiniModifier: ViewModifier {
 }
 
 extension View {
-    /// Interactive swipe-down-to-mini-player (W7 §1 shared API). The content
-    /// follows the finger (vertical translation + subtle scale/corner
-    /// radius); releasing past the threshold (≥ 90pt translation or
-    /// ≥ 800pt/s downward velocity) calls `onMinimize()`; releasing below
-    /// it springs back. Reduce Motion disables scale/translation animation
+    /// Interactive swipe-down-to-mini-player (W7 §1 shared API; W8 pop-up
+    /// hook). The content follows the finger (vertical translation + subtle
+    /// scale/corner radius); releasing past the threshold (≥ 90pt translation
+    /// or ≥ 800pt/s downward velocity) calls `onMinimize()`; releasing below
+    /// it springs back. Since W8 `onMinimize` means "open pop-up / minimize":
+    /// TOS first tries to start the PiP pop-up inside the closure and falls
+    /// back to mini-player minimize only when no attempt can start now.
+    /// Reduce Motion disables scale/translation animation
     /// (threshold-only dismissal). `enabled == false` is a true no-op.
     func swipeDownToMini(
         enabled: Bool,

@@ -564,13 +564,24 @@ public struct TOSPlayerView: View {
                 // WKWebView scrubber (bottom), brightness/volume (outer edges), swipe-nav
                 // (horizontal) and watch-page scrolling (below the player) keep priority.
                 // Sheets opened over the player keep their own drags. Release past
-                // threshold calls the same minimize() as the back button (audio continues).
+                // threshold opens the PiP pop-up first (W8,
+                // vm.startPictureInPicturePopup()); only when no pop-up attempt
+                // can start now does it fall back to the same minimize() as the
+                // back button (audio continues), with one [pip] log line.
                 .swipeDownToMini(
                     enabled: tosState.presentation == .fullScreen
                         && !showCommentsSheet && !showChaptersSheet && !showSpeedEditor && !showPlaybackStats,
                     activationHeight: watchPageLayout ? geo.size.width * 9.0 / 16.0 : nil,
                     edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
-                    onMinimize: { tosState.minimize() }
+                    onMinimize: {
+                        // W8: pop-up first — a started/already-starting PiP must
+                        // not also minimize. Fallback only when no pop-up
+                        // attempt could be made now (one [pip] log line).
+                        if tosState.vm?.startPictureInPicturePopup() == true { return }
+                        tosViewLog.notice(
+                            "[pip] swipe-down pop-up unavailable — falling back to mini-player")
+                        tosState.minimize()
+                    }
                 )
                 #endif
             }

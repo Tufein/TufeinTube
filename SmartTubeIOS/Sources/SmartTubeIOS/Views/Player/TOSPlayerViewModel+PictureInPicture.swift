@@ -1066,6 +1066,89 @@ extension TOSPlayerViewModel {
         requestPictureInPictureEnter(reason: "manual")
     }
 
+    /// Swipe-down pop-up start (W8): the PiP pop-up is the primary outcome of
+    /// a TOS swipe-down release past threshold; `TOSPlayerView` keeps the W7
+    /// mini-player `minimize()` as fallback only when this returns `false`.
+    ///
+    /// Exactly one start attempt (see `TOSSwipeDownPopupReducer`): the AVKit
+    /// video-call transplant is started programmatically from the gesture
+    /// release when a prepared controller is possible right now — the same
+    /// `prepare()` + `start()` sequence as `startAVKitPictureInPictureFallback`,
+    /// with `setAutoStart(false)` so the gesture can never also auto-start PiP
+    /// on backgrounding. Only when AVKit cannot start now does the existing
+    /// JS-enter path run (with its built-in AVKit fallback on failure);
+    /// `controller.start()` is deliberately not called while not possible,
+    /// since that would park a deferred start racing the JS attempt. An
+    /// already active/starting pop-up starts nothing again.
+    ///
+    /// - Returns: `true` when a pop-up attempt is now in flight (or already
+    ///   was) and the caller must NOT also minimize; `false` when no attempt
+    ///   could be made now (PiP disabled, player not ready, or PiP unsupported
+    ///   on this device — e.g. Simulator, where the caller falls back to the
+    ///   mini-player synchronously).
+    @discardableResult
+    func startPictureInPicturePopup() -> Bool {
+        // Sample availability once, then let the pure reducer pick exactly one
+        // outcome (no second start attempt from any branch below).
+        let avkitController: TOSWebViewPictureInPictureController?
+        let canStartAVKitNow: Bool
+        if settings.pipEnabled, !isPictureInPictureActiveOrStarting {
+            // Prepare (idempotent for the same host view; mirrors
+            // `startAVKitPictureInPictureFallback`) so `isPossible` reflects a
+            // controller that could start right now. No background arming: the
+            // gesture release starts PiP explicitly below.
+            let controller = pictureInPictureControllerIfNeeded()
+            controller.prepare()
+            avkitController = controller.controller != nil ? controller : nil
+            canStartAVKitNow = controller.controller != nil && controller.isPossible
+        } else {
+            avkitController = nil
+            canStartAVKitNow = false
+        }
+        // Manual-button JS-enter preconditions (see `togglePictureInPicture` /
+        // `requestPictureInPictureEnter`), plus the device-support check:
+        // without system PiP support no JS attempt can ever complete, so the
+        // swipe must fall back synchronously (Simulator) instead of stranding
+        // the player full-screen behind an async attempt.
+        let canEnterJS =
+            settings.pipEnabled
+            && AVPictureInPictureController.isPictureInPictureSupported()
+            && isReady && embedFrameInfo != nil
+            && !isPictureInPictureActive && !isJavaScriptPictureInPictureActive
+        switch TOSSwipeDownPopupReducer.decision(
+            isPipEnabled: settings.pipEnabled,
+            isPictureInPictureActiveOrStarting: isPictureInPictureActiveOrStarting,
+            canStartAVKitNow: canStartAVKitNow,
+            canEnterJSPiP: canEnterJS)
+        {
+        case .alreadyStarting:
+            // Pop-up already active or in flight from another path: not a
+            // second attempt, and the caller must not minimize over it.
+            return true
+        case .startAVKitPiP:
+            guard let avkitController else { return false }
+            tosPiPLog.notice("[pip] swipe-down pop-up — starting AVKit transplant")
+            avkitController.setAutoStart(false)
+            avkitController.setVisibilityHold(true)
+            avkitController.start()
+            return avkitController.isActiveOrStarting
+        case .startJSPiP:
+            // Same arming as the manual PiP button, then the existing JS-enter
+            // path (its failure/timer AVKit fallback still applies). The
+            // attempt is accepted synchronously (`isJavaScriptPictureInPicturePending`
+            // is set before the eval), so the return value is honest here.
+            tosPiPLog.notice("[pip] swipe-down pop-up — AVKit not possible now, js-enter")
+            let controller = pictureInPictureControllerIfNeeded()
+            controller.activateAudioSessionForPictureInPicture()
+            controller.setAutoStart(false)
+            controller.setVisibilityHold(true)
+            requestPictureInPictureEnter(reason: "swipe-down")
+            return isJavaScriptPictureInPicturePending || isJavaScriptPictureInPictureActive
+        case .fallBackToMini:
+            return false
+        }
+    }
+
     /// Called when the app becomes active again (TOSPlayerStateStore observer).
     /// Does NOT stop PiP: JS PiP keeps floating over the app and is restored inline
     /// by tapping the PiP window (Element X behavior); AVKit fallback stop/restore is
@@ -1237,5 +1320,54 @@ enum TOSJSPiPSessionReducer {
         case (_, .documentReloaded):
             return (.inactive, .clearedStaleOnReload)
         }
+    }
+}
+
+// MARK: - Swipe-down pop-up decision (pure, cross-platform)
+//
+// W8 pop-up-first rule for a TOS swipe-down release past threshold: open the
+// Picture-in-Picture pop-up (AVKit transplant first, then the existing JS
+// enter); only when no pop-up attempt can be made now does the caller fall
+// back to the W7 mini-player minimize. Kept outside `#if os(iOS)` on purpose
+// (like `TOSJSPiPSessionReducer` above) so the decision is unit-testable
+// without AVKit, a WKWebView, or iOS.
+
+/// What a TOS swipe-down release past threshold should do about the pop-up.
+enum TOSSwipeDownPopupDecision: Equatable {
+    /// Start the AVKit video-call transplant now (prepared and possible).
+    case startAVKitPiP
+    /// AVKit cannot start now; use the existing JS `enterPictureInPicture`
+    /// path (its built-in AVKit fallback still applies if JS fails).
+    case startJSPiP
+    /// A pop-up is already active or starting: start nothing again and do
+    /// not also minimize to the mini-player.
+    case alreadyStarting
+    /// No pop-up attempt is possible now: fall back to the mini-player.
+    case fallBackToMini
+}
+
+enum TOSSwipeDownPopupReducer {
+    /// Pop-up-vs-fallback decision from the availability booleans sampled by
+    /// `TOSPlayerViewModel.startPictureInPicturePopup()` at gesture release:
+    /// - `isPictureInPictureActiveOrStarting`: any PiP session active or in
+    ///   flight (JS pending/active or AVKit active/starting) — checked first
+    ///   so exactly one start attempt ever runs and an in-flight pop-up is
+    ///   never doubled by a mini-player minimize.
+    /// - `isPipEnabled`: the user's PiP setting; off means no new attempt.
+    /// - `canStartAVKitNow`: a prepared AVKit controller exists and reports
+    ///   `isPictureInPicturePossible` right now (sampled after `prepare()`).
+    /// - `canEnterJSPiP`: the manual PiP button's JS-enter preconditions
+    ///   (player ready, embed frame known, PiP supported on this device).
+    static func decision(
+        isPipEnabled: Bool,
+        isPictureInPictureActiveOrStarting: Bool,
+        canStartAVKitNow: Bool,
+        canEnterJSPiP: Bool
+    ) -> TOSSwipeDownPopupDecision {
+        if isPictureInPictureActiveOrStarting { return .alreadyStarting }
+        guard isPipEnabled else { return .fallBackToMini }
+        if canStartAVKitNow { return .startAVKitPiP }
+        if canEnterJSPiP { return .startJSPiP }
+        return .fallBackToMini
     }
 }
