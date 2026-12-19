@@ -110728,6 +110728,36 @@
             "state": "translated",
             "value": "Zoeken met je stem niet beschikbaar"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesquisa por voz indisponível"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голосовой поиск недоступен"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гласовна претрага није доступна"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesli Arama Kullanılamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音搜索不可用"
+          }
         }
       }
     },
@@ -110804,6 +110834,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spraakherkenning is uitgeschakeld voor TufeinTube. Schakel het in bij Instellingen om je zoekopdracht te dicteren, of typ deze in plaats daarvan."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de fala está desativado para TufeinTube. Ative-o em Configurações para ditar sua pesquisa ou digite-o."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознавание речи для TufeinTube отключено. Включите его в настройках, чтобы диктовать условия поиска, или введите его вместо этого."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Препознавање говора је искључено за ТуфеинТубе. Омогућите га у подешавањима да бисте диктирали претрагу или је унесите уместо тога."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TufeinTube için konuşma tanıma kapatıldı. Aramanızı dikte etmek için bunu Ayarlar'da etkinleştirin veya bunun yerine yazın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TufeinTube 的语音识别已关闭。在“设置”中启用它来指示您的搜索，或者改为键入它。"
           }
         }
       }
@@ -110882,6 +110942,36 @@
             "state": "translated",
             "value": "Microfoontoegang is uitgeschakeld voor TufeinTube. Schakel deze in bij Instellingen om je zoekopdracht te dicteren, of typ deze in plaats daarvan."
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O acesso ao microfone está desativado para TufeinTube. Ative-o em Configurações para ditar sua pesquisa ou digite-o."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступ к микрофону отключен для TufeinTube. Включите его в настройках, чтобы диктовать условия поиска, или введите его вместо этого."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приступ микрофону је искључен за ТуфеинТубе. Омогућите га у подешавањима да бисте диктирали претрагу или је унесите уместо тога."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TufeinTube için mikrofon erişimi kapatıldı. Aramanızı dikte etmek için bunu Ayarlar'da etkinleştirin veya bunun yerine yazın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TufeinTube 的麦克风访问已关闭。在“设置”中启用它来指示您的搜索，或者改为键入它。"
+          }
         }
       }
     },
@@ -110958,6 +111048,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zoeken met je stem is beperkt op dit apparaat. Typ je zoekopdracht in plaats daarvan."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pesquisa por voz está restrita neste dispositivo. Digite sua pesquisa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голосовой поиск на этом устройстве ограничен. Вместо этого введите запрос."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гласовна претрага је ограничена на овом уређају. Уместо тога унесите претрагу."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu cihazda sesli arama kısıtlanmıştır. Bunun yerine aramanızı yazın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备上的语音搜索受到限制。请输入您的搜索内容。"
           }
         }
       }
@@ -111036,6 +111156,36 @@
             "state": "translated",
             "value": "Zoeken met je stem is niet beschikbaar op dit apparaat. Typ je zoekopdracht in plaats daarvan."
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pesquisa por voz não está disponível neste dispositivo. Digite sua pesquisa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голосовой поиск недоступен на этом устройстве. Вместо этого введите запрос."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гласовна претрага није доступна на овом уређају. Уместо тога унесите претрагу."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu cihazda sesli arama kullanılamıyor. Bunun yerine aramanızı yazın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备不支持语音搜索。请输入您的搜索内容。"
+          }
         }
       }
     },
@@ -111112,6 +111262,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spraakherkenning is momenteel niet beschikbaar. Typ je zoekopdracht in plaats daarvan."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de fala não está disponível no momento. Digite sua pesquisa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознавание речи в настоящее время недоступно. Вместо этого введите запрос."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Препознавање говора тренутно није доступно. Уместо тога унесите претрагу."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konuşma tanıma şu anda kullanılamıyor. Bunun yerine aramanızı yazın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音识别目前不可用。请输入您的搜索内容。"
           }
         }
       }
@@ -111190,6 +111370,36 @@
             "state": "translated",
             "value": "Zoeken met je stem werkte niet. Controleer of niets anders de microfoon gebruikt, of typ je zoekopdracht in plaats daarvan."
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pesquisa por voz não funcionou. Verifique se nada mais está usando o microfone ou digite sua pesquisa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голосовой поиск не работал. Убедитесь, что микрофон больше не используется, или вместо этого введите запрос."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гласовна претрага није функционисала. Проверите да ли ништа друго не користи микрофон или уместо тога унесите претрагу."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesli arama işe yaramadı. Mikrofonu başka hiçbir şeyin kullanmadığından emin olun veya bunun yerine aramanızı yazın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音搜索不起作用。检查是否没有其他东西正在使用麦克风，或者输入您的搜索。"
+          }
         }
       }
     },
@@ -111266,6 +111476,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stemzoekopdracht stoppen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interromper a pesquisa por voz"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить голосовой поиск"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зауставите гласовну претрагу"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesli aramayı durdur"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止语音搜索"
           }
         }
       }
@@ -111344,6 +111584,36 @@
             "state": "translated",
             "value": "Zoeken met je stem"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesquisa por voz"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голосовой поиск"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гласовна претрага"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesli arama"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音搜索"
+          }
         }
       }
     },
@@ -111420,6 +111690,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wachtrij beheren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerenciar fila"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление очередью"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управљање редом"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuyruğu Yönet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理队列"
           }
         }
       }
@@ -111498,6 +111798,36 @@
             "state": "translated",
             "value": "Wachtrij is leeg"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fila está vazia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очередь пуста"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ред је празан"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıra Boş"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "队列为空"
+          }
         }
       }
     },
@@ -111574,6 +111904,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Video's die je in de wachtrij zet, verschijnen hier."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os vídeos que você colocar na fila aparecerão aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь появятся видео, которые вы поставили в очередь."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Видео снимци које чекате ће се појавити овде."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıraya koyduğunuz videolar burada görünecek."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您排队的视频将显示在此处。"
           }
         }
       }
@@ -111652,6 +112012,36 @@
             "state": "translated",
             "value": "Afgespeelde video's wissen?"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar vídeos reproduzidos?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить воспроизведенные видео?"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обришите репродуковане видео снимке?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oynatılan Videolar Temizlensin mi?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除已播放的视频？"
+          }
         }
       }
     },
@@ -111728,6 +112118,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Afgespeelde wissen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar reproduzido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обриши Играно"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oynatılanı Temizle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除播放"
           }
         }
       }
@@ -111806,6 +112226,36 @@
             "state": "translated",
             "value": "Dit verwijdert de %lld video%@ vóór de video die nu speelt. De huidige en volgende video's blijven in de wachtrij."
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso remove o %lld vídeo%@ antes daquele que está sendo reproduzido agora. Os vídeos atuais e futuros permanecem na fila."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При этом будет удалено видео %lld%@ перед тем, которое воспроизводится сейчас. Текущие и предстоящие видео остаются в очереди."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ово уклања %lld видео%@ пре оног који се сада репродукује. Тренутни и предстојећи видео снимци остају у реду."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, şu anda oynatılan videodan önceki %lld videoyu%@ kaldırır. Mevcut ve gelecek videolar sırada kalır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会删除正在播放的视频之前的 %lld 视频%@。当前和即将播放的视频保留在队列中。"
+          }
         }
       }
     },
@@ -111882,6 +112332,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geen huidige video"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum vídeo atual"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет текущего видео"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нема тренутног видеа"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel video yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有当前视频"
           }
         }
       }
@@ -111960,6 +112440,36 @@
             "state": "translated",
             "value": "%lld afgespeeld vóór de huidige video"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld jogado antes do atual"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld воспроизведено до текущего"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld играо пре струје"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld akımdan önce oynandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 在当前之前播放过"
+          }
         }
       }
     },
@@ -112036,6 +112546,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Beschikbaar wanneer een video uit de wachtrij wordt afgespeeld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponível enquanto um vídeo na fila está sendo reproduzido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступно во время воспроизведения видео в очереди"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступно док се репродукује видео у реду чекања"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıraya alınmış bir video oynatılırken kullanılabilir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在播放排队的视频时可用"
           }
         }
       }
@@ -112114,6 +112654,36 @@
             "state": "translated",
             "value": "Er is nog niets afgespeeld in deze wachtrij"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada foi reproduzido ainda nesta fila"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этой очереди еще ничего не воспроизводилось"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Још ништа није одиграно у овом реду"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kuyrukta henüz hiçbir şey oynatılmadı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此队列中尚未播放任何内容"
+          }
         }
       }
     },
@@ -112191,6 +112761,36 @@
             "state": "translated",
             "value": "Verwijdert video's vóór de video die nu speelt"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove vídeos anteriores ao que está sendo reproduzido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удаляет видео перед тем, которое воспроизводится сейчас."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уклања видео записе пре оног који се сада репродукује"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu anda oynatılan videodan önce videoları kaldırır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除正在播放的视频之前的视频"
+          }
         }
       }
     },
@@ -112267,6 +112867,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nu aan het afspelen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora jogando"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас играет"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нов Плаиинг"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi Oynanıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在播放"
           }
         }
       },
@@ -112346,6 +112976,36 @@
             "state": "translated",
             "value": "Nu aan het afspelen, %lld van %lld"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogando agora, %lld de %lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас играет, %lld из %lld"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сада се игра, %lld од %lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdi oynatılıyor, %lld / %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在播放，%lld / %lld"
+          }
         }
       }
     },
@@ -112422,6 +113082,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld van %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de %lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld из %lld"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld од %lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld"
           }
         }
       }
@@ -112500,6 +113190,36 @@
             "state": "translated",
             "value": "%@ uit de wachtrij verwijderen"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover %@ da fila"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить %@ из очереди"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уклони %@ из реда"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@'yi sıradan kaldır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从队列中删除%@"
+          }
         }
       }
     },
@@ -112576,6 +113296,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reactietekst"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto do comentário"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст комментария"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст коментара"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yorum metni"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评论文字"
           }
         }
       }
@@ -112654,6 +113404,36 @@
             "state": "translated",
             "value": "Wijzigingen konden niet worden opgeslagen"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar as alterações"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить изменения"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Није могуће сачувати промене"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklikler kaydedilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存更改"
+          }
         }
       }
     },
@@ -112730,6 +113510,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wijzigingen konden niet worden opgeslagen. Probeer het opnieuw."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar as alterações. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить изменения. Попробуйте еще раз."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Није могуће сачувати промене. Покушајте поново."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklikler kaydedilemedi. Tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存更改。再试一次。"
           }
         }
       }
@@ -112808,6 +113618,36 @@
             "state": "translated",
             "value": "Reactie kon niet worden verwijderd"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível excluir o comentário"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось удалить комментарий"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Није могуће избрисати коментар"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yorum silinemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法删除评论"
+          }
         }
       }
     },
@@ -112884,6 +113724,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Probeer het opnieuw."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попробуйте еще раз."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Покушајте поново."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekrar deneyin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再试一次。"
           }
         }
       },
@@ -112963,6 +113833,36 @@
             "state": "translated",
             "value": "Geen meldingsgeschiedenis"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem histórico de notificação"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет истории уведомлений"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нема историје обавештења"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirim Geçmişi Yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无通知历史记录"
+          }
         }
       }
     },
@@ -113039,6 +113939,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uploadmeldingen die je ontvangt, verschijnen hier."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As notificações de upload que você receber aparecerão aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь будут появляться уведомления о загрузке, которые вы получаете."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Овде ће се појавити обавештења о отпремању која добијате."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aldığınız yükleme bildirimleri burada görünecektir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您收到的上传通知将显示在此处。"
           }
         }
       }
@@ -113117,6 +114047,36 @@
             "state": "translated",
             "value": "Tik op een melding om de video te openen."
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em uma notificação para abrir seu vídeo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коснитесь уведомления, чтобы открыть его видео."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Додирните обавештење да бисте отворили његов видео."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videosunu açmak için bir bildirime dokunun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击通知即可打开其视频。"
+          }
         }
       }
     },
@@ -113193,6 +114153,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meldingsgeschiedenis"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Histórico de notificações"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "История уведомлений"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Историја обавештења"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirim Geçmişi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知历史记录"
           }
         }
       }
@@ -113271,6 +114261,36 @@
             "state": "translated",
             "value": "Alles wissen"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar tudo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить все"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обриши све"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Temizle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部清除"
+          }
         }
       }
     },
@@ -113347,6 +114367,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Beeldsnelheid"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taxa de quadros"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Частота кадров"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фраме Рате"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kare Hızı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帧率"
           }
         }
       }
@@ -113425,6 +114475,36 @@
             "state": "translated",
             "value": "Bitrate"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taxa de bits"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Битрейт"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Битрате"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bit hızı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "比特率"
+          }
         }
       }
     },
@@ -113501,6 +114581,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buffer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Буфер"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Буффер"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缓冲"
           }
         }
       }
@@ -113579,6 +114689,36 @@
             "state": "translated",
             "value": "Nog geen lokale kijkgeschiedenis om te exporteren."
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há histórico de exibição local para exportar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Местная история просмотра пока недоступна для экспорта."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Још увек нема локалне историје гледања за извоз."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz dışa aktarılacak yerel izleme geçmişi yok."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚无本地观看历史记录可供导出。"
+          }
         }
       }
     },
@@ -113655,6 +114795,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kijkgeschiedenis exporteren als JSON"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar histórico de exibição como JSON"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспорт истории просмотра в формате JSON"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извезите историју гледања као ЈСОН"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzleme Geçmişini JSON olarak dışa aktar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将观看历史记录导出为 JSON"
           }
         }
       }
@@ -113733,6 +114903,36 @@
             "state": "translated",
             "value": "Kijkgeschiedenis exporteren als JSON, niet beschikbaar omdat er geen lokale kijkgeschiedenis is"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar histórico de exibição como JSON, indisponível porque não há histórico de exibição local"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспорт истории просмотра в формате JSON недоступен, поскольку локальная история просмотра отсутствует."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извези историју гледања као ЈСОН, недоступно јер не постоји локална историја гледања"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzleme Geçmişini JSON olarak dışa aktar; yerel izleme geçmişi olmadığından kullanılamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将观看历史记录导出为 JSON，不可用，因为没有本地观看历史记录"
+          }
         }
       }
     },
@@ -113809,6 +115009,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kijkgeschiedenis exporteren als CSV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar histórico de exibição como CSV"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспортировать историю просмотров в формате CSV"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извези историју гледања као ЦСВ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzleme Geçmişini CSV olarak dışa aktar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将观看历史记录导出为 CSV"
           }
         }
       }
@@ -113887,6 +115117,36 @@
             "state": "translated",
             "value": "Kijkgeschiedenis exporteren als CSV, niet beschikbaar omdat er geen lokale kijkgeschiedenis is"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar histórico de exibição como CSV, indisponível porque não há histórico de exibição local"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспорт истории просмотра в формате CSV недоступен, поскольку локальная история просмотра отсутствует."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извези историју гледања као ЦСВ, недоступно јер не постоји локална историја гледања"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzleme Geçmişini CSV olarak dışa aktar; yerel izleme geçmişi olmadığından kullanılamıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将观看历史记录导出为 CSV，不可用，因为没有本地观看历史记录"
+          }
         }
       }
     },
@@ -113963,6 +115223,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kijkgeschiedenis exporteren"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar histórico de exibição"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспорт истории просмотра"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извези историју гледања"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzleme Geçmişini Dışa Aktar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出观看历史记录"
           }
         }
       }
@@ -114041,6 +115331,36 @@
             "state": "translated",
             "value": "Alleen de kijkgeschiedenis die op dit apparaat is opgeslagen (titels, kanalen en kijkdatums) wordt geëxporteerd. Je YouTube-account-/servergeschiedenis is niet inbegrepen. Er wordt niets geëxporteerd totdat je hierboven op een indeling tikt."
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporta apenas o histórico de exibição armazenado neste dispositivo (títulos, canais e datas de exibição). O histórico da sua conta/servidor do YouTube não está incluído. Nada é exportado até que você toque no formato acima."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспортируется только история просмотра, хранящаяся на этом устройстве (заголовки, каналы и даты просмотра). История вашего аккаунта YouTube/сервера не учитывается. Ничего не экспортируется, пока вы не нажмете формат выше."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извози само историју гледања сачувану на овом уређају (наслове, канале и датуме гледања). Историја вашег ИоуТубе налога/сервера није укључена. Ништа се не извози док не додирнете формат изнад."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca bu cihazda depolanan izleme geçmişini (başlıklar, kanallar ve izleme tarihleri) dışa aktarır. YouTube hesabınız/sunucu geçmişiniz dahil değildir. Yukarıdaki formatlardan birine dokunana kadar hiçbir şey dışa aktarılmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅导出存储在该设备上的观看历史记录（标题、频道和观看日期）。您的 YouTube 帐户/服务器历史记录不包括在内。在您点击上面的格式之前，不会导出任何内容。"
+          }
         }
       }
     },
@@ -114117,6 +115437,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Afspelen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprodução"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Воспроизведение"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Репродукција"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回放"
           }
         }
       }
@@ -114195,6 +115545,36 @@
             "state": "translated",
             "value": "Zoek achteruit"
           }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procure para trás"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ищите назад"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сеек Бацквард"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geriye Ara"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向后寻求"
+          }
         }
       }
     },
@@ -114271,6 +115651,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vorige video"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo anterior"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предыдущее видео"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Претходни видео"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki Video"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一个视频"
           }
         }
       },
