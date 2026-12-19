@@ -95,6 +95,28 @@ extension PlayerView {
                     DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
                     value: showCommentsSheet)
         }
+        // W11: TOS-parity "Stats for nerds" panel on the same session toggle
+        // (`moreMenuStatsForNerdsRow` below flips `vm.statsForNerdsVisible`).
+        // FLAG(integrator): legacy `StatsForNerdsOverlay` in
+        // PlayerView+Lifecycle.swift keys off the same flag — remove that
+        // block when integrating so the two panels do not stack.
+        if vm.statsForNerdsVisible {
+            playerStatsOverlay
+                .transition(.opacity)
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: vm.statsForNerdsVisible)
+        }
+    }
+
+    /// W11 TOS-parity stats panel; PlayerView's iOS PiP flag is supplied by
+    /// the view layer because the VM does not track PiP (nil elsewhere).
+    @ViewBuilder var playerStatsOverlay: some View {
+        #if os(iOS)
+        PlayerStatsOverlay(stats: vm.playerPlaybackStats, isPictureInPictureActive: isPiPActive)
+        #else
+        PlayerStatsOverlay(stats: vm.playerPlaybackStats)
+        #endif
     }
 
     // MARK: - More menu overlay

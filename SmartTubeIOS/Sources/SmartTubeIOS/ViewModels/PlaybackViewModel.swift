@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import Foundation
 import Observation
 import SmartTubeIOSCore
@@ -662,6 +663,110 @@ public final class PlaybackViewModel {
             guard let video = self.currentVideo, video.id == videoId else { return }
             self.currentVideo = DeArrowPresentation.applying(branding, to: video)
         }
+    }
+}
+
+// MARK: - W11 read-only playback stats
+
+extension PlaybackViewModel {
+
+    /// Read-only "Stats for nerds" snapshot (W11) for `PlayerStatsOverlay`,
+    /// built purely from state AVPlayer/the VM already expose — see
+    /// `PlayerPlaybackStats` for what is included and deliberately omitted.
+    /// Adds no playback logic, no observers and no network calls; reads the
+    /// current item's video track (size applying its preferred transform,
+    /// nominal frame rate, format-description codec, estimated data rate)
+    /// and `loadedTimeRanges` for the buffered-ahead duration. PiP is left
+    /// nil here: PlayerView owns `isPiPActive` on iOS and supplies it at the
+    /// view layer (macOS/tvOS omit the row). Lives in an extension so the
+    /// class body stays under the type-body-length lint threshold.
+    var playerPlaybackStats: PlayerPlaybackStats {
+        let item = player.currentItem
+        let videoTrack = item?.asset.tracks(withMediaType: .video).first
+
+        var videoWidth: Double?
+        var videoHeight: Double?
+        var frameRate: Double?
+        var codec: String?
+        var bitrateBps: Int?
+        if let videoTrack {
+            let size = videoTrack.naturalSize.applying(videoTrack.preferredTransform)
+            videoWidth = abs(size.width)
+            videoHeight = abs(size.height)
+            if videoTrack.nominalFrameRate > 0 {
+                frameRate = Double(videoTrack.nominalFrameRate)
+            }
+            if let rawDescription = videoTrack.formatDescriptions.first {
+                // Contractually a CMFormatDescription; current SDKs surface
+                // `formatDescriptions` as [Any] and reject conditional casts.
+                // swiftlint:disable:next force_cast
+                let description = rawDescription as! CMFormatDescription
+                switch CMFormatDescriptionGetMediaSubType(description) {
+                case 0x6176_6331: codec = "H.264"  // 'avc1'
+                case 0x6876_6331: codec = "HEVC"  // 'hvc1'
+                case 0x6865_7631: codec = "HEVC"  // 'hev1'
+                case 0x7670_3039: codec = "VP9"  // 'vp09'
+                case 0x6176_3031: codec = "AV1"  // 'av01'
+                case let subtype:
+                    let bytes: [UInt8] = [
+                        UInt8((subtype >> 24) & 0xFF), UInt8((subtype >> 16) & 0xFF),
+                        UInt8((subtype >> 8) & 0xFF), UInt8(subtype & 0xFF),
+                    ]
+                    if bytes.allSatisfy({ $0 >= 32 && $0 <= 126 }) {
+                        codec = String(bytes: bytes, encoding: .utf8)
+                    }
+                }
+            }
+            if videoTrack.estimatedDataRate > 0 {
+                bitrateBps = Int(videoTrack.estimatedDataRate)
+            }
+        }
+
+        var bufferDuration: TimeInterval?
+        if let item {
+            let now = item.currentTime().seconds
+            if now.isFinite {
+                for value in item.loadedTimeRanges {
+                    let range = value.timeRangeValue
+                    let rangeStart = range.start.seconds
+                    let rangeEnd = range.end.seconds
+                    if rangeStart.isFinite, rangeEnd.isFinite, now >= rangeStart, now <= rangeEnd {
+                        bufferDuration = rangeEnd - now
+                        break
+                    }
+                }
+            }
+        }
+
+        let playerState: PlayerPlaybackStats.PlayerState
+        if item == nil {
+            playerState = .unknown
+        } else if videoEnded {
+            playerState = .ended
+        } else {
+            switch player.timeControlStatus {
+            case .playing: playerState = .playing
+            case .paused: playerState = .paused
+            case .waitingToPlayAtSpecifiedRate: playerState = .waiting
+            @unknown default: playerState = .unknown
+            }
+        }
+
+        return PlayerPlaybackStats.make(
+            from: PlayerPlaybackStats.Input(
+                videoId: playerInfo?.video.id ?? currentVideo?.id ?? "",
+                playerState: playerState,
+                currentTime: currentTime,
+                duration: duration > 0 ? duration : nil,
+                isLive: currentVideo?.isLive ?? playerInfo?.video.isLive ?? false,
+                videoWidth: videoWidth,
+                videoHeight: videoHeight,
+                frameRate: frameRate,
+                codec: codec,
+                bitrateBps: bitrateBps,
+                bufferDuration: bufferDuration,
+                playbackRate: settings.playbackSpeed,
+                sponsorSegmentCount: sponsorSegments.count))
     }
 }
 
