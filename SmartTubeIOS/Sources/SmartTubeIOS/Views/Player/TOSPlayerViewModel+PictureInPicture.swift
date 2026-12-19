@@ -101,6 +101,10 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// Called on the main actor when `isActive` changes; the view model mirrors it
     /// into its observable `isPictureInPictureActive` property.
     var onActiveChange: (@MainActor (Bool) -> Void)?
+    /// Called on the main actor when the embed document (re)loads (the bridge
+    /// "ready" path), so the view model can clear JS PiP flags that belonged to
+    /// the previous document — no listener survives a reload to report the exit.
+    var onEmbedDocumentReloaded: (@MainActor () -> Void)?
     /// Called on the main actor to set/clear `window.__tufeinPiPHold` in the embed
     /// iframe. This is the *visibility* hold only: it is armed early (while PiP
     /// auto-start is armed, before the app backgrounds) so YouTube's page already
@@ -137,8 +141,11 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// Clears the visibility-hold dedupe cache after the embed document reloads, so
     /// the next `setVisibilityHold` re-applies `window.__tufeinPiPHold` in the new
     /// iframe (called from the bridge "ready" handler before `syncAutoStart()`).
+    /// Also notifies the view model so stale JS PiP flags from the previous
+    /// document are cleared (see `onEmbedDocumentReloaded`).
     func invalidateVisibilityHoldCache() {
         lastRequestedVisibilityHold = nil
+        onEmbedDocumentReloaded?()
     }
 
     init(webView: WKWebView) {
@@ -737,6 +744,9 @@ extension TOSPlayerViewModel {
         newController.onVisibilityHoldChange = { [weak self] hold in
             self?.applyPageVisibilityHold(hold)
         }
+        newController.onEmbedDocumentReloaded = { [weak self] in
+            self?.handleEmbedDocumentReloadedForPictureInPicture()
+        }
         newController.onChromeHiddenChange = { [weak self] hidden in
             self?.applyPageChromeHidden(hidden)
         }
@@ -804,9 +814,29 @@ extension TOSPlayerViewModel {
     /// Called from WebBridge `pipChange` messages emitted by stateDetectionJS's
     /// enterpictureinpicture / leavepictureinpicture / webkitpresentationmodechanged
     /// listeners. Accepts "enter"/"exit" plus legacy presentation-mode values.
+    ///
+    /// The page installs BOTH the standard and the webkit listener, so one real
+    /// transition can be reported twice. `TOSJSPiPSessionReducer` collapses a
+    /// duplicate to `.none`: no state churn, no second AVKit stop/disarm, and no
+    /// duplicate `[pip]` log line for a single transition.
     func handlePictureInPictureModeChange(_ mode: String) {
         let normalized = mode.lowercased()
+        let event: TOSJSPiPSessionEvent
         if normalized == "enter" || normalized == "picture-in-picture" {
+            event = .enter
+        } else if normalized == "exit" || normalized == "inline" {
+            event = .exit
+        } else {
+            tosPiPLog.notice("[pip] js-active event — unknown mode=\(mode, privacy: .public)")
+            return
+        }
+        let current = TOSJSPiPSessionReducer.state(
+            isActive: isJavaScriptPictureInPictureActive,
+            isPending: isJavaScriptPictureInPicturePending)
+        switch TOSJSPiPSessionReducer.transition(from: current, event: event).action {
+        case .none:
+            return
+        case .enteredJS:
             jsPictureInPictureAttempt &+= 1
             jsPictureInPictureFallbackTask?.cancel()
             jsPictureInPictureFallbackTask = nil
@@ -825,7 +855,7 @@ extension TOSPlayerViewModel {
                 // subsequently enters the background.
                 pictureInPictureController?.disarmPreparedController()
             }
-        } else if normalized == "exit" || normalized == "inline" {
+        case .exitedJS:
             isJavaScriptPictureInPictureActive = false
             isJavaScriptPictureInPicturePending = false
             isPictureInPictureActive = pictureInPictureController?.isActive ?? false
@@ -833,15 +863,48 @@ extension TOSPlayerViewModel {
             // Re-arm the video-call controller for background auto-PiP if playback
             // is still active (it was disarmed while JS PiP was in control).
             syncAutoStart()
-        } else {
-            tosPiPLog.notice("[pip] js-active event — unknown mode=\(mode, privacy: .public)")
+        case .clearedStaleOnReload:
+            // Unreachable: enter/exit events never clear stale state (reloads do).
+            return
         }
+    }
+
+    /// Called by the AVKit controller when the embed document (re)loads — the
+    /// bridge "ready" path invalidates the visibility-hold cache for exactly
+    /// this moment. A JS PiP session belongs to the document that entered it:
+    /// after a reload (e.g. the stuck-buffering `location.reload()` recovery) no
+    /// listener survives to report `leavepictureinpicture`, so the JS flags
+    /// would stay set forever — `syncAutoStart` would never re-prepare the AVKit
+    /// controller (killing background auto-PiP) and the PiP button would stay
+    /// stuck treating every tap as an exit. Clear the stale flags here; the
+    /// caller ("ready") immediately re-runs `syncAutoStart()`. No-op while the
+    /// AVKit transplant owns the web view (a reload must not fight PiP).
+    func handleEmbedDocumentReloadedForPictureInPicture() {
+        let current = TOSJSPiPSessionReducer.state(
+            isActive: isJavaScriptPictureInPictureActive,
+            isPending: isJavaScriptPictureInPicturePending)
+        guard
+            TOSJSPiPSessionReducer.transition(from: current, event: .documentReloaded).action
+                == .clearedStaleOnReload
+        else { return }
+        guard !(pictureInPictureController?.isActiveOrStarting ?? false) else { return }
+        jsPictureInPictureAttempt &+= 1
+        jsPictureInPictureFallbackTask?.cancel()
+        jsPictureInPictureFallbackTask = nil
+        isJavaScriptPictureInPicturePending = false
+        isJavaScriptPictureInPictureActive = false
+        isPictureInPictureActive = false
+        tosPiPLog.notice(
+            "[pip] embed document reloaded — cleared stale JS PiP state \(String(describing: current), privacy: .public)"
+        )
     }
 
     /// Called from WebBridge when the JS requestPictureInPicture() promise rejects.
     func handleJSPiPEnterFailed(_ message: String) {
-        tosPiPLog.notice("[pip] js-enter failed — \(message, privacy: .public)")
+        // Guard first: a rejection landing after the attempt was already
+        // superseded (entered/exited/cancelled) is stale noise, not a failure.
         guard isJavaScriptPictureInPicturePending else { return }
+        tosPiPLog.notice("[pip] js-enter failed — \(message, privacy: .public)")
         jsPictureInPictureAttempt &+= 1
         jsPictureInPictureFallbackTask?.cancel()
         jsPictureInPictureFallbackTask = nil
@@ -898,9 +961,8 @@ extension TOSPlayerViewModel {
     }
 
     private func handleJSPiPEnterResult(_ result: String, attempt: Int) {
-        tosPiPLog.notice(
-            "[pip] js-enter result handled=\(result, privacy: .public) attempt=\(attempt, privacy: .public)"
-        )
+        // The eval result itself is already logged once by
+        // `evalPictureInPictureResult`; do not log it again here.
         guard attempt == jsPictureInPictureAttempt, isJavaScriptPictureInPicturePending else { return }
         let normalized = result.lowercased()
         if normalized == "already" {
@@ -946,19 +1008,39 @@ extension TOSPlayerViewModel {
     /// uses AVKit only so there is never a double PiP session.
     func preparePictureInPictureForBackground() {
         guard settings.pipEnabled else { return }
+        // A JS enter still pending (PiP button tapped moments before Home) must
+        // not block background auto-PiP: per the device evidence above, a JS
+        // request issued during the background transition enters and immediately
+        // exits, and the pending flag would otherwise skip AVKit preparation
+        // entirely. Cancel the pending attempt (same teardown as
+        // `exitPictureInPictureIfActive`) and fall through to the AVKit path,
+        // which auto-starts reliably from the prepared video-call controller.
+        if isJavaScriptPictureInPicturePending, !isJavaScriptPictureInPictureActive,
+            !(pictureInPictureController?.isActiveOrStarting ?? false)
+        {
+            jsPictureInPictureAttempt &+= 1
+            jsPictureInPictureFallbackTask?.cancel()
+            jsPictureInPictureFallbackTask = nil
+            isJavaScriptPictureInPicturePending = false
+            tosPiPLog.notice(
+                "[pip] willResignActive — cancelled pending JS PiP enter, preparing AVKit auto-PiP instead")
+        }
         guard !isPictureInPictureActiveOrStarting else { return }
         guard isReady, embedFrameInfo != nil else {
             tosPiPLog.notice("[pip] willResignActive — skipped, player not ready")
             return
         }
         guard playerState == .playing || playerState == .buffering else { return }
-        didAutoEnterPictureInPicture = true
         let controller = pictureInPictureControllerIfNeeded()
         controller.prepare()
         controller.setAutoStart(false)
         controller.setVisibilityHold(true)
+        // Arm the auto-enter flag only when a controller is actually prepared, so
+        // the didBecomeActive log does not claim auto-PiP was armed after a
+        // prepare() guard (no window / zero bounds) silently no-opped.
+        didAutoEnterPictureInPicture = controller.controller != nil
         tosPiPLog.notice(
-            "[pip] willResignActive — preparing AVKit video-call PiP (possible=\(controller.isPossible, privacy: .public))"
+            "[pip] willResignActive — preparing AVKit video-call PiP (prepared=\(controller.controller != nil, privacy: .public) possible=\(controller.isPossible, privacy: .public))"
         )
     }
 
@@ -1079,3 +1161,81 @@ extension TOSPlayerViewModel {
     }
 }
 #endif  // os(iOS)
+
+// MARK: - JS PiP session reducer (pure, cross-platform)
+//
+// The JavaScript PiP session (primary manual path) as a pure state machine so
+// its transition rules are unit-testable without a WKWebView or iOS. Kept
+// outside `#if os(iOS)` on purpose: `swift test` builds for macOS, where the
+// AVKit controller above does not exist.
+//
+// Why a reducer: stateDetectionJS reports one real PiP transition through up
+// to two listeners (standard `enterpictureinpicture`/`leavepictureinpicture`
+// AND legacy `webkitpresentationmodechanged`), and a document reload destroys
+// the listeners without reporting the exit. The reducer collapses duplicates
+// to `.none` (no state churn, no duplicate `[pip]` log) and treats a reload
+// while pending/active as stale state to clear, instead of a stuck flag.
+
+/// Session phase of the JS (WebKit) PiP path, derived from the view model's
+/// `isJavaScriptPictureInPictureActive` / `isJavaScriptPictureInPicturePending`.
+enum TOSJSPiPSessionState: Equatable {
+    case inactive
+    case pending
+    case active
+}
+
+/// Events that can move the JS PiP session.
+enum TOSJSPiPSessionEvent: Equatable {
+    /// Bridge `pipChange` enter (standard or legacy presentation mode).
+    case enter
+    /// Bridge `pipChange` exit (standard or legacy presentation mode).
+    case exit
+    /// The embed document was replaced; any session belonged to the old document.
+    case documentReloaded
+}
+
+/// What the view model must do for a transition.
+enum TOSJSPiPSessionAction: Equatable {
+    /// Duplicate event (already in the target phase): change nothing, log nothing.
+    case none
+    /// Became active: stop/disarm the AVKit fallback so only one PiP window exists.
+    case enteredJS
+    /// Became inactive from pending/active: mirror AVKit activity, re-arm auto-PiP.
+    case exitedJS
+    /// Reload killed the session's document: clear the stale JS flags.
+    case clearedStaleOnReload
+}
+
+enum TOSJSPiPSessionReducer {
+    /// Maps the view model's two JS flags onto a session phase. Active wins if
+    /// both happen to be set (defensive; production sets pending=false on enter).
+    static func state(isActive: Bool, isPending: Bool) -> TOSJSPiPSessionState {
+        if isActive { return .active }
+        if isPending { return .pending }
+        return .inactive
+    }
+
+    /// The transition table:
+    /// - enter: inactive/pending → active (`.enteredJS`); active → `.none` (duplicate report)
+    /// - exit: pending/active → inactive (`.exitedJS`); inactive → `.none` (duplicate report)
+    /// - documentReloaded: pending/active → inactive (`.clearedStaleOnReload`); inactive → `.none`
+    static func transition(
+        from state: TOSJSPiPSessionState,
+        event: TOSJSPiPSessionEvent
+    ) -> (newState: TOSJSPiPSessionState, action: TOSJSPiPSessionAction) {
+        switch (state, event) {
+        case (.active, .enter):
+            return (.active, .none)
+        case (_, .enter):
+            return (.active, .enteredJS)
+        case (.inactive, .exit):
+            return (.inactive, .none)
+        case (_, .exit):
+            return (.inactive, .exitedJS)
+        case (.inactive, .documentReloaded):
+            return (.inactive, .none)
+        case (_, .documentReloaded):
+            return (.inactive, .clearedStaleOnReload)
+        }
+    }
+}
