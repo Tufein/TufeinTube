@@ -50,13 +50,13 @@ bevat daarnaast een **native macOS 14+ target** (géén Mac Catalyst; compile-ch
 `just build-macos`) en het upstream tvOS-target (`just build-tvos`); die targets blijven
 compileren maar horen niet bij de persoonlijke TufeinTube iPhone-zip/flow.
 
-Dit pakket is hier **niet** met Xcode gebouwd (dat kan alleen op je Mac). Er is in
-deze fork niets gewijzigd aan `project.pbxproj` of `.xcworkspace`. Let op: in
-`project.pbxproj` staat `MARKETING_VERSION` nog op **5.6** (build 24), terwijl
-TufeinTube 1.2.x gebruikt. Die versiebump (5.6 → 1.2.1) moet in **Xcode UI** gebeuren —
-agents mogen `project.pbxproj` niet aanpassen. `SmartTubeApp/Config/Base.xcconfig` is
-**niet** aan het project gekoppeld (en bevat nog oude waarden 5.1/3); aanpassingen daar
-hebben geen effect. Zie [`docs/how-to/release.md`](docs/how-to/release.md).
+Dit pakket is hier **niet** met Xcode gebouwd (dat kan alleen op je Mac). Let op:
+in `project.pbxproj` staat `MARKETING_VERSION` inmiddels op **1.2.2** (build 25) —
+de bump van upstream 5.6/24 naar 1.2.2/25 is door de maintainer in de **Xcode UI**
+gedaan (agents mogen `project.pbxproj` niet aanpassen; volgende bumps horen daar
+ook thuis). `SmartTubeApp/Config/Base.xcconfig` bevat dezelfde waarden (1.2.2/25),
+maar is **niet** aan het project gekoppeld; aanpassingen daar hebben geen effect.
+Zie [`docs/how-to/release.md`](docs/how-to/release.md).
 
 ## Snelste route met een gratis Personal Team
 
@@ -258,10 +258,10 @@ je verwijdert ze uit de Embed-fasen zoals in de snelste route (stap c).
 
 Let op: de `.xcconfig`-bestanden in `SmartTubeApp/Config/` worden door dit
 Xcode-project **niet** gebruikt. Vul daar geen Team-ID in en verwacht er geen
-effect van; signing stel je in Xcode zelf in. Ook de versiebump van 5.6 naar 1.2.1
-gebeurt in Xcode UI (target **SmartTube** → General/Identity); agents kunnen
-`project.pbxproj` niet aanpassen en `Base.xcconfig` (met oude waarden 5.1/3) is niet
-gekoppeld.
+effect van; signing stel je in Xcode zelf in. De versiebump naar 1.2.2 (build 25)
+is al gedaan; verdere bumps gebeuren in Xcode UI (target **SmartTube** →
+General/Identity); agents kunnen `project.pbxproj` niet aanpassen en
+`Base.xcconfig` (1.2.2/25, maar niet gekoppeld) heeft geen effect.
 
 ## Stap 4: bundle-ID's (vooral interessant bij een betaald account)
 
@@ -343,7 +343,7 @@ Google of het upstream SmartTube-project.
   of de app vers installeren) én dat er een `GoogleService-Info.plist` in
   `SmartTubeApp/SmartTubeApp/` ligt. Zet je analytics bewust aan, dan heb je een
   echte plist van een Firebase-project met jouw bundle-id nodig.
-- **Versie staat nog op 5.6 in plaats van 1.2.1** → pas `MARKETING_VERSION` en
-  `CURRENT_PROJECT_VERSION` aan in Xcode UI (target SmartTube → General/Identity);
+- **Versie in de app is niet 1.2.2 (build 25)** → controleer in Xcode UI (target
+  SmartTube → General/Identity) dat Version op 1.2.2 en Build op 25 (of hoger) staan;
   `project.pbxproj` mag niet met de hand worden bewerkt en `Base.xcconfig` is niet
   gekoppeld.

@@ -1,4 +1,4 @@
-> status: current (2026-12-16)
+> status: current (2026-12-19)
 
 # How to cut a release
 
@@ -11,29 +11,38 @@ is an upstream helper and not part of this checklist.
 
 ## 1. Bump the version (maintainer, in Xcode UI)
 
-The Xcode project currently still has upstream values in
-`SmartTubeApp/SmartTubeApp.xcodeproj/project.pbxproj`:
+The Xcode project currently has the TufeinTube values in
+`SmartTubeApp/SmartTubeApp.xcodeproj/project.pbxproj` (project-level Debug and
+Release configurations; the **SmartTube** app target adds its own
+`CURRENT_PROJECT_VERSION`):
 
-- `MARKETING_VERSION = 5.6`
-- `CURRENT_PROJECT_VERSION = 24`
+- `MARKETING_VERSION = 1.2.2`
+- `CURRENT_PROJECT_VERSION = 25`
 
-The TufeinTube target is `1.2.1` (build number to be bumped monotonically). **Agents cannot
-edit `project.pbxproj`** (the repository hook blocks it, and hand-editing it is against the
-project rules), so the maintainer must change these in Xcode's target editor:
+That bump (upstream `5.6`/`24` → `1.2.2`/`25`) is done. For the next release, bump
+from there — next version above `1.2.2`, build above `25`, monotonically. **Agents
+cannot edit `project.pbxproj`** (the repository hook blocks it, and hand-editing it
+is against the project rules), so the maintainer must change these in Xcode's
+target editor:
 
 1. Open `SmartTube.xcworkspace`, select the **SmartTube** target → **General** (or
-   Identity and Type in the File Inspector), set **Version** to `1.2.1` and increment
-   **Build**.
+   Identity and Type in the File Inspector), set **Version** to the next version
+   (above `1.2.2`) and increment **Build** above `25`.
 2. Check the other shipped targets (`Smart Tube`, extensions/widget if you ship them)
-   and align their version/build if needed.
+   and align their version/build if needed. (They normally have no
+   `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` of their own and inherit the
+   project-level values; the embedded extensions show the same version/build as the
+   app.)
 3. `SmartTubeApp/Config/Base.xcconfig` is **not wired into the project** — the project
-   has no `.xcconfig` file reference, so editing `Base.xcconfig` (which still says
-   `MARKETING_VERSION = 5.1` / `CURRENT_PROJECT_VERSION = 3`) has no effect. Do not rely
-   on it as a version source until the maintainer wires it in Xcode and removes the
-   hardcoded pbxproj values.
+   has no `.xcconfig` file reference and no target has a base configuration, so
+   editing `Base.xcconfig` (currently aligned to `1.2.2`/`25`) has no effect. Do not
+   rely on it as a version source until the maintainer wires it in Xcode and removes
+   the hardcoded pbxproj values.
 4. The About screen reads `CFBundleShortVersionString` from the built app's Info.plist
-   (`MARKETING_VERSION`), so verify the built app shows `1.2.1`. Update
-   `TUFEIN-RELEASE-NOTES.md` and any README/roadmap version references to match.
+   (`MARKETING_VERSION`), so verify the built app shows the new version (e.g. after
+   `just build`, check `CFBundleShortVersionString`/`CFBundleVersion` in the built
+   `SmartTube.app/Info.plist` with `plutil -p`). Update `TUFEIN-RELEASE-NOTES.md` and
+   any README/roadmap version references to match.
 
 ## 2. Changelog
 
@@ -60,13 +69,13 @@ deliberately with `just lint-baseline` only when accepting existing violations.
 ## 4. Reproducible source zip
 
 ```bash
-scripts/release_zip.sh 1.2.1
+scripts/release_zip.sh <version>   # e.g. 1.2.2 for the current version; use the version being cut
 ```
 
 - Requires the release changes to be **committed** — the script runs `git archive HEAD`
   (it warns if tracked files have uncommitted changes, and untracked files are never
   included).
-- Output defaults to `releases/TufeinTube-1.2.1.zip` (the `releases/` directory is
+- Output defaults to `releases/TufeinTube-<version>.zip` (the `releases/` directory is
   gitignored); override with `ZIP_OUT=/path/file.zip` or `VERSION=...`.
 - `git archive` makes the archive deterministic for a given commit (fixed entry order,
   timestamps, and permissions). It automatically excludes `.git`, ignored files such as
@@ -81,11 +90,11 @@ scripts/release_zip.sh 1.2.1
 ## 5. Tag and publish
 
 ```bash
-git tag -a v1.2.1 -m "TufeinTube 1.2.1"
+git tag -a v<version> -m "TufeinTube <version>"
 git push origin main --tags
 ```
 
-Attach `releases/TufeinTube-1.2.1.zip` (and/or the source tag) to the GitHub release.
+Attach `releases/TufeinTube-<version>.zip` (and/or the source tag) to the GitHub release.
 Because TufeinTube is GPL-3.0, the corresponding source (this repository at the tag,
 plus upstream SmartTubeIOS attribution and `THIRD_PARTY_NOTICES.md` / `LICENSE`) must
 remain publicly available with any distributed build. If you publish a compiled app

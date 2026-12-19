@@ -128,8 +128,8 @@ not on the App Store or TestFlight.
 - **App Group:** entitlements stay off for Personal Team signing; widgets use their
   empty/deep-link fallback and Share/Siri use URL handoff when the shared container is
   unavailable.
-- **Version:** the project settings now carry `MARKETING_VERSION = 1.2.2`, build 25
-  (bumped from the upstream 5.6); tagging remains a maintainer step in Xcode UI (see
+- **Version:** project settings carry `MARKETING_VERSION = 1.2.2` / build 25
+  (bumped from upstream `5.6`/`24`); further bumps are maintainer steps in Xcode UI (see
   [`docs/how-to/release.md`](docs/how-to/release.md)).
 
 ### Platforms
@@ -189,9 +189,10 @@ open SmartTube.xcworkspace
   replace it with a real file from your own Firebase project only if you opt in to
   Crashlytics.
 - Signing is configured in Xcode, not in `SmartTubeApp/Config/*.xcconfig`: those files are
-  not wired into the project, so editing `Base.xcconfig` has no effect (it also still
-  contains upstream-stale values). Agents must not hand-edit `project.pbxproj`; maintainers
-  bump versions in Xcode's target editor (see [`docs/how-to/release.md`](docs/how-to/release.md)).
+  not wired into the project, so editing `Base.xcconfig` has no effect (its values are
+  aligned to `1.2.2`/`25`, but it is not a version source). Agents must not hand-edit
+  `project.pbxproj`; maintainers bump versions in Xcode's target editor (see
+  [`docs/how-to/release.md`](docs/how-to/release.md)).
 
 ### Commands
 
@@ -203,7 +204,7 @@ just build                 # iOS Simulator build (no signing)
 just build-macos           # native macOS build (no signing)
 just build-tvos            # tvOS Simulator build (no signing)
 just ci                    # secrets + doc links + format + lint + unit tests
-scripts/release_zip.sh 1.2.1   # reproducible source zip in releases/
+scripts/release_zip.sh 1.2.2   # reproducible source zip in releases/ (current version)
 ```
 
 See [`docs/how-to/run-tests.md`](docs/how-to/run-tests.md) and
