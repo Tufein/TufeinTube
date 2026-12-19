@@ -56,8 +56,11 @@ extension ShortsPlayerView {
     private var overlayStack: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                // Back = the labelled equivalent of the W7 top-zone
+                // swipe-down dismiss; both go through dismissShortsPlayer()
+                // (Navigation) so stop/save-progress semantics match exactly.
                 Button {
-                    dismiss()
+                    dismissShortsPlayer()
                 } label: {
                     Image(systemName: AppSymbol.chevronLeft)
                         .font(.title2)
@@ -251,6 +254,12 @@ extension ShortsPlayerView {
     #if !os(tvOS)
     private var overlaySwipeGesture: some Gesture {
         DragGesture(minimumDistance: 50, coordinateSpace: .global)
+            // A new drag clears any dismiss latch left by the previous one
+            // (the window-level top-zone observer clears it on iOS; this
+            // covers the overlay-only path, e.g. macOS). Safe mid-drag:
+            // dismiss latches are only set at lift-off, after the last
+            // changed event of a drag.
+            .onChanged { _ in topZoneDismissLatched = false }
             .onEnded { value in
                 guard !isTransitioning else { return }
                 let dy = value.translation.height
@@ -270,7 +279,31 @@ extension ShortsPlayerView {
                         }
                     }
                 } else {
-                    if let prev = ShortsNavigation.targetIndex(
+                    // W7 top-zone swipe-down: a downward drag starting in the
+                    // top zone past the dismiss threshold dismisses (same
+                    // back-button path) instead of paging to the previous
+                    // Short or loading more at the start. The latched/armed
+                    // check covers the window observer's velocity decision;
+                    // the startLocation check covers this gesture on its own
+                    // (and macOS, which has no window pan). Sub-threshold
+                    // top-zone drags keep the legacy outcome below.
+                    let containerHeight = shortsContainerHeight
+                    let armedDismiss =
+                        topZoneDismissLatched
+                        || (topZoneStartY.map {
+                            ShortsSwipeDownDismissPolicy.shouldDismiss(
+                                startY: $0, translationY: dy,
+                                translationX: value.translation.width,
+                                velocityY: topZoneVelocityY, containerHeight: containerHeight)
+                        } ?? false)
+                    let startZoneDismiss = ShortsSwipeDownDismissPolicy.shouldDismiss(
+                        startY: value.startLocation.y, translationY: dy,
+                        translationX: value.translation.width, velocityY: 0,
+                        containerHeight: containerHeight)
+                    if armedDismiss || startZoneDismiss {
+                        topZoneDismissLatched = true
+                        dismissShortsPlayer()
+                    } else if let prev = ShortsNavigation.targetIndex(
                         vertical: 100, horizontal: 0,
                         current: currentIndex, count: videos.count
                     ) {

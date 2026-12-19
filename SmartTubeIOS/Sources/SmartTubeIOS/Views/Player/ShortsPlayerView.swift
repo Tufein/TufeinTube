@@ -32,6 +32,16 @@ public struct ShortsPlayerView: View {
     @Environment(SettingsStore.self) var store
     @Environment(AuthService.self) var authService
     @State var slideOffset: CGFloat = 0
+    /// W7 top-zone swipe-down state: start Y (window coords) of the in-flight
+    /// pan when it began in the top zone, its latest translation/velocity,
+    /// and a latch set when any callback for the current touch decides to
+    /// dismiss — the sibling paging callbacks check it before paging, so
+    /// callback ordering between recognizers cannot flip the outcome.
+    @State var topZoneStartY: CGFloat?
+    @State var topZoneTranslationX: CGFloat = 0
+    @State var topZoneTranslationY: CGFloat = 0
+    @State var topZoneVelocityY: CGFloat = 0
+    @State var topZoneDismissLatched = false
     @State var isTransitioning = false
     @State var isFetchingMore = false
     /// Feedback alert for "Report Incorrect Segment" (PL-07) on either SponsorBlock toast.
@@ -105,8 +115,49 @@ public struct ShortsPlayerView: View {
                 // UIPanGestureRecognizer at the UIKit level so it fires even when
                 // AVPlayerViewController is absorbing touches below.
                 #if os(iOS)
+                // W7 top-zone drag observer: records where a pan started and
+                // its translation/velocity, so a strong downward drag from
+                // the top zone can dismiss instead of paging (see
+                // ShortsSwipeDownDismissPolicy). Passthrough like the paging
+                // overlay below and registered first, so its began/changed
+                // callbacks arm the state before the paging recognizer acts,
+                // and its ended callback can latch a dismiss decision.
+                ShortsTopZonePanOverlay(
+                    onBegan: { startY in
+                        topZoneDismissLatched = false
+                        topZoneTranslationX = 0
+                        topZoneTranslationY = 0
+                        topZoneVelocityY = 0
+                        topZoneStartY =
+                            ShortsSwipeDownDismissPolicy.isInTopZone(
+                                startY: startY, containerHeight: UIScreen.main.bounds.height)
+                            ? startY : nil
+                    },
+                    onChanged: { ty, tx, vy in
+                        guard topZoneStartY != nil, !isTransitioning else { return }
+                        topZoneTranslationY = ty
+                        topZoneTranslationX = tx
+                        topZoneVelocityY = vy
+                        slideOffset = ty
+                    },
+                    onEnded: { ty, tx, vy in
+                        guard let startY = topZoneStartY, !isTransitioning else { return }
+                        if ShortsSwipeDownDismissPolicy.shouldDismiss(
+                            startY: startY, translationY: ty, translationX: tx,
+                            velocityY: vy, containerHeight: UIScreen.main.bounds.height)
+                        {
+                            topZoneDismissLatched = true
+                            dismissShortsPlayer()
+                        }
+                    },
+                    onCancelled: {}
+                )
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
                 SwipeGestureOverlay(
                     onSwipeUp: {
+                        resetTopZoneDragState()
                         guard !isTransitioning else { return }
                         if let next = ShortsNavigation.targetIndex(
                             vertical: -100, horizontal: 0, current: currentIndex, count: videos.count)
@@ -122,7 +173,34 @@ public struct ShortsPlayerView: View {
                         }
                     },
                     onSwipeDown: {
+                        // W7: a downward drag that started in the top zone and
+                        // reached the dismiss threshold — or was latched by
+                        // the top-zone observer at lift-off — dismisses via
+                        // the back-button path instead of paging. Everything
+                        // else (including sub-threshold top-zone drags) falls
+                        // through to legacy previous / load-more-at-start.
+                        // The latch is kept (not cleared here) so the
+                        // simultaneous overlay DragGesture ending for the
+                        // same touch also sees the dismiss decision.
+                        let latched = topZoneDismissLatched
+                        let armedStartY = topZoneStartY
+                        let armedTranslationY = topZoneTranslationY
+                        let armedTranslationX = topZoneTranslationX
+                        let armedVelocityY = topZoneVelocityY
+                        resetTopZoneDragState(clearLatch: false)
                         guard !isTransitioning else { return }
+                        let topZoneShouldDismiss =
+                            armedStartY.map {
+                                ShortsSwipeDownDismissPolicy.shouldDismiss(
+                                    startY: $0, translationY: armedTranslationY,
+                                    translationX: armedTranslationX, velocityY: armedVelocityY,
+                                    containerHeight: UIScreen.main.bounds.height)
+                            } ?? false
+                        if latched || topZoneShouldDismiss {
+                            topZoneDismissLatched = true
+                            dismissShortsPlayer()
+                            return
+                        }
                         if let prev = ShortsNavigation.targetIndex(
                             vertical: 100, horizontal: 0, current: currentIndex, count: videos.count)
                         {
@@ -144,6 +222,14 @@ public struct ShortsPlayerView: View {
                     onTwoFingerTap: {},
                     onPanChanged: { dy in
                         guard !isTransitioning else { return }
+                        // Top-zone drag in flight: follow the finger 1:1 for
+                        // the dismiss interaction. If the drag ends below the
+                        // dismiss threshold this same offset is the paging
+                        // follow the transition then continues from.
+                        if topZoneStartY != nil {
+                            slideOffset = dy
+                            return
+                        }
                         let canGoUp =
                             ShortsNavigation.targetIndex(
                                 vertical: -100, horizontal: 0, current: currentIndex, count: videos.count) != nil
@@ -157,6 +243,10 @@ public struct ShortsPlayerView: View {
                         }
                     },
                     onSwipeCancelled: {
+                        // Cancelled drag (incl. below the paging threshold):
+                        // clear the top-zone state and spring back with no
+                        // paging or dismiss state change.
+                        resetTopZoneDragState()
                         DesignTokens.Motion.perform(
                             reduceMotion: reduceMotion,
                             animation: .spring(response: 0.3, dampingFraction: 0.7)
@@ -201,6 +291,9 @@ public struct ShortsPlayerView: View {
             // UIKit touches before this SwiftUI view sees them, so .onTapGesture here
             // would never fire — the window-level path is the only reliable one.
             .offset(y: slideOffset)
+            // Subtle shrink while a top-zone drag follows the finger;
+            // 1 (no scale) when idle or under Reduce Motion.
+            .scaleEffect(shortsTopZoneDismissScale)
             .background(Color.black.ignoresSafeArea())
             #if os(tvOS)
             // Siri Remote D-pad: up/down navigate prev/next short.
@@ -355,3 +448,73 @@ public struct ShortsPlayerView: View {
         vm.controlsVisible
     }
 }
+
+// MARK: - ShortsTopZonePanOverlay (W7)
+
+#if os(iOS)
+/// Passthrough window-level pan observer that reports where a pan started
+/// (window coordinates) plus its translation/velocity, so `ShortsPlayerView`
+/// can apply `ShortsSwipeDownDismissPolicy` without disturbing the existing
+/// paging recognizer in `SwipeGestureOverlay`, which reports only
+/// translation direction. Reuses `PassthroughGestureView` (hit-test nil,
+/// recognizers re-homed onto the window) and recognises simultaneously with
+/// every other recognizer, so taps, the back/loop/mute buttons, native embed
+/// controls, and the paging pan are unaffected — only the callbacks'
+/// dismissal decision changes.
+struct ShortsTopZonePanOverlay: UIViewRepresentable {
+    /// Start Y of the pan in window coordinates (touch-down Y).
+    var onBegan: (CGFloat) -> Void
+    var onChanged: (_ translationY: CGFloat, _ translationX: CGFloat, _ velocityY: CGFloat) -> Void
+    var onEnded: (_ translationY: CGFloat, _ translationX: CGFloat, _ velocityY: CGFloat) -> Void
+    var onCancelled: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> PassthroughGestureView {
+        let view = PassthroughGestureView()
+        view.backgroundColor = .clear
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.cancelsTouchesInView = false
+        pan.delegate = context.coordinator
+        view.managedGestureRecognizers = [pan]
+        return view
+    }
+
+    func updateUIView(_ uiView: PassthroughGestureView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: ShortsTopZonePanOverlay
+
+        init(_ parent: ShortsTopZonePanOverlay) { self.parent = parent }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool { true }
+
+        @MainActor @objc func handlePan(_ gr: UIPanGestureRecognizer) {
+            guard let view = gr.view else {
+                parent.onCancelled()
+                return
+            }
+            let t = gr.translation(in: view)
+            switch gr.state {
+            case .began:
+                // Back out the small translation already accrued so callers
+                // get the touch's starting Y, not its Y at recognition.
+                parent.onBegan(gr.location(in: nil).y - t.y)
+            case .changed:
+                parent.onChanged(t.y, t.x, gr.velocity(in: view).y)
+            case .ended:
+                parent.onEnded(t.y, t.x, gr.velocity(in: view).y)
+            case .cancelled, .failed:
+                parent.onCancelled()
+            default:
+                break
+            }
+        }
+    }
+}
+#endif

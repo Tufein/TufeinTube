@@ -5,7 +5,131 @@ import SwiftUI
 import UIKit
 #endif
 
+/// Pure decision logic for the W7 top-zone swipe-down-to-dismiss in Shorts.
+///
+/// Analysis of the existing gestures (see `ShortsPlayerView` /
+/// `ShortsPlayerView+Overlay`):
+/// - Vertical paging is the dominant Shorts gesture and is available from the
+///   whole surface: swipe up = next Short, swipe down = previous Short — or,
+///   at index 0, load-more-at-start (fetch and prepend older Shorts). It is
+///   driven by the window-level pan in `SwipeGestureOverlay` plus the
+///   simultaneous overlay `DragGesture` while playing.
+/// - A tap toggles play/pause; taps in the bottom ~12% while paused pass
+///   through to the native embed controls. The top bar holds the
+///   back/loop/mute buttons (back = the labelled dismiss equivalent).
+///
+/// Gating rule (safest correct): dismissal is claimed ONLY for a downward
+/// drag that *starts* in the top zone (top 12% of the surface, clamped to
+/// 64–128pt so the zone tracks the top bar on small/large screens) AND
+/// reaches the higher dismiss threshold (≥90pt translation or ≥800pt/s
+/// downward velocity, per the W7 roadmap §1). Sub-threshold top-zone drags
+/// keep the legacy paging outcome, and drags starting elsewhere are never
+/// affected — so every paging capability remains reachable from every
+/// index state (previous / load-more-at-start from a sub-threshold top
+/// drag or any drag below the zone). No index-based gating: the gesture's
+/// meaning must not depend on invisible index state; the same strong top
+/// pull dismisses consistently, while the remaining ~88% of the surface
+/// still pages exactly as before.
+enum ShortsSwipeDownDismissPolicy {
+
+    /// Roadmap §1 thresholds: releasing at or past either dismisses.
+    static let dismissTranslationThreshold: CGFloat = 90
+    static let dismissVelocityThreshold: CGFloat = 800
+
+    /// Top-zone height as a fraction of the container height, clamped so
+    /// the zone tracks the top bar (back button ends at roughly the top
+    /// 56pt) on both small and large screens.
+    static let topZoneFraction: CGFloat = 0.12
+    static let minTopZoneHeight: CGFloat = 64
+    static let maxTopZoneHeight: CGFloat = 128
+
+    /// Interactive-follow scale: at most this much shrinkage at (and past)
+    /// `fullFollowDistance` of downward follow.
+    static let maxScaleReduction: CGFloat = 0.08
+    static let fullFollowDistance: CGFloat = 300
+
+    static func topZoneHeight(containerHeight: CGFloat) -> CGFloat {
+        guard containerHeight > 0 else { return minTopZoneHeight }
+        return min(max(containerHeight * topZoneFraction, minTopZoneHeight), maxTopZoneHeight)
+    }
+
+    static func isInTopZone(startY: CGFloat, containerHeight: CGFloat) -> Bool {
+        guard startY >= 0 else { return false }
+        return startY <= topZoneHeight(containerHeight: containerHeight)
+    }
+
+    /// Whether a completed downward drag that started at `startY` should
+    /// dismiss the Shorts player instead of paging. Only a predominantly
+    /// vertical downward drag starting in the top zone can dismiss, and
+    /// only at the higher dismiss threshold; everything else falls through
+    /// to legacy paging (previous / load-more-at-start) unchanged.
+    static func shouldDismiss(
+        startY: CGFloat,
+        translationY: CGFloat,
+        translationX: CGFloat,
+        velocityY: CGFloat,
+        containerHeight: CGFloat
+    ) -> Bool {
+        guard isInTopZone(startY: startY, containerHeight: containerHeight),
+            translationY > 0,
+            translationY > abs(translationX)
+        else { return false }
+        return translationY >= dismissTranslationThreshold
+            || velocityY >= dismissVelocityThreshold
+    }
+
+    /// Interactive follow scale while a top-zone drag is in flight.
+    /// Reduce Motion disables the scale entirely (threshold-only dismissal).
+    static func followScale(translationY: CGFloat, reduceMotion: Bool) -> CGFloat {
+        guard !reduceMotion, translationY > 0 else { return 1 }
+        let progress = min(translationY / fullFollowDistance, 1)
+        return 1 - maxScaleReduction * progress
+    }
+}
+
 extension ShortsPlayerView {
+
+    // MARK: - Top-zone swipe-down dismiss (W7)
+
+    /// Dismisses the Shorts player back to the presenting tab — the exact
+    /// path the overlay's back button uses, so SwiftUI's `onDisappear`
+    /// fires `vm.stop()` (pause + `saveProgress()`) identically. No new
+    /// player instance is created and no standby/prewarm path is touched
+    /// (ADR-0008 stays in force).
+    func dismissShortsPlayer() {
+        dismiss()
+    }
+
+    /// Height of the surface the top-zone fraction is measured against.
+    var shortsContainerHeight: CGFloat {
+        #if os(iOS)
+        UIScreen.main.bounds.height
+        #else
+        800
+        #endif
+    }
+
+    /// Clears the in-flight top-zone drag state. The dismiss latch can be
+    /// kept across the sibling callbacks of the same touch (the window pan
+    /// and the simultaneous overlay `DragGesture` both end for one drag)
+    /// so a second callback cannot resurrect paging after a dismiss
+    /// decision; it is cleared at the next drag's start.
+    func resetTopZoneDragState(clearLatch: Bool = true) {
+        topZoneStartY = nil
+        topZoneTranslationX = 0
+        topZoneTranslationY = 0
+        topZoneVelocityY = 0
+        if clearLatch { topZoneDismissLatched = false }
+    }
+
+    /// Scale applied while a top-zone drag follows the finger; `1` unless
+    /// a top-zone drag is in flight. Reduce Motion forces `1` in the
+    /// policy, so there is no scale animation for those users.
+    var shortsTopZoneDismissScale: CGFloat {
+        guard topZoneStartY != nil else { return 1 }
+        return ShortsSwipeDownDismissPolicy.followScale(
+            translationY: topZoneTranslationY, reduceMotion: reduceMotion)
+    }
 
     // MARK: - Navigation
 
