@@ -408,6 +408,14 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let refreshButton = "settings.diagnostics.refreshButton"
         public static let clearCachesButton = "settings.diagnostics.clearCachesButton"
         public static let shareButton = "settings.diagnostics.shareButton"
+        public static let exportHistoryJSONButton = "settings.diagnostics.exportHistoryJSONButton"
+        public static let exportHistoryCSVButton = "settings.diagnostics.exportHistoryCSVButton"
+        public static let exportBackupButton = "settings.diagnostics.exportBackupButton"
+        public static let restoreBackupButton = "settings.diagnostics.restoreBackupButton"
+
+        public static func budgetRow(_ budget: String) -> String {
+            "settings.diagnostics.budget.\(budget)"
+        }
     }
 
     public enum WatchPage {

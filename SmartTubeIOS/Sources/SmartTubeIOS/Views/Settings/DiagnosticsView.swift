@@ -14,10 +14,6 @@ struct DiagnosticsView: View {
 
     // W11/W12 integrator: AccessibilityID.swift is owned by another wave agent;
     // move these literals into AccessibilityID.Diagnostics on integration.
-    private static let exportHistoryJSONButtonID = "settings.diagnostics.exportHistoryJSONButton"
-    private static let exportHistoryCSVButtonID = "settings.diagnostics.exportHistoryCSVButton"
-    private static let exportBackupButtonID = "settings.diagnostics.exportBackupButton"
-    private static let restoreBackupButtonID = "settings.diagnostics.restoreBackupButton"
 
     #if !os(tvOS)
     @State private var showHistoryExporter = false
@@ -173,7 +169,7 @@ struct DiagnosticsView: View {
                         ? "Export Watch History as JSON, unavailable because there is no local watch history"
                         : "Export Watch History as JSON"
                 )
-                .accessibilityIdentifier(Self.exportHistoryJSONButtonID)
+                .accessibilityIdentifier(AccessibilityID.Diagnostics.exportHistoryJSONButton)
                 Button {
                     prepareHistoryExport(format: .csv)
                 } label: {
@@ -185,7 +181,7 @@ struct DiagnosticsView: View {
                         ? "Export Watch History as CSV, unavailable because there is no local watch history"
                         : "Export Watch History as CSV"
                 )
-                .accessibilityIdentifier(Self.exportHistoryCSVButtonID)
+                .accessibilityIdentifier(AccessibilityID.Diagnostics.exportHistoryCSVButton)
                 if let historyExportError {
                     Text(historyExportError)
                         .font(DesignTokens.Typography.footnote)
@@ -209,14 +205,14 @@ struct DiagnosticsView: View {
                     Label("Export Backup...", systemImage: AppSymbol.download)
                 }
                 .disabled(isBackupBusy)
-                .accessibilityIdentifier(Self.exportBackupButtonID)
+                .accessibilityIdentifier(AccessibilityID.Diagnostics.exportBackupButton)
                 Button {
                     showBackupImporter = true
                 } label: {
                     Label("Restore Backup...", systemImage: AppSymbol.arrowClockwise)
                 }
                 .disabled(isBackupBusy)
-                .accessibilityIdentifier(Self.restoreBackupButtonID)
+                .accessibilityIdentifier(AccessibilityID.Diagnostics.restoreBackupButton)
                 if isBackupBusy {
                     HStack(spacing: DesignTokens.Spacing.sm) {
                         ProgressView()
@@ -464,7 +460,7 @@ struct PerformanceBudgetRow: View {
                 .foregroundStyle(symbolColor)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("settings.diagnostics.budget.\(result.budget.rawValue)")
+        .accessibilityIdentifier(AccessibilityID.Diagnostics.budgetRow(result.budget.rawValue))
     }
 
     private var symbolName: String {
