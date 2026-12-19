@@ -665,21 +665,29 @@ final class TOSPlayerIOSUITests: XCTestCase {
             "tosPlayer.statsOverlay label must carry the 'Playback stats:' summary, got '\(overlay.label)'")
     }
 
-    // MARK: - W7 swipe-down to mini-player
+    // MARK: - W7 swipe-down to mini-player (W8 pop-up-first)
 
-    /// W7 (TUFEIN-W7-ROADMAP §1): a full swipe-down on the TOS player surface
-    /// minimizes it to the mini-player — the same end state the back-button
-    /// path reaches in testTOSPlayerIOSStopsOnClose (`tosPlayer.miniPlayerBar`).
-    /// Follows that test's open pattern: stateLabel appeared, then wait for
+    /// W8 (TUFEIN-W8-ROADMAP §1): a full swipe-down on the TOS player surface
+    /// is now pop-up-first — it attempts to start the Picture-in-Picture
+    /// pop-up, falling back to the mini-player only when PiP cannot start
+    /// (the same fallback end state the back-button path reaches in
+    /// testTOSPlayerIOSStopsOnClose, `tosPlayer.miniPlayerBar`). Follows
+    /// that test's open pattern: stateLabel appeared, then wait for
     /// "playing" before gesturing (tapping while paused calls vm.play()).
     /// The player surface isn't accessibility-exposed (see the landscape-lock
     /// test), so the swipe targets the app element — window centre is the
     /// player surface. Per this file's skip doctrine, once the TOS player is
-    /// up a missing mini-player bar is a FAILURE below, not a skip.
+    /// up neither outcome appearing is a FAILURE below, not a skip:
+    /// pre-player unreachable (no cards / no stateLabel / never "playing")
+    /// stays a skip, above. Simulator honesty: the simulator cannot run
+    /// PiP, so the expected outcome here is the mini-player fallback; on a
+    /// PiP-capable device the primary outcome is `tosPlayer.pipButton`
+    /// reporting accessibility value "Active". EITHER outcome passes.
     /// Expand-back is intentionally not exercised here: the expand identifier
     /// (`tosPlayer.miniPlayer.expandButton`) is not used anywhere in this
     /// file yet; the tap-to-expand round-trip is covered for AVPlayer in
-    /// PlayerAndMiniPlayerUITests.
+    /// PlayerAndMiniPlayerUITests, and a PiP-active outcome restores via
+    /// the system PiP window, which the simulator cannot exercise.
     func testTOSPlayerSwipeDownMinimizesToMiniPlayer() throws {
         launchApp()
         guard let cards = waitForVideoCards() else {
@@ -698,11 +706,16 @@ final class TOSPlayerIOSUITests: XCTestCase {
 
         app.swipeDown()
 
-        let miniBar = app.descendants(matching: .any)
-            .matching(identifier: "tosPlayer.miniPlayerBar").firstMatch
+        let popupOrMini = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format:
+                    "identifier == 'tosPlayer.miniPlayerBar' OR (identifier == 'tosPlayer.pipButton' AND value == 'Active')"
+            )
+        ).firstMatch
         XCTAssertTrue(
-            miniBar.waitForExistence(timeout: 10),
-            "tosPlayer.miniPlayerBar did not appear after swipe-down — W7 swipe-to-mini did not minimize the TOS player"
+            popupOrMini.waitForExistence(timeout: 10),
+            "Neither PiP pop-up active (tosPlayer.pipButton value 'Active') nor mini-player fallback "
+                + "(tosPlayer.miniPlayerBar) appeared after swipe-down — W8 pop-up-first swipe-down did not minimize the TOS player"
         )
     }
 }

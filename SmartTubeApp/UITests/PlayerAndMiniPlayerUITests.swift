@@ -539,35 +539,57 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
             "Wrong video loaded after seek-bar drag")
     }
 
-    // MARK: - W7 swipe-down to mini-player
+    // MARK: - W7 swipe-down to mini-player (W8 pop-up-first)
 
-    /// W7 (TUFEIN-W7-ROADMAP §1): a full swipe-down on the AVPlayer surface
-    /// minimizes to the in-app mini-player — the same end state tapping
-    /// `player.backButton` reaches via minimizePlayer(). Uses the file's
-    /// shared launch path (`--uitesting-disable-tos-player-on-ios`, class
-    /// setUp) and openPlayerFromHome(). Once the player is open a missing
-    /// mini-player is a FAILURE below, not a skip — the swipe is the
-    /// behaviour under test. Round-trip uses this file's existing
-    /// tap-to-expand idiom (testTappingMiniPlayerExpandsToFullScreen).
+    /// W8 (TUFEIN-W8-ROADMAP §1): a full swipe-down on the AVPlayer surface
+    /// is now pop-up-first — it attempts to start the Picture-in-Picture
+    /// pop-up, falling back to the in-app mini-player only when PiP cannot
+    /// start. The simulator cannot run PiP (and this file's shared launch
+    /// has no `--uitesting-enable-pip`, so no PiP controller/button may
+    /// exist at all), so the honest simulator expectation is the
+    /// mini-player fallback (`miniPlayer.bar`); on a PiP-capable device
+    /// the primary outcome is `player.pipButton` reporting accessibility
+    /// value "Active" (same identifier/value PlayerControlsUITests'
+    /// testPiPButtonStartsPiP uses). EITHER outcome passes. Preserves the
+    /// W7 skip doctrine: pre-player unreachable = skip
+    /// (openPlayerFromHome); player open but neither pop-up nor mini =
+    /// FAILURE below. Round-trip tap-to-expand runs only when the mini
+    /// fallback is the outcome actually present (existing idiom,
+    /// testTappingMiniPlayerExpandsToFullScreen); a PiP-active outcome
+    /// restores via the system PiP window, which the simulator cannot
+    /// exercise.
     func testSwipeDownMinimizesToMiniPlayer() throws {
         try XCTSkipIf(Self.skipAllTests, Self.skipReason)
         try openPlayerFromHome()
         app.swipeDown()
+        let popupOrMini = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format:
+                    "identifier == 'miniPlayer.bar' OR (identifier == 'player.pipButton' AND value == 'Active')")
+        ).firstMatch
         XCTAssertTrue(
-            miniPlayerBar.waitForExistence(timeout: 10),
-            "miniPlayer.bar did not appear after swipe-down — W7 swipe-to-mini did not minimize the AVPlayer")
-        miniPlayerBar.tap()
-        XCTAssertTrue(
-            playerTitle.waitForExistence(timeout: 5),
-            "player.titleLabel should reappear after tapping the mini-player bar")
+            popupOrMini.waitForExistence(timeout: 10),
+            "Neither PiP pop-up active (player.pipButton value 'Active') nor mini-player fallback "
+                + "(miniPlayer.bar) appeared after swipe-down — W8 pop-up-first swipe-down did not minimize the AVPlayer"
+        )
+        if miniPlayerBar.exists {
+            miniPlayerBar.tap()
+            XCTAssertTrue(
+                playerTitle.waitForExistence(timeout: 5),
+                "player.titleLabel should reappear after tapping the mini-player bar")
+        }
     }
 
-    /// W7 negative (§1 threshold): a short downward drag well below the
-    /// ≥90pt minimize threshold springs back — fullscreen stays, no
-    /// mini-player. Uses this file's existing coordinate
+    /// W7 negative (§1 threshold), unchanged in intent for W8: a short
+    /// downward drag well below the ≥90pt threshold springs back —
+    /// fullscreen stays, and neither the W8 PiP pop-up nor the mini-player
+    /// fallback starts. Uses this file's existing coordinate
     /// press(forDuration:thenDragTo:) vocabulary (seek-bar test above).
-    /// No fixed sleep: non-appearance is proven with an inverted predicate
-    /// expectation (same idiom as TOSPlayerIOSUITests' controls test).
+    /// No fixed sleep: non-appearance is proven with inverted predicate
+    /// expectations (same idiom as TOSPlayerIOSUITests' controls test).
+    /// The PiP check passes trivially when no pipButton exists (simulator
+    /// launch without a PiP controller) — an absent button cannot become
+    /// "Active".
     func testShortSwipeDownDoesNotDismissFullScreenPlayer() throws {
         try XCTSkipIf(Self.skipAllTests, Self.skipReason)
         try openPlayerFromHome()
@@ -581,9 +603,46 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
         XCTAssertEqual(
             XCTWaiter().wait(for: [miniAppears], timeout: 2), .completed,
             "miniPlayer.bar must not appear after a short (below-threshold) swipe-down")
+        let pipButton = app.buttons["player.pipButton"].firstMatch
+        let pipBecomesActive = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == 'Active'"), object: pipButton)
+        pipBecomesActive.isInverted = true
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [pipBecomesActive], timeout: 2), .completed,
+            "player.pipButton must not become 'Active' after a short (below-threshold) swipe-down")
         XCTAssertTrue(
             playerTitle.waitForExistence(timeout: 5),
             "player.titleLabel must still exist — short swipe-down must not dismiss fullscreen")
+    }
+
+    /// W8 drag smoke for the fallback mini-player: drag the bar by its
+    /// centre to a short horizontal offset and assert it still exists and
+    /// is hittable. Uses only the existing `miniPlayer.bar` identifier —
+    /// no new production hooks. The 60pt horizontal drag is deliberately
+    /// not vertical-dominant, so the W7 MiniPlayerSwipe vertical actions
+    /// (expand/close) cannot fire; under W8's floating-drag behaviour the
+    /// same drag repositions the bar. Either way the bar must survive the
+    /// drag, spring back / re-dock, and remain hittable. No fixed sleep:
+    /// existence/hittable are predicate waits.
+    func testMiniPlayerDragToOffsetKeepsBarExistsAndHittable() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+        minimizePlayer()
+        guard miniPlayerBar.waitForExistence(timeout: 5) else {
+            try captureAndSkip("miniPlayer.bar not found — mini-player may not be active in this environment", in: app)
+        }
+        let start = miniPlayerBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let offsetEnd = start.withOffset(CGVector(dx: 60, dy: 0))
+        start.press(forDuration: 0.05, thenDragTo: offsetEnd)
+
+        XCTAssertTrue(
+            miniPlayerBar.waitForExistence(timeout: 5),
+            "miniPlayer.bar must still exist after a drag to an offset")
+        let hittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"), object: miniPlayerBar)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [hittable], timeout: 5), .completed,
+            "miniPlayer.bar must be hittable after a drag to an offset")
     }
     #endif
 }
