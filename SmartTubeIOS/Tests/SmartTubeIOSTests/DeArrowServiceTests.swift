@@ -7,6 +7,7 @@ import Testing
 
 private final class DeArrowStubURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var responses: [String: (statusCode: Int, body: Data)] = [:]
+    nonisolated(unsafe) static var capturedURLs: [String] = []
 
     override static func canInit(with request: URLRequest) -> Bool { true }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -17,6 +18,7 @@ private final class DeArrowStubURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let url = requestURL.absoluteString
+        Self.capturedURLs.append(url)
         let match = Self.responses.filter { url.contains($0.key) }.max(by: { $0.key.count < $1.key.count })
         let (status, body) = match.map { ($0.value.statusCode, $0.value.body) } ?? (200, Data("{}".utf8))
         guard
@@ -39,21 +41,30 @@ private final class DeArrowStubURLProtocol: URLProtocol, @unchecked Sendable {
 struct DeArrowServiceTests {
 
     private func makeService(healthReporter: ServiceHealthReporter = .noop) -> DeArrowService {
+        DeArrowStubURLProtocol.capturedURLs = []
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [DeArrowStubURLProtocol.self]
         return DeArrowService(
             session: URLSession(configuration: config), healthReporter: healthReporter)
     }
 
-    @Test("fetchBranding parses positive-vote title and thumbnail timestamp")
+    @Test("fetchBranding parses positive-vote title and thumbnail timestamp from map entry")
     func parsesBranding() async throws {
+        // Hash-prefix endpoint shape (W13): map videoId -> branding for all
+        // videos sharing the prefix. Only our videoId's entry counts.
         let json: [String: Any] = [
-            "titles": [
-                ["title": "Downvoted", "votes": -2],
-                ["title": "Honest Title", "votes": 4],
+            "vid": [
+                "titles": [
+                    ["title": "Downvoted", "votes": -2],
+                    ["title": "Honest Title", "votes": 4],
+                ],
+                "thumbnails": [
+                    ["timestamp": 12.5, "votes": 3]
+                ],
             ],
-            "thumbnails": [
-                ["timestamp": 12.5, "votes": 3]
+            "otherVideoSamePrefix": [
+                "titles": [["title": "Wrong Video", "votes": 99]],
+                "thumbnails": [["timestamp": 99.0, "votes": 99]],
             ],
         ]
         DeArrowStubURLProtocol.responses = [
@@ -63,6 +74,73 @@ struct DeArrowServiceTests {
         let info = try await service.fetchBranding(videoId: "vid")
         #expect(info.title == "Honest Title")
         #expect(info.thumbnailTimestamp == 12.5)
+    }
+
+    @Test("map without our videoId returns empty branding and does not throw")
+    func mapWithoutEntryReturnsEmpty() async throws {
+        let recorder = TestServiceHealthRecorder()
+        let json: [String: Any] = [
+            "someoneElse": [
+                "titles": [["title": "Not Ours", "votes": 5]],
+                "thumbnails": [["timestamp": 3.0, "votes": 5]],
+            ]
+        ]
+        DeArrowStubURLProtocol.responses = [
+            "branding": (200, try JSONSerialization.data(withJSONObject: json))
+        ]
+        let service = makeService(healthReporter: recorder.reporter)
+        let info = try await service.fetchBranding(videoId: "vid")
+        #expect(info.isEmpty)
+        #expect(info.title == nil)
+        #expect(info.thumbnailTimestamp == nil)
+        #expect(recorder.lastSuccess?.itemCount == 0)
+        #expect(recorder.failures.isEmpty)
+    }
+
+    @Test("legacy direct-object response is still accepted (defensive back-compat)")
+    func legacyDirectObjectStillParses() async throws {
+        let json: [String: Any] = [
+            "titles": [["title": "Legacy Title", "votes": 1]],
+            "thumbnails": [["timestamp": 7.5, "votes": 1]],
+        ]
+        DeArrowStubURLProtocol.responses = [
+            "branding": (200, try JSONSerialization.data(withJSONObject: json))
+        ]
+        let service = makeService()
+        let info = try await service.fetchBranding(videoId: "vid")
+        #expect(info.title == "Legacy Title")
+        #expect(info.thumbnailTimestamp == 7.5)
+    }
+
+    @Test("fetchBranding treats HTTP 404 as no branding (empty success, no failure)")
+    func http404ReturnsEmpty() async throws {
+        let recorder = TestServiceHealthRecorder()
+        DeArrowStubURLProtocol.responses = ["branding": (404, Data("Not Found".utf8))]
+        let service = makeService(healthReporter: recorder.reporter)
+        let info = try await service.fetchBranding(videoId: "vid")
+        #expect(info.isEmpty)
+        #expect(recorder.lastSuccess?.itemCount == 0)
+        #expect(recorder.failures.isEmpty)
+    }
+
+    @Test("hashPrefix is the first 4 hex chars of SHA256(videoId)")
+    func hashPrefixVector() {
+        // SHA256("dQw4w9WgXcQ") =
+        // 5f6b0b4e201f2a7e66927abb5cadeec81624dcc8efe6644b78aa182213f653a2
+        #expect(DeArrowService.hashPrefix(for: "dQw4w9WgXcQ") == "5f6b")
+        // SHA256("vid") = 1ff838dc6ca9680d88455341118157d59a055fe6d0e3870f9c002847bebe4663
+        #expect(DeArrowService.hashPrefix(for: "vid") == "1ff8")
+    }
+
+    @Test("fetchBranding requests /api/branding/<4hex prefix>, not the full videoId")
+    func requestsHashPrefixPath() async throws {
+        DeArrowStubURLProtocol.responses = ["branding": (200, Data("{}".utf8))]
+        let service = makeService()
+        _ = try await service.fetchBranding(videoId: "dQw4w9WgXcQ")
+        let captured = DeArrowStubURLProtocol.capturedURLs.last ?? ""
+        #expect(captured.contains("/api/branding/5f6b"))
+        #expect(!captured.contains("dQw4w9WgXcQ"))
+        #expect(!captured.contains("videoID="))
     }
 
     @Test("successful empty response returns empty branding and does not throw")

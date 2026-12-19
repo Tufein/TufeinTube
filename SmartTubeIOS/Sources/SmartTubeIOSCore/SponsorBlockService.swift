@@ -35,6 +35,12 @@ public actor SponsorBlockService {
     /// Throws on network failure, non-2xx HTTP status, or malformed JSON so callers
     /// can distinguish a failed request from a successful empty segment list — and
     /// never cache a failure as "this video has no segments".
+    ///
+    /// Exception (W13, live-verified): SponsorBlock answers HTTP 404 for a video
+    /// with no segments at all. That is a healthy "no data" answer, not a failure —
+    /// it returns an empty list and is reported to the health reporter as a
+    /// success with item count 0 (the reporter's only no-data signal today; see
+    /// `ServiceHealthReporter` in ServiceHealthStore.swift).
     public func fetchSegments(
         videoId: String,
         categories: Set<SponsorSegment.Category>
@@ -54,8 +60,16 @@ public actor SponsorBlockService {
         await healthReporter.onAttempt(.sponsorBlock, videoId)
         do {
             let (data, response) = try await session.data(from: url)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw ServiceFetchError.httpStatus(http.statusCode)
+            if let http = response as? HTTPURLResponse {
+                if http.statusCode == 404 {
+                    // No segments exist for this video — success with no data,
+                    // not an outage. Real failures (5xx etc.) still throw below.
+                    await healthReporter.onSuccess(.sponsorBlock, videoId, 0)
+                    return []
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    throw ServiceFetchError.httpStatus(http.statusCode)
+                }
             }
             guard let json = try? JSONSerialization.jsonObject(with: data) else {
                 throw ServiceFetchError.decoding("SponsorBlock response is not valid JSON")
@@ -90,6 +104,10 @@ public actor SponsorBlockService {
     /// without any account — `SponsorBlockUserID.current` generates and persists one
     /// locally the first time it's needed.
     /// Returns `true` if the API accepted the vote (a 200 response).
+    /// A 404 here is deliberately not a success/no-data case (unlike
+    /// `fetchSegments`): it means the vote target was not found, so `false`.
+    /// This file has no videoDuration or segment-submission path to apply
+    /// 404-as-empty semantics to.
     public func reportIncorrect(uuid: String) async -> Bool {
         var comps = URLComponents(string: "\(baseURL)/voteOnSponsorTime")
         comps?.queryItems = [
@@ -167,12 +185,36 @@ public actor DeArrowService {
         public var isEmpty: Bool { title == nil && thumbnailTimestamp == nil }
     }
 
+    /// First 4 hex characters of SHA256(`videoId`) — the hash-prefix key the
+    /// current DeArrow endpoint requires (`GET /api/branding/<prefix>`, W13
+    /// live-verified; the old full-videoId path now answers 400 "Hash prefix
+    /// does not match format requirements").
+    ///
+    /// Reuses `SettingsPINHasher`'s CryptoKit-backed SHA256 hex digest (the
+    /// codebase's existing Core-target hash utility) instead of duplicating it.
+    nonisolated static func hashPrefix(for videoId: String) -> String {
+        String(SettingsPINHasher.hash(videoId).prefix(4))
+    }
+
     /// Fetches DeArrow branding for `videoId`.
     ///
-    /// Throws on network failure, non-2xx HTTP status, or malformed JSON so callers
-    /// can tell a failure apart from a successful "no community branding" result.
+    /// Requests `GET /api/branding/<first4hex(SHA256(videoId))>`. The response
+    /// is a map from videoId to branding entry for every video sharing that
+    /// prefix; only `videoId`'s entry is used. An absent entry, empty
+    /// titles/thumbnails, or HTTP 404 (no branding stored for this prefix —
+    /// the same no-data convention skipSegments uses on this host) is a
+    /// successful "no branding" result (`.empty`, reported as success with
+    /// item count 0), never an error.
+    ///
+    /// Throws on network failure, other non-2xx HTTP status (e.g. 400 for a
+    /// malformed prefix, 5xx), or malformed JSON so callers can tell a failure
+    /// apart from a successful "no community branding" result.
+    ///
+    /// Defensive back-compat: a legacy direct-object response
+    /// (`{"titles": …, "thumbnails": …}` at the top level, the pre-migration
+    /// shape) is still parsed as this video's entry when no map entry matches.
     public func fetchBranding(videoId: String) async throws -> BrandingInfo {
-        guard let url = URL(string: "\(baseURL)?videoID=\(videoId)") else {
+        guard let url = URL(string: "\(baseURL)/\(Self.hashPrefix(for: videoId))") else {
             await healthReporter.onFailure(
                 .deArrow, videoId, ServiceFetchError.invalidURL.localizedDescription)
             throw ServiceFetchError.invalidURL
@@ -180,8 +222,14 @@ public actor DeArrowService {
         await healthReporter.onAttempt(.deArrow, videoId)
         do {
             let (data, response) = try await session.data(from: url)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw ServiceFetchError.httpStatus(http.statusCode)
+            if let http = response as? HTTPURLResponse {
+                if http.statusCode == 404 {
+                    await healthReporter.onSuccess(.deArrow, videoId, 0)
+                    return .empty
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    throw ServiceFetchError.httpStatus(http.statusCode)
+                }
             }
             guard let object = try? JSONSerialization.jsonObject(with: data) else {
                 throw ServiceFetchError.decoding("DeArrow response is not valid JSON")
@@ -189,9 +237,17 @@ public actor DeArrowService {
             guard let json = object as? [String: Any] else {
                 throw ServiceFetchError.decoding("DeArrow response is not an object")
             }
-            let titles = json["titles"] as? [[String: Any]]
+            let entry: [String: Any]?
+            if let byVideoId = json[videoId] as? [String: Any] {
+                entry = byVideoId
+            } else if json["titles"] != nil || json["thumbnails"] != nil {
+                entry = json
+            } else {
+                entry = nil
+            }
+            let titles = entry?["titles"] as? [[String: Any]]
             let title = titles?.first(where: { ($0["votes"] as? Int ?? 0) >= 0 })?["title"] as? String
-            let thumbs = json["thumbnails"] as? [[String: Any]]
+            let thumbs = entry?["thumbnails"] as? [[String: Any]]
             let ts = thumbs?.first(where: { ($0["votes"] as? Int ?? 0) >= 0 })?["timestamp"] as? Double
             let info = BrandingInfo(title: title, thumbnailTimestamp: ts)
             await healthReporter.onSuccess(.deArrow, videoId, info.isEmpty ? 0 : 1)

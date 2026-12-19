@@ -89,6 +89,21 @@ struct SponsorBlockServiceTests {
         #expect(segments.isEmpty)
     }
 
+    @Test("fetchSegments treats HTTP 404 as no segments (empty success, no failure)")
+    func fetchSegments404ReturnsEmpty() async throws {
+        let recorder = TestServiceHealthRecorder()
+        // Live-verified W13 shape: plain-text "Not Found", not JSON.
+        StubURLProtocol.responses = ["skipSegments": (404, Data("Not Found".utf8))]
+        let service = makeService(healthReporter: recorder.reporter)
+
+        let segments = try await service.fetchSegments(videoId: "nosegments", categories: [.sponsor])
+
+        #expect(segments.isEmpty)
+        #expect(recorder.lastSuccess?.itemCount == 0)
+        #expect(recorder.lastSuccess?.videoId == "nosegments")
+        #expect(recorder.failures.isEmpty)
+    }
+
     @Test("fetchSegments throws on HTTP error instead of returning empty")
     func fetchSegmentsHTTPErrorThrows() async {
         StubURLProtocol.responses = ["skipSegments": (500, Data("{}".utf8))]
