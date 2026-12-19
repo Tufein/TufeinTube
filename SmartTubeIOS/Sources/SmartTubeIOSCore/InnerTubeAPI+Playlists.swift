@@ -231,6 +231,22 @@ extension InnerTubeAPI {
     }
 
     // MARK: Playlist editing
+    //
+    // Verified send shapes (public source evidence, fetched 2026-12-19):
+    // - Description: YouTube.js `PlaylistManager.setDescription` sends
+    //   `browse/edit_playlist` with `ACTION_SET_PLAYLIST_DESCRIPTION` +
+    //   `playlistDescription` (see `setPlaylistDescription` below).
+    // - Privacy after creation: NO constructible static action found. YouTube.js
+    //   only sends `privacyStatus` on `playlist/create`; the Music playlist-edit
+    //   header carries privacy as a server-provided dropdown whose options embed
+    //   their own `onTap` navigation endpoints. Unblock: capture one real
+    //   privacy-dropdown `onTap` payload for an owned playlist (network capture
+    //   of the YouTube web/Music edit flow) and pin its endpoint+params.
+    // - Cover/thumbnail: NO set-thumbnail action found in YouTube.js, yt-dlp's
+    //   YouTube extractor, or NewPipeExtractor. Unblock: capture the web/Studio
+    //   playlist-cover flow for an owned playlist, including any upload step
+    //   (the cover may be server-derived from the first videos, in which case
+    //   there is nothing to send).
 
     /// Creates a private playlist, optionally seeded with videos, and returns its id.
     /// Requires authentication. Request shape mirrors YouTube.js CreatePlaylistServiceEndpoint:
@@ -275,6 +291,25 @@ extension InnerTubeAPI {
         ]
         _ = try await postTV(endpoint: "browse/edit_playlist", body: body)
         tubeLog.notice("renamePlaylist playlistId=\(playlistId, privacy: .public)")
+    }
+
+    /// Sets (or clears, with an empty string) the description of a user playlist
+    /// (requires authentication).
+    /// Uses `browse/edit_playlist` with `ACTION_SET_PLAYLIST_DESCRIPTION` +
+    /// `playlistDescription` (same action shape as YouTube.js
+    /// PlaylistManager.setDescription).
+    public func setPlaylistDescription(playlistId: String, description: String) async throws {
+        let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body = makeBody(client: tvClientContext)
+        body["playlistId"] = playlistId
+        body["actions"] = [
+            [
+                "action": "ACTION_SET_PLAYLIST_DESCRIPTION",
+                "playlistDescription": trimmed,
+            ]
+        ]
+        _ = try await postTV(endpoint: "browse/edit_playlist", body: body)
+        tubeLog.notice("setPlaylistDescription playlistId=\(playlistId, privacy: .public)")
     }
 
     /// Moves a playlist entry directly after another entry (requires authentication).

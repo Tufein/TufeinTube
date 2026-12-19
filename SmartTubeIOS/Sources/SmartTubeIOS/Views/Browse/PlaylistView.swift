@@ -25,6 +25,11 @@ public struct PlaylistView: View {
     @State private var channelDestination: ChannelDestination?
     @State private var showRenameAlert = false
     @State private var renameText = ""
+    @State private var showEditDescriptionSheet = false
+    @State private var descriptionText = ""
+    /// Optimistic description shown while a save is in flight (and retained after
+    /// success until the next server fetch); cleared on failure to roll back.
+    @State private var optimisticDescription: String?
     @State private var showDeleteConfirm = false
     @State private var isManagingPlaylist = false
     @State private var manageErrorMessage: String?
@@ -45,6 +50,10 @@ public struct PlaylistView: View {
 
     private var canManagePlaylist: Bool {
         auth.isSignedIn && vm.canReorder
+    }
+
+    private var displayDescription: String? {
+        optimisticDescription ?? vm.details?.description
     }
 
     public var body: some View {
@@ -130,6 +139,10 @@ public struct PlaylistView: View {
                 playlistTitle = trimmed
             }
         }
+        .onChange(of: vm.details?.description) { _, _ in
+            // Server value changed (fetch/refresh): it wins over any optimistic edit.
+            optimisticDescription = nil
+        }
         .onChange(of: vm.videos.count) { _, count in
             if count < 2 { isReordering = false }
         }
@@ -198,6 +211,9 @@ public struct PlaylistView: View {
             Button("OK", role: .cancel) { manageErrorMessage = nil }
         } message: {
             Text(manageErrorMessage ?? "")
+        }
+        .sheet(isPresented: $showEditDescriptionSheet) {
+            editDescriptionSheet
         }
     }
 
@@ -398,7 +414,7 @@ public struct PlaylistView: View {
                 }
                 Spacer(minLength: 0)
             }
-            if let description = vm.details?.description, !description.isEmpty {
+            if let description = displayDescription, !description.isEmpty {
                 Text(description)
                     .font(DesignTokens.Typography.footnote)
                     .foregroundStyle(.secondary)
@@ -569,6 +585,12 @@ public struct PlaylistView: View {
             } label: {
                 Label("Rename Playlist", systemImage: "pencil")
             }
+            Button {
+                descriptionText = displayDescription ?? ""
+                showEditDescriptionSheet = true
+            } label: {
+                Label("Edit Description", systemImage: "text.alignleft")
+            }
             Button(role: .destructive) {
                 showDeleteConfirm = true
             } label: {
@@ -597,6 +619,44 @@ public struct PlaylistView: View {
                 try await api.renamePlaylist(playlistId: playlistId, name: name)
                 playlistTitle = name
             } catch {
+                manageErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private var editDescriptionSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Edit Description")
+                .font(DesignTokens.Typography.headline)
+            TextEditor(text: $descriptionText)
+                .frame(minHeight: 120)
+                .accessibilityLabel(Text("Playlist Description"))
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { showEditDescriptionSheet = false }
+                Button("Save") { saveDescription() }
+                    .disabled(isManagingPlaylist)
+            }
+        }
+        .padding()
+        #if os(iOS) || os(macOS)
+        .presentationDetents([.medium, .large])
+        #endif
+    }
+
+    private func saveDescription() {
+        guard canManagePlaylist, !isManagingPlaylist else { return }
+        let trimmed = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previousOptimistic = optimisticDescription
+        optimisticDescription = trimmed
+        showEditDescriptionSheet = false
+        isManagingPlaylist = true
+        Task {
+            defer { isManagingPlaylist = false }
+            do {
+                try await api.setPlaylistDescription(playlistId: playlistId, description: trimmed)
+            } catch {
+                optimisticDescription = previousOptimistic
                 manageErrorMessage = error.localizedDescription
             }
         }
