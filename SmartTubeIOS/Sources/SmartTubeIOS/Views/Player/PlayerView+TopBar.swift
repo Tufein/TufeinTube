@@ -362,6 +362,41 @@ extension PlayerView {
             pipController = created
             pip = created
         }
+        // W10 failback arming (swipe starts only — this helper is the only
+        // swipe-start site): arm the delegate's failure handler and origin
+        // flag immediately before issuing the start, on whichever delegate
+        // the controller already has (the Lifecycle `isPlaying` observer
+        // usually created it). The handler consults the shared pure
+        // `PiPStartFailurePolicy`: normally the W9 caller in
+        // `PlayerView+Lifecycle.swift` has already minimized + gone Home
+        // synchronously by the time this async failure arrives
+        // (`.alreadyLanded`, nothing extra — in particular no second
+        // navigation and no yanking a re-expanded player back down); only
+        // a failure that finds the store still `.fullScreen` lands here
+        // with `minimize()` + go Home. Manual-button and background
+        // auto-start failures never set the flag, so `PiPDelegate` drops
+        // them silently, preserving their existing behavior. One log line
+        // per swipe-origin failure.
+        if let delegate = pipDelegate {
+            delegate.onFailedToStart = { error in
+                let phase: PopupRestorePhase =
+                    switch playerState.presentation {
+                    case .fullScreen: .fullScreen
+                    case .miniPlayer: .miniPlayer
+                    case .hidden: .hidden
+                    }
+                let landing = PiPStartFailurePolicy.landing(
+                    origin: .swipeDownPopUp, phase: phase)
+                controlsLog.notice(
+                    "[pip] avplayer failedToStart origin=swipe-down landing=\(landing.logLabel) error=\(error.localizedDescription)"
+                )
+                if landing == .landOnMiniPlayerAndHome {
+                    playerState.minimize()
+                    PopupHomeNavigator.shared.goHome(source: .avPlayer)
+                }
+            }
+            delegate.isSwipeDownStartInFlight = true
+        }
         pip.startPictureInPicture()
         return .started
     }

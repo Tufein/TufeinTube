@@ -107,22 +107,57 @@ final class PiPDelegate: NSObject, AVPictureInPictureControllerDelegate {
     private let onDidStart: (() -> Void)?
     private let onRestore: (() -> Void)?
 
+    /// W10 failback handler for a swipe-down-initiated start that AVKit
+    /// failed to start. Settable (not `let`) because the swipe-start helper
+    /// in `PlayerView+TopBar.swift` must arm it on a delegate it did not
+    /// create (the `isPlaying` observer in `PlayerView+Lifecycle.swift`
+    /// creates the usual one, without a failback handler). Invoked only
+    /// when `isSwipeDownStartInFlight` was set for the failed attempt.
+    var onFailedToStart: ((Error) -> Void)?
+
+    /// W10: `@State`-free origin flag for the in-flight start. Set only by
+    /// the TopBar swipe-start helper immediately before it issues
+    /// `startPictureInPicture()`; consumed (cleared) by the first terminal
+    /// AVKit callback — `didStart`, `didStop`, or `failedToStart`. Manual
+    /// PiP-button and background auto-starts never set it, so their
+    /// failures keep the pre-W10 behavior (no delegate action at all).
+    /// AVKit delivers these callbacks on the main thread, like the
+    /// existing `onActiveChange` mutation below.
+    var isSwipeDownStartInFlight = false
+
     init(
         onActiveChange: @escaping (Bool) -> Void, onDidStart: (() -> Void)? = nil,
-        onRestore: (() -> Void)? = nil
+        onRestore: (() -> Void)? = nil, onFailedToStart: ((Error) -> Void)? = nil
     ) {
         self.onActiveChange = onActiveChange
         self.onDidStart = onDidStart
         self.onRestore = onRestore
+        self.onFailedToStart = onFailedToStart
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        isSwipeDownStartInFlight = false
         onDidStart?()
         onActiveChange(true)
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        isSwipeDownStartInFlight = false
         onActiveChange(false)
+    }
+
+    /// W10: an async start failure. Only a swipe-down-initiated start (flag
+    /// set by the TopBar swipe helper) forwards to `onFailedToStart`, which
+    /// lands the user on mini-player + Home per `PiPStartFailurePolicy`;
+    /// manual-button and background auto-start failures change nothing,
+    /// exactly as before this delegate method existed.
+    func pictureInPictureController(
+        _ controller: AVPictureInPictureController,
+        failedToStartPictureInPictureWithError error: Error
+    ) {
+        guard isSwipeDownStartInFlight else { return }
+        isSwipeDownStartInFlight = false
+        onFailedToStart?(error)
     }
 
     /// Called when the user taps the PiP window to return to the app.

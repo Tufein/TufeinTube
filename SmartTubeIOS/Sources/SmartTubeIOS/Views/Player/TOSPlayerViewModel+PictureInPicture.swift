@@ -70,6 +70,21 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private var pendingStart = false
     /// True between calling `startPictureInPicture()` and AVKit's first callback.
     private var isStarting = false
+    /// W10 failback: origin of the in-flight AVKit start, captured by `start()`
+    /// (including a deferred start via KVO) and consumed by
+    /// `handleFailedToStart…`. Reset to `.other` on every terminal callback
+    /// (willStart/didStart/didStop/failure/teardown) so a stale origin can
+    /// never tag a later start. Internal (not private) because AVKit's own
+    /// background auto-start has no `start()` call to capture:
+    /// `preparePictureInPictureForBackground` tags it directly.
+    var inFlightStartOrigin: PiPStartFailureOrigin = .other
+    /// W10 failback: origin of the current JS-enter attempt (`manualButton`
+    /// from `togglePictureInPicture`, `swipeDownPopUp` from
+    /// `startPictureInPicturePopup`), propagated into the AVKit fallback
+    /// start so a JS→AVKit failure keeps the gesture's origin. Every
+    /// JS-enter caller tags it before requesting the enter, so no terminal
+    /// reset is needed — the next attempt always overwrites it first.
+    var jsEnterOrigin: PiPStartFailureOrigin = .other
     /// Whether the embed was playing/buffering when PiP started, so PiP start and
     /// stop/restore can auto-resume playback without a user tap. Captured once at
     /// willStart; start-time resume reads it without consuming it, restore consumes it.
@@ -283,12 +298,17 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// Manual start for the in-app PiP button. Starts immediately when PiP is
     /// possible; otherwise waits for `isPictureInPicturePossible` to flip true
     /// (the video/layer may still be settling right after load or a transplant).
-    func start() {
+    /// `origin` tags this attempt for the W10 failback decision; it is only
+    /// recorded on the paths that actually issue or defer a start, never on
+    /// the early-return guards (an ignored start must not retag an attempt
+    /// already in flight).
+    func start(origin: PiPStartFailureOrigin = .other) {
         guard let controller else {
             tosPiPLog.notice("[pip] start() ignored — no prepared controller")
             return
         }
         guard !isActive, !isStarting, !controller.isPictureInPictureActive else { return }
+        inFlightStartOrigin = origin
         isPossible = controller.isPictureInPicturePossible
         if controller.isPictureInPicturePossible {
             pendingStart = false
@@ -398,6 +418,8 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private func handleWillStartPictureInPicture() {
         isStarting = false
         pendingStart = false
+        // The start succeeded; its origin must not tag any later attempt.
+        inFlightStartOrigin = .other
         isActive = true
         // Re-assert the playback audio session right before PiP starts; the app may
         // have been backgrounded or the session may have been deactivated while idle.
@@ -422,6 +444,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     private func handleDidStartPictureInPicture() {
         isStarting = false
         pendingStart = false
+        inFlightStartOrigin = .other
         isActive = true
         if pendingTransplant {
             // willStart ran before the PiP view had a window; move the web view now
@@ -448,7 +471,37 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         }
     }
 
+    /// W10 failback landing per origin (`PiPStartFailurePolicy`):
+    /// - swipe-down pop-up (`startPictureInPicturePopup`, AVKit directly or
+    ///   JS→AVKit fallback): the W9 caller (`TOSPlayerView` onMinimize)
+    ///   already minimized + navigated Home synchronously right after the
+    ///   start returned, so the failure normally observes `.miniPlayer`
+    ///   (`.alreadyLanded`, nothing extra). Only a failure delivered while
+    ///   the store is still `.fullScreen` — re-entrant delivery before the
+    ///   caller's minimize, or a future caller that starts the pop-up
+    ///   without minimizing — lands here: after the cleanup below, minimize
+    ///   to the mini-player and navigate Home once (deduped by
+    ///   `PopupHomeNavigator` against the caller's own post).
+    /// - manual PiP button (JS→AVKit fallback) and background auto-start:
+    ///   no minimize ever ran for these starts, so the pre-W10 behavior is
+    ///   preserved exactly — stay on the current presentation
+    ///   (`.keepCurrentPresentation`). `.hidden` likewise stays hidden.
+    ///
+    /// Exactly one `[pip]` error line per failure names origin + landing.
     private func handleFailedToStartPictureInPicture(_ error: Error) {
+        // Consume the origin before cleanup/logging so no later start can
+        // inherit it, and read the presentation phase the landing decision
+        // is based on (before this handler changes anything).
+        let origin = inFlightStartOrigin
+        inFlightStartOrigin = .other
+        // Phase mirror (cf. `PopupRestorePolicy`): missing store / `.hidden`
+        // both read as `.hidden` — a failure never resurrects a stopped player.
+        let activePresentation = TOSPlayerStateStore.active?.presentation
+        let phase: PopupRestorePhase =
+            activePresentation == .fullScreen
+            ? .fullScreen
+            : activePresentation == .miniPlayer ? .miniPlayer : .hidden
+        let landing = PiPStartFailurePolicy.landing(origin: origin, phase: phase)
         isStarting = false
         pendingStart = false
         pendingTransplant = false
@@ -460,13 +513,21 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         onActiveChange?(false)
         applyAutoStart()
         tosPiPLog.error(
-            "[pip] failedToStartPictureInPicture: \(error.localizedDescription, privacy: .public)"
+            "[pip] failedToStart origin=\(origin.logLabel, privacy: .public) landing=\(landing.logLabel, privacy: .public): \(error.localizedDescription, privacy: .public)"
         )
+        if landing == .landOnMiniPlayerAndHome {
+            // The web view is back in its original (full-screen) host;
+            // minimizing now transplants it into the mini-player container
+            // and dismisses the cover, then Home selects the Home tab.
+            TOSPlayerStateStore.active?.minimize()
+            PopupHomeNavigator.shared.goHome(source: .tos)
+        }
     }
 
     private func handleDidStopPictureInPicture() {
         isStarting = false
         pendingStart = false
+        inFlightStartOrigin = .other
         pendingTransplant = false
         restoreWebViewInline()
         resumeInlinePlaybackIfNeeded()
@@ -636,6 +697,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         isPossible = false
         pendingStart = false
         isStarting = false
+        inFlightStartOrigin = .other
         returnSuperview = nil
     }
 }
@@ -997,7 +1059,10 @@ extension TOSPlayerViewModel {
         controller.prepare()
         controller.setAutoStart(false)
         controller.setVisibilityHold(true)
-        controller.start()
+        // W10: carry the JS attempt's origin (manual button vs swipe-down,
+        // tagged by the enter callers) into this AVKit start so an async
+        // failure lands per `PiPStartFailurePolicy`.
+        controller.start(origin: controller.jsEnterOrigin)
     }
 
     /// Called from `TOSPlayerStateStore`'s willResignActive observer.
@@ -1037,6 +1102,9 @@ extension TOSPlayerViewModel {
         guard playerState == .playing || playerState == .buffering else { return }
         let controller = pictureInPictureControllerIfNeeded()
         controller.prepare()
+        // W10: AVKit issues this start itself on backgrounding (no `start()`
+        // call), so tag its origin here for the failback decision.
+        controller.inFlightStartOrigin = .backgroundAutoStart
         controller.setAutoStart(false)
         controller.setVisibilityHold(true)
         // Arm the auto-enter flag only when a controller is actually prepared, so
@@ -1066,6 +1134,9 @@ extension TOSPlayerViewModel {
         controller.activateAudioSessionForPictureInPicture()
         controller.setAutoStart(false)
         controller.setVisibilityHold(true)
+        // W10: tag this attempt's origin (manual button) for its AVKit
+        // fallback; a manual failure keeps today's fullscreen behavior.
+        controller.jsEnterOrigin = .manualButton
         tosPiPLog.notice("[pip] PiP button tapped — js-enter (AVKit fallback deferred until JS fails)")
         requestPictureInPictureEnter(reason: "manual")
     }
@@ -1138,7 +1209,7 @@ extension TOSPlayerViewModel {
             tosPiPLog.notice("[pip] swipe-down pop-up — starting AVKit transplant")
             avkitController.setAutoStart(false)
             avkitController.setVisibilityHold(true)
-            avkitController.start()
+            avkitController.start(origin: .swipeDownPopUp)
             return avkitController.isActiveOrStarting
         case .startJSPiP:
             // Same arming as the manual PiP button, then the existing JS-enter
@@ -1150,6 +1221,8 @@ extension TOSPlayerViewModel {
             controller.activateAudioSessionForPictureInPicture()
             controller.setAutoStart(false)
             controller.setVisibilityHold(true)
+            // W10: tag the JS attempt (and its AVKit fallback) as swipe-born.
+            controller.jsEnterOrigin = .swipeDownPopUp
             requestPictureInPictureEnter(reason: "swipe-down")
             return isJavaScriptPictureInPicturePending || isJavaScriptPictureInPictureActive
         case .fallBackToMini:
@@ -1433,9 +1506,92 @@ enum TOSPopupHomeReducer {
     /// restores the web view inline and clears PiP state, leaving the
     /// already-minimized Home landing (the fallback outcome) in place —
     /// navigation therefore happens exactly once per granted release.
+    /// W10: the delegate consults `PiPStartFailurePolicy` and only lands
+    /// (minimize + Home) itself when the store is somehow still
+    /// `.fullScreen`; `.miniPlayer` there is `.alreadyLanded`.
     static func outcome(hasDismissIntent: Bool, popupStarted: Bool) -> TOSPopupHomeOutcome {
         guard hasDismissIntent else { return TOSPopupHomeOutcome(actions: [], path: nil) }
         return TOSPopupHomeOutcome(
             actions: [.minimize, .goHome], path: popupStarted ? .popup : .fallback)
+    }
+}
+
+// MARK: - PiP start-failure failback (pure, cross-platform, W10)
+//
+// Where the user lands when AVKit reports `failedToStart`
+// asynchronously, per start origin × store presentation. Shared by both
+// players (TOS `handleFailedToStart…`, AVPlayer `PiPDelegate` via the
+// TopBar swipe helper) so the rule lives in exactly one place. Kept
+// outside `#if os(iOS)` on purpose (like the reducers above) so it is
+// unit-testable without AVKit, a WKWebView, or iOS.
+
+/// Why a PiP start was issued. Only `.swipeDownPopUp` may land the user;
+/// every other origin preserves today's behavior exactly.
+enum PiPStartFailureOrigin: Equatable, Sendable {
+    /// Swipe-down pop-up attempt (TOS AVKit/JS, AVPlayer swipe helper).
+    case swipeDownPopUp
+    /// Manual PiP button (TOS JS→AVKit fallback, AVPlayer PiP button).
+    case manualButton
+    /// AVKit auto-start on backgrounding (no explicit start call).
+    case backgroundAutoStart
+    /// Untagged/generic start (default).
+    case other
+
+    /// Token used in the single `[pip]` failure log line.
+    var logLabel: String {
+        switch self {
+        case .swipeDownPopUp: return "swipe-down"
+        case .manualButton: return "manual-button"
+        case .backgroundAutoStart: return "background-auto"
+        case .other: return "other"
+        }
+    }
+}
+
+/// What a `failedToStart` handler should do about the landing (after its
+/// normal cleanup, which is unchanged).
+enum PiPStartFailureLanding: Equatable, Sendable {
+    /// Swipe-born failure while still full-screen: the user would be
+    /// stranded in fullscreen with no mini-player, so land on the
+    /// mini-player + Home now (`minimize()` then `goHome`).
+    case landOnMiniPlayerAndHome
+    /// Swipe-born failure, but presentation is already `.miniPlayer`:
+    /// the W9 swipe caller minimized + navigated Home synchronously
+    /// right after issuing the start, so the landing already happened.
+    /// Do nothing extra (never a second navigation, never re-expand).
+    case alreadyLanded
+    /// Non-swipe origin, or `.hidden`: keep the current presentation
+    /// exactly as before W10 (manual/background failures stay put;
+    /// hidden is never resurrected).
+    case keepCurrentPresentation
+
+    /// Token used in the single `[pip]` failure log line.
+    var logLabel: String {
+        switch self {
+        case .landOnMiniPlayerAndHome: return "land-mini-home"
+        case .alreadyLanded: return "already-landed"
+        case .keepCurrentPresentation: return "keep-presentation"
+        }
+    }
+}
+
+enum PiPStartFailurePolicy {
+    /// The failback table:
+    /// - swipe + `.fullScreen` → `.landOnMiniPlayerAndHome` (the one
+    ///   provable gap: failure delivered before the caller's synchronous
+    ///   minimize, or any non-minimizing pop-up caller)
+    /// - swipe + `.miniPlayer` → `.alreadyLanded` (normal W9 async case)
+    /// - swipe + `.hidden`, and every non-swipe origin at any phase →
+    ///   `.keepCurrentPresentation`
+    static func landing(
+        origin: PiPStartFailureOrigin,
+        phase: PopupRestorePhase
+    ) -> PiPStartFailureLanding {
+        guard origin == .swipeDownPopUp else { return .keepCurrentPresentation }
+        switch phase {
+        case .fullScreen: return .landOnMiniPlayerAndHome
+        case .miniPlayer: return .alreadyLanded
+        case .hidden: return .keepCurrentPresentation
+        }
     }
 }
