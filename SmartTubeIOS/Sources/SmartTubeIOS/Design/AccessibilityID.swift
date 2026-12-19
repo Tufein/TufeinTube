@@ -456,6 +456,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let bar = "search.bar"
         public static let clearButton = "search.clearButton"
         public static let filterButton = "search.filterButton"
+        public static let voiceButton = "search.voiceButton"
         public static let results = "search.results"
         public static let noResults = "search.noResults"
         public static let errorState = "search.errorState"

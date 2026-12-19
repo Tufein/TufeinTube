@@ -690,12 +690,7 @@ extension SearchView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(listening ? "Stop voice search" : "Voice search", bundle: .module))
-        // No AccessibilityID.Search constant exists for the mic button yet
-        // (AccessibilityID.swift is owned by another W11 agent this wave);
-        // use the literal in the established "search.<name>Button" form until
-        // the integrator hoists it to `AccessibilityID.Search.voiceButton`.
-        // swiftlint:disable:next raw_accessibility_identifier
-        .accessibilityIdentifier("search.voiceButton")
+        .accessibilityIdentifier(AccessibilityID.Search.voiceButton)
     }
     #endif
 
