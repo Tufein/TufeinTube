@@ -423,3 +423,126 @@ extension GesturePolicy {
         SwipeDownIntent.priorityWinner(for: input, policy: self)
     }
 }
+
+// MARK: - Popup-start arbitration (W8)
+//
+// Pure pop-up-vs-fallback decision shared by TOS and AVPlayer so a granted
+// swipe-down release behaves identically on both surfaces: PiP pop-up first,
+// in-app mini-player only when PiP really cannot start (roadmap §1). This is
+// decision vocabulary only — starting PiP, minimizing and logging stay in
+// the view layer. Intended call sites:
+//
+// - TOS: `SwipeDownToMiniModifier.onEnded` (via `TOSPlayerView`'s
+//   `swipeDownToMini`, currently calling `onMinimize()` directly) routes its
+//   granted release through here and starts the existing prepared
+//   controller (`TOSPlayerViewModel+PictureInPicture`) on `.startPiP`.
+// - AVPlayer: the swipe-down release in `PlayerView+Lifecycle` /
+//   `PlayerView+TopBar` routes through here and calls
+//   `pipController.startPictureInPicture()` on `.startPiP`.
+//
+// The caller first obtains the swipe intent with the existing W7 policy
+// (`SwipeDownIntent.releaseIntent(for:policy:)` or the modifier's release
+// check) and passes that result in unchanged — thresholds are not
+// re-decided here. Only `.dismiss` can start a pop-up or fall back;
+// `.ignore` / `.track` yield `.none` (spring back, no state change),
+// whatever the PiP facts are.
+//
+// Fallback precedence when several facts block PiP (first match wins, so
+// the single fallback log line names the most fundamental blocker):
+// unsupported platform, disabled by setting, already active, no usable
+// controller, no ready player item.
+
+/// Why PiP cannot start, for the one fallback log line at the call site.
+public enum PopupStartFallbackReason: Equatable, Sendable {
+    /// Platform cannot do PiP (`isPictureInPictureSupported()` is false,
+    /// e.g. simulator, tvOS): falling back is the expected behaviour there.
+    case unsupportedPlatform
+    /// PiP is turned off in settings (`AppSettings.pipEnabled` is false).
+    case disabledBySetting
+    /// PiP is already active (or starting): starting it again must stay a
+    /// no-op, so the release falls back instead of double-starting.
+    case alreadyActive
+    /// No usable controller: none exists yet, or the existing controller
+    /// cannot start right now (`isPictureInPicturePossible` is false).
+    case noController
+    /// The player has no ready item/source for PiP to move.
+    case noItem
+}
+
+/// Everything the pop-up decision needs, as plain facts the call site reads
+/// off its own controller, player and settings — no AVKit types cross into
+/// Core. `intent` is a `SwipeDownIntent` already evaluated by the caller.
+public struct PopupStartInput: Equatable, Sendable {
+    /// Swipe-down intent already granted by the W7 policy.
+    public let intent: SwipeDownIntent
+    /// A PiP controller exists (TOS prepared controller / AVPlayer
+    /// `pipController`).
+    public let hasController: Bool
+    /// The controller reports it can start now
+    /// (`isPictureInPicturePossible`).
+    public let canStartPictureInPicture: Bool
+    /// The player has a ready item/source PiP can move.
+    public let isPlayerItemReady: Bool
+    /// `AppSettings.pipEnabled`.
+    public let isPiPEnabled: Bool
+    /// PiP is already active; callers that also treat "starting" as active
+    /// (e.g. TOS `isActiveOrStarting`) fold that in here.
+    public let isPiPAlreadyActive: Bool
+    /// Platform supports PiP (`isPictureInPictureSupported()`).
+    public let isPiPSupportedOnPlatform: Bool
+
+    public init(
+        intent: SwipeDownIntent,
+        hasController: Bool,
+        canStartPictureInPicture: Bool,
+        isPlayerItemReady: Bool,
+        isPiPEnabled: Bool,
+        isPiPAlreadyActive: Bool,
+        isPiPSupportedOnPlatform: Bool
+    ) {
+        self.intent = intent
+        self.hasController = hasController
+        self.canStartPictureInPicture = canStartPictureInPicture
+        self.isPlayerItemReady = isPlayerItemReady
+        self.isPiPEnabled = isPiPEnabled
+        self.isPiPAlreadyActive = isPiPAlreadyActive
+        self.isPiPSupportedOnPlatform = isPiPSupportedOnPlatform
+    }
+}
+
+/// Pop-up-vs-fallback decision for one swipe-down release.
+public enum PopupStartDecision: Equatable, Sendable {
+    /// Intent was not `.dismiss`: no-op — spring back, no state change.
+    case none
+    /// Start the PiP pop-up via the surface's existing controller.
+    case startPiP
+    /// PiP cannot start; fall back to the existing minimize-to-mini, logging
+    /// `reason` in one line.
+    case fallBackToMini(reason: PopupStartFallbackReason)
+
+    /// The pure pop-up decision for one release. A non-`.dismiss` intent is
+    /// always `.none`; otherwise PiP starts only when the platform supports
+    /// it, the setting allows it, it is not already active, a usable
+    /// controller exists and the player item is ready. Any blocker yields
+    /// `.fallBackToMini` with the highest-precedence reason (see the
+    /// section header).
+    public static func evaluate(_ input: PopupStartInput) -> PopupStartDecision {
+        guard input.intent == .dismiss else { return .none }
+        guard input.isPiPSupportedOnPlatform else {
+            return .fallBackToMini(reason: .unsupportedPlatform)
+        }
+        guard input.isPiPEnabled else {
+            return .fallBackToMini(reason: .disabledBySetting)
+        }
+        guard !input.isPiPAlreadyActive else {
+            return .fallBackToMini(reason: .alreadyActive)
+        }
+        guard input.hasController, input.canStartPictureInPicture else {
+            return .fallBackToMini(reason: .noController)
+        }
+        guard input.isPlayerItemReady else {
+            return .fallBackToMini(reason: .noItem)
+        }
+        return .startPiP
+    }
+}
