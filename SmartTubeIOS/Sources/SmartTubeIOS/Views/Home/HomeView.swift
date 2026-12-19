@@ -34,10 +34,16 @@ public struct HomeView: View {
     @State private var selectedPlaylist: Video?
     @State private var shortsPresentation: ShortsPresentation?
     @State private var channelDestination: ChannelDestination?
-    /// #62: nil = show every subscribed channel's videos. Session-only (not persisted
-    /// to AppSettings) — reset when the Subscriptions videoGroups reload from scratch,
-    /// same lifetime as a search filter rather than a durable preference.
-    @State private var subscriptionsChannelFilter: String? = nil
+    /// #62 + W12: `.all` = show every subscribed channel's videos (the default
+    /// pseudo-group). `.channel` preserves the #62 single-channel filter;
+    /// `.group` (W12) filters to a named channel group's live membership.
+    /// Session-only (not persisted to AppSettings) — reset when the
+    /// Subscriptions videoGroups reload from scratch, same lifetime as a
+    /// search filter rather than a durable preference.
+    @State private var subscriptionsFilter: SubscriptionFeedFilter = .all
+    /// W12: named subscription channel groups (Core store, shared singleton).
+    @State private var groupsStore = SubscriptionGroupsStore.shared
+    @State private var showSubscriptionGroupsManage = false
     @State private var showSignIn = false
     @State private var queueVideosCount: Int = 0
     @State private var continueWatchingItems: [ContinueWatchingItem] = []
@@ -129,6 +135,21 @@ public struct HomeView: View {
         }
         #endif
         .sheet(isPresented: $showSignIn) { SignInView() }
+        // W12: channel-group management. If the selected group was deleted
+        // while managing, fall back to All instead of an empty filter.
+        .sheet(
+            isPresented: $showSubscriptionGroupsManage,
+            onDismiss: {
+                if case .group(let groupID) = subscriptionsFilter,
+                    groupsStore.group(id: groupID) == nil
+                {
+                    subscriptionsFilter = .all
+                }
+            },
+            content: {
+                SubscriptionGroupsManageView(channels: subscriptionManageChannels, store: groupsStore)
+            }
+        )
         .onReceive(NotificationCenter.default.publisher(for: .openChannel)) { note in
             guard let channelId = note.userInfo?["channelId"] as? String, !channelId.isEmpty else { return }
             channelDestination = ChannelDestination(channelId: channelId)
@@ -494,7 +515,7 @@ public struct HomeView: View {
         // any channel filter — a stale filter pointing at a channel that no longer
         // has videos in a freshly reloaded feed would otherwise silently show "no
         // videos" with no obvious explanation.
-        subscriptionsChannelFilter = nil
+        subscriptionsFilter = .all
         if selectedSection.type == .playlists {
             queueVideosCount = await CurrentQueueStore.shared.videos.count
         } else if selectedSection.type != .home {
@@ -726,7 +747,14 @@ public struct HomeView: View {
         // it wouldn't make sense for a single-source list like a specific Channel page,
         // and Home mixes recommendations that don't necessarily come from a subscription.
         let isSubscriptions = selectedSection.type == .subscriptions
-        let channelFilter = isSubscriptions ? subscriptionsChannelFilter : nil
+        // W12: generalize the #62 single-channel filter to a channel-ID set.
+        // nil = All (no filtering); a set (single channel, or a group's live
+        // membership) keeps only videos whose channelId is in the set —
+        // videos with no channelId never match, exactly as under #62.
+        let effectiveChannelIDs: Set<String>? =
+            isSubscriptions
+            ? SubscriptionFeedFilter.resolvedChannelIDs(filter: subscriptionsFilter, groups: groupsStore.groups)
+            : nil
 
         // Pinned shorts row: shown above the scrollable content for all chips
         // except the Shorts chip itself (which shows a full vertical list instead).
@@ -754,7 +782,7 @@ public struct HomeView: View {
             if hideLiveShorts { videos = videos.filter { !($0.isLive && $0.isShort) } }
             if hideVideoPremieres { videos = videos.filter { !$0.isUpcoming } }
             if applyHideWatched { videos = videos.filter { !$0.isWatched(threshold: hideWatchedThreshold) } }
-            if let channelFilter { videos = videos.filter { $0.channelId == channelFilter } }
+            if let effectiveChannelIDs { videos = videos.filter { effectiveChannelIDs.contains($0.channelId ?? "") } }
             videos = filterPolicy.filter(videos)
             copy.videos = videos
             return copy
@@ -772,7 +800,7 @@ public struct HomeView: View {
             if hideLiveShorts { videos = videos.filter { !($0.isLive && $0.isShort) } }
             if hideVideoPremieres { videos = videos.filter { !$0.isUpcoming } }
             if applyHideWatched { videos = videos.filter { !$0.isWatched(threshold: hideWatchedThreshold) } }
-            if let channelFilter { videos = videos.filter { $0.channelId == channelFilter } }
+            if let effectiveChannelIDs { videos = videos.filter { effectiveChannelIDs.contains($0.channelId ?? "") } }
             videos = videos.filter { isShorts || !$0.isShort }
             return filterPolicy.filter(videos)
         }()
@@ -796,6 +824,24 @@ public struct HomeView: View {
             return result.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         }()
 
+        // W12: channel-menu title reflects the active filter kind. Under `.all`
+        // and for an unmatched `.channel` this is byte-identical to the #62 label.
+        let subscriptionsFilterTitle: String = {
+            switch subscriptionsFilter {
+            case .all:
+                return "All Channels"
+            case .channel(let id):
+                return availableChannels.first(where: { $0.id == id })?.title ?? "All Channels"
+            case .group(let id):
+                return groupsStore.group(id: id)?.name ?? "All Channels"
+            }
+        }()
+        // W12: an active channel/group filter that matches nothing (empty
+        // group, or channels with no loaded videos) gets an explicit empty
+        // state instead of a blank feed.
+        let subscriptionsFilterEmpty =
+            effectiveChannelIDs != nil && gridVideos.isEmpty && rowGroups.allSatisfy { $0.videos.isEmpty }
+
         // The raw last video of the last group is the canonical pagination trigger for
         // loadMoreIfNeeded — it checks membership in videoGroups.last, so passing a
         // filtered (non-short) video won't match if the last group is all-shorts.
@@ -805,15 +851,47 @@ public struct HomeView: View {
         let paginationTrigger: Video? = sectionVM.videoGroups.last?.videos.last
 
         return VStack(spacing: 0) {
+            // W12: subscription group chips, above the #62 channel menu.
+            // Shown whenever there is something to filter between. Tapping the
+            // selected chip again returns to All; the trailing button opens
+            // group management (also how the first group is created).
+            // NEW-ID (literal, flagged for AccessibilityID registration):
+            // home.subscriptionGroupsManageButton, home.subscriptionGroupChip.<groupId>
+            if isSubscriptions, !groupsStore.groups.isEmpty || availableChannels.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(groupsStore.groups) { group in
+                            subscriptionGroupChip(group)
+                        }
+                        Button {
+                            showSubscriptionGroupsManage = true
+                        } label: {
+                            Label("Manage groups", systemImage: AppSymbol.sliderHorizontal)
+                                .font(DesignTokens.Typography.subheadline.weight(.medium))
+                                .padding(.horizontal, 15)
+                                .padding(.vertical, 7.5)
+                                .foregroundStyle(Color.primary.opacity(0.92))
+                                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Manage channel groups")
+                        .accessibilityIdentifier("home.subscriptionGroupsManageButton")
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+                }
+                .accessibilityIdentifier("home.subscriptionGroupChips")
+            }
             // #62: channel filter, Subscriptions only. Hidden entirely when there's
             // nothing to filter between (0 or 1 distinct channels loaded).
             if isSubscriptions, availableChannels.count > 1 {
                 HStack {
                     Menu {
                         Button {
-                            subscriptionsChannelFilter = nil
+                            subscriptionsFilter = .all
                         } label: {
-                            if subscriptionsChannelFilter == nil {
+                            if subscriptionsFilter == .all {
                                 Label("All Channels", systemImage: "checkmark")
                             } else {
                                 Text("All Channels")
@@ -822,9 +900,9 @@ public struct HomeView: View {
                         Divider()
                         ForEach(availableChannels, id: \.id) { channel in
                             Button {
-                                subscriptionsChannelFilter = channel.id
+                                subscriptionsFilter = .channel(id: channel.id)
                             } label: {
-                                if subscriptionsChannelFilter == channel.id {
+                                if subscriptionsFilter.channelID == channel.id {
                                     Label(channel.title, systemImage: "checkmark")
                                 } else {
                                     Text(channel.title)
@@ -833,8 +911,7 @@ public struct HomeView: View {
                         }
                     } label: {
                         Label(
-                            availableChannels.first(where: { $0.id == subscriptionsChannelFilter })?.title
-                                ?? "All Channels",
+                            subscriptionsFilterTitle,
                             systemImage: "line.3.horizontal.decrease.circle"
                         )
                         .font(DesignTokens.Typography.subheadline)
@@ -904,6 +981,30 @@ public struct HomeView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if selectedSection.type == .playlists, queueVideosCount > 0 {
                             currentQueueRow
+                        }
+                        if subscriptionsFilterEmpty {
+                            VStack(spacing: 12) {
+                                Image(systemName: AppSymbol.tvPlay)
+                                    .font(.system(size: emptyStateIconSizeSmall))
+                                    .foregroundStyle(.secondary)
+                                Text(
+                                    subscriptionsFilter.groupID != nil
+                                        ? "No videos from this group yet"
+                                        : "No videos from this channel yet"
+                                )
+                                .font(DesignTokens.Typography.title)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                if subscriptionsFilter.groupID != nil {
+                                    Button("Manage groups") { showSubscriptionGroupsManage = true }
+                                        .buttonStyle(.bordered)
+                                        .accessibilityIdentifier("home.subscriptionGroupEmptyManageButton")
+                                }
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 32)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("home.subscriptionGroupEmptyState")
                         }
                         ForEach(rowGroups) { group in
                             if let title = group.title, !title.isEmpty {
@@ -1018,6 +1119,79 @@ public struct HomeView: View {
                 sectionVM.loadMoreIfNeeded(lastVideo: trigger)
             }
         }
+    }
+
+    // MARK: - Subscription groups (W12)
+
+    /// Subscribed channels offered by the group-management sheet: the
+    /// Subscriptions section's known channels, unioned with channels that
+    /// appear in the loaded feed, deduplicated by ID and sorted by title.
+    private var subscriptionManageChannels: [(id: String, title: String)] {
+        var byID: [String: String] = [:]
+        for channel in sectionVM.subscribedChannels {
+            byID[channel.id] = channel.title
+        }
+        for video in sectionVM.flattenedVideos {
+            guard let channelId = video.channelId, byID[channelId] == nil else { continue }
+            byID[channelId] = video.channelTitle
+        }
+        return byID.map { (id: $0.key, title: $0.value) }.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
+
+    /// One group filter chip. Visual pill stays compact; the 44pt frame is
+    /// the hit area (same pattern as the section chips).
+    /// NEW-ID (literal, flagged for AccessibilityID registration):
+    /// home.subscriptionGroupChip.<groupId>
+    private func subscriptionGroupChip(_ group: SubscriptionChannelGroup) -> some View {
+        let isSelected = subscriptionsFilter == .group(id: group.id)
+        return Button {
+            subscriptionsFilter = isSelected ? .all : .group(id: group.id)
+        } label: {
+            Text(group.name)
+                .font(DesignTokens.Typography.subheadline.weight(isSelected ? .semibold : .medium))
+                .padding(.horizontal, 15)
+                .padding(.vertical, 7.5)
+                .background {
+                    if isSelected {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        DesignTokens.Brand.selectedChipGradientStart,
+                                        DesignTokens.Brand.selectedChipGradientEnd,
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .shadow(color: appTheme.brandAccent.opacity(0.38), radius: 8, y: 2)
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(
+                                Capsule()
+                                    .fill(DesignTokens.Surface.fill(opacity: 0.05))
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(DesignTokens.Surface.border(opacity: 0.15), lineWidth: 0.8)
+                            )
+                    }
+                }
+                .foregroundStyle(
+                    isSelected
+                        ? DesignTokens.Brand.selectedChipText
+                        : Color.primary.opacity(0.92)
+                )
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityLabel(group.name)
+        .accessibilityIdentifier("home.subscriptionGroupChip.\(group.id)")
     }
 
     @ViewBuilder private var currentQueueRow: some View {
