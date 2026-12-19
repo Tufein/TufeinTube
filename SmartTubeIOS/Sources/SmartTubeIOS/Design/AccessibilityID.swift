@@ -180,6 +180,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     }
 
     public enum Player {
+        public static let statsOverlay = "player.statsOverlay"
         public static let skipToast = "player.skipToast"
         public static let undoAutoSkipToast = "player.undoAutoSkipToast"
         public static let reportSegmentButton = "player.reportSegmentButton"

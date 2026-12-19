@@ -19,11 +19,6 @@ import SwiftUI
 // placeholdered — the legacy `StatsForNerdsSnapshot` keeps its own
 // "—"/"Adaptive" conventions for Crashlytics-oriented diagnostics.
 //
-// FLAG(integrator): the overlay's accessibility identifier is a fileprivate
-// literal because `AccessibilityID.swift` is owned by another W11 agent this
-// wave. Move `playerStatsOverlayAccessibilityID` into
-// `AccessibilityID.Player.statsOverlay` the next time that file is edited.
-private let playerStatsOverlayAccessibilityID = "player.statsOverlay"
 
 struct PlayerPlaybackStats: Equatable, Sendable {
 
@@ -368,9 +363,6 @@ struct PlayerStatsOverlay: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(effectiveStats.accessibilitySummary)
-        // FLAG(integrator): fileprivate literal — move to
-        // `AccessibilityID.Player.statsOverlay` when that file is next edited
-        // (owned by another W11 agent this wave). See builder header.
-        .accessibilityIdentifier(playerStatsOverlayAccessibilityID)
+        .accessibilityIdentifier(AccessibilityID.Player.statsOverlay)
     }
 }

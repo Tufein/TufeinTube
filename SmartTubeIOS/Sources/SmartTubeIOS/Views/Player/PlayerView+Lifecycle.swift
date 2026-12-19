@@ -335,12 +335,9 @@ extension PlayerView {
                 }
                 #endif
 
-                // Stats for Nerds overlay (toggled by two-finger tap)
-                if vm.statsForNerdsVisible {
-                    StatsForNerdsOverlay(snapshot: vm.statsSnapshot)
-                        .transition(.opacity)
-                        .animation(.easeInOut(duration: 0.2), value: vm.statsForNerdsVisible)
-                }
+                // Stats for Nerds now renders via PlayerStatsOverlay in
+                // PlayerView+Overlays (W11, same toggle flag) — the legacy
+                // overlay remains only for Shorts (ShortsPlayerView).
 
                 // Picker / sheet overlays — see PlayerView+Overlays.swift
                 overlayStack
