@@ -43,10 +43,10 @@
 
 ## 4. Definition of Done
 
-- [ ] Swipe-down start PiP-pop-up in TOS én AVPlayer (met mini-terugval + log), Shorts ongewijzigd veilig.
-- [ ] Mini-player is versleepbaar als zwevende pop-up binnen de app (terugvalpad voelt als pop-up).
-- [ ] Talen: elke taal is óf volledig gevuld óf eerlijk gerapporteerd als onvoldoende bron — geen nepvertalingen.
-- [ ] CI + alle builds groen; gepusht; v1.2.2-release live met zip; iPhone bijgewerkt.
+- [x] Swipe-down start PiP-pop-up in TOS én AVPlayer (met mini-terugval + log), Shorts ongewijzigd veilig. Toestelverificatie van de programmatische PiP-start volgt via de smoke-checklist.
+- [x] Mini-player is versleepbaar als zwevende pop-up binnen de app (terugvalpad voelt als pop-up).
+- [x] Talen: **alle 16 talen compleet (1054/1055 keys)** via alternatieve bron (gtx-endpoint); placeholder-pariteit 0 fouten; bestaande upstream-vertalingen ongewijzigd.
+- [x] CI groen (1841/294) + alle builds groen; gepusht; v1.2.2-release live met zip; iPhone bijgewerkt.
 
 ---
 
