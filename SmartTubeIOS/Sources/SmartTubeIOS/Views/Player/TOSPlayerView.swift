@@ -360,6 +360,20 @@ public struct TOSPlayerView: View {
                         // PlayerView+Lifecycle.swift's playerContentView.)
                         DesignTokens.Overlay.mediaScrim(opacity: 1).ignoresSafeArea()
 
+                        // MARK: Ambient backdrop (V2)
+                        // Blurred, oversaturated static thumbnail glow behind the
+                        // WKWebView, above the black page background. Rendered only
+                        // when the current video has a thumbnail (vm.displayThumbnailURL
+                        // follows swipe-owned vm replacement on iOS). Layout-neutral
+                        // by construction — see AmbientBackdropView: overlay content
+                        // only, no GeometryReader / ignoresSafeArea, so
+                        // geo.safeAreaInsets, playerSizing, and the W6/W7 swipe-down
+                        // activation metrics above are untouched — and it never
+                        // intercepts touches or appears in Accessibility.
+                        if let ambientThumbnailURL = vm.displayThumbnailURL {
+                            AmbientBackdropView(thumbnailURL: ambientThumbnailURL)
+                        }
+
                         // MARK: WKWebView layer
                         // Defer the IFrame load until the WKWebView is actually in a visible
                         // window. The cover-present animation that brings the TOS player onto
