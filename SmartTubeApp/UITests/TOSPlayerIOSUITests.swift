@@ -664,5 +664,46 @@ final class TOSPlayerIOSUITests: XCTestCase {
             overlay.label.contains("Playback stats"),
             "tosPlayer.statsOverlay label must carry the 'Playback stats:' summary, got '\(overlay.label)'")
     }
+
+    // MARK: - W7 swipe-down to mini-player
+
+    /// W7 (TUFEIN-W7-ROADMAP §1): a full swipe-down on the TOS player surface
+    /// minimizes it to the mini-player — the same end state the back-button
+    /// path reaches in testTOSPlayerIOSStopsOnClose (`tosPlayer.miniPlayerBar`).
+    /// Follows that test's open pattern: stateLabel appeared, then wait for
+    /// "playing" before gesturing (tapping while paused calls vm.play()).
+    /// The player surface isn't accessibility-exposed (see the landscape-lock
+    /// test), so the swipe targets the app element — window centre is the
+    /// player surface. Per this file's skip doctrine, once the TOS player is
+    /// up a missing mini-player bar is a FAILURE below, not a skip.
+    /// Expand-back is intentionally not exercised here: the expand identifier
+    /// (`tosPlayer.miniPlayer.expandButton`) is not used anywhere in this
+    /// file yet; the tap-to-expand round-trip is covered for AVPlayer in
+    /// PlayerAndMiniPlayerUITests.
+    func testTOSPlayerSwipeDownMinimizesToMiniPlayer() throws {
+        launchApp()
+        guard let cards = waitForVideoCards() else {
+            throw XCTSkip("No video cards found — network unavailable or home feed empty")
+        }
+        guard let card = firstNonShortCard(from: cards) else {
+            throw XCTSkip("No non-short video card found in first 20 cards")
+        }
+        let playingNote = XCTDarwinNotificationExpectation(notificationName: "com.void.smarttube.tosplayer.playing")
+        guard openTOSPlayer(from: card) != nil else {
+            throw XCTSkip("tosPlayer.stateLabel did not appear — TOS player was not opened")
+        }
+        guard XCTWaiter().wait(for: [playingNote], timeout: 20) == .completed else {
+            throw XCTSkip("playing notification never fired — IFrame embed failed to load")
+        }
+
+        app.swipeDown()
+
+        let miniBar = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.miniPlayerBar").firstMatch
+        XCTAssertTrue(
+            miniBar.waitForExistence(timeout: 10),
+            "tosPlayer.miniPlayerBar did not appear after swipe-down — W7 swipe-to-mini did not minimize the TOS player"
+        )
+    }
 }
 #endif  // os(iOS)

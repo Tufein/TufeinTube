@@ -538,5 +538,52 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
             playerTitle.label, titleBefore,
             "Wrong video loaded after seek-bar drag")
     }
+
+    // MARK: - W7 swipe-down to mini-player
+
+    /// W7 (TUFEIN-W7-ROADMAP §1): a full swipe-down on the AVPlayer surface
+    /// minimizes to the in-app mini-player — the same end state tapping
+    /// `player.backButton` reaches via minimizePlayer(). Uses the file's
+    /// shared launch path (`--uitesting-disable-tos-player-on-ios`, class
+    /// setUp) and openPlayerFromHome(). Once the player is open a missing
+    /// mini-player is a FAILURE below, not a skip — the swipe is the
+    /// behaviour under test. Round-trip uses this file's existing
+    /// tap-to-expand idiom (testTappingMiniPlayerExpandsToFullScreen).
+    func testSwipeDownMinimizesToMiniPlayer() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+        app.swipeDown()
+        XCTAssertTrue(
+            miniPlayerBar.waitForExistence(timeout: 10),
+            "miniPlayer.bar did not appear after swipe-down — W7 swipe-to-mini did not minimize the AVPlayer")
+        miniPlayerBar.tap()
+        XCTAssertTrue(
+            playerTitle.waitForExistence(timeout: 5),
+            "player.titleLabel should reappear after tapping the mini-player bar")
+    }
+
+    /// W7 negative (§1 threshold): a short downward drag well below the
+    /// ≥90pt minimize threshold springs back — fullscreen stays, no
+    /// mini-player. Uses this file's existing coordinate
+    /// press(forDuration:thenDragTo:) vocabulary (seek-bar test above).
+    /// No fixed sleep: non-appearance is proven with an inverted predicate
+    /// expectation (same idiom as TOSPlayerIOSUITests' controls test).
+    func testShortSwipeDownDoesNotDismissFullScreenPlayer() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let shortDrop = start.withOffset(CGVector(dx: 0, dy: 40))
+        start.press(forDuration: 0.05, thenDragTo: shortDrop)
+
+        let miniAppears = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true"), object: miniPlayerBar)
+        miniAppears.isInverted = true
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [miniAppears], timeout: 2), .completed,
+            "miniPlayer.bar must not appear after a short (below-threshold) swipe-down")
+        XCTAssertTrue(
+            playerTitle.waitForExistence(timeout: 5),
+            "player.titleLabel must still exist — short swipe-down must not dismiss fullscreen")
+    }
     #endif
 }
