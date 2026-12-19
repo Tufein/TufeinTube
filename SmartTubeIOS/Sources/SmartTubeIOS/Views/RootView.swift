@@ -352,6 +352,11 @@ private struct TabKeyboardShortcutButtons: View {
     }
 }
 
+// Pipeline exclusivity for the two full-screen covers lives in
+// TOSPlayerStateStore.swift (`PlayerPipelineExclusivityPolicy` +
+// `MainTabView.stopOtherPipelineIfNeeded`) — see the `onChange` guards
+// next to the covers below for why it exists.
+
 struct MainTabView: View {
     @State private var searchVM = SearchViewModel()
     @State private var selectedTab: AppSection = .home
@@ -367,23 +372,8 @@ struct MainTabView: View {
     @Environment(BrowseViewModel.self) private var browseVM
     #endif
 
-    /// Largest bottom inset a sidebar layout can legitimately report — the
-    /// Face ID home indicator (34 pt; iPad reports less). In sidebar mode
-    /// (`.sidebarAdaptable`, regular width) there is no bottom tab bar, so the
-    /// captured inset should already collapse to at most this. The cap guards
-    /// against a phantom tab-bar-sized value surviving a compact → regular
-    /// transition (e.g. iPad rotation / Stage Manager resize): without it the
-    /// mini player would float a tab-bar height above the bottom edge.
-    static let maximumSidebarBottomInset: CGFloat = 34
-
-    static func resolvedMiniPlayerBottomInset(
-        captured: CGFloat,
-        isRegularWidth: Bool,
-        sidebarAdaptableAvailable: Bool
-    ) -> CGFloat {
-        guard sidebarAdaptableAvailable, isRegularWidth else { return captured }
-        return min(max(captured, 0), maximumSidebarBottomInset)
-    }
+    // `maximumSidebarBottomInset` / `resolvedMiniPlayerBottomInset` live in
+    // the MainTabView extension in TOSPlayerStateStore.swift (pure section).
 
     /// Mini-player spacer height. In compact width (and on iOS 17 fallback,
     /// where regular-width iPad still shows a bottom tab bar) this is the
@@ -562,6 +552,14 @@ struct MainTabView: View {
         //   offsets are relative to this docked bottom-centre anchor (full-width
         //   today); releasing the reservation while floating would require the
         //   child to report that state here.
+        // - W9: after a swipe-down pop-up start the app also selects the
+        //   Home tab while the mini bar stays up (the pop-up start sites
+        //   post `.smartTubeOpenSection`; the receiver above switches).
+        //   The overlay is tab-independent — it hangs off MainTabView, not
+        //   a per-tab NavigationStack — so the bar (and the 72pt
+        //   reservation) keep working on Home, and a later expand presents
+        //   the player cover over whichever tab is selected. Restore
+        //   never forces a tab switch back.
         .overlay {
             ZStack(alignment: .bottom) {
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
@@ -628,6 +626,23 @@ struct MainTabView: View {
                     "[RootView] TOS onFallback for videoId=\(video.id) — AVPlayer disabled, not routing away. User must close + re-tap to retry."
                 )
             }
+        }
+        // W9 restore/close coherence for the two covers above: whichever
+        // pipeline just entered full-screen stops the other pipeline if it
+        // is still mini/full-screen (`stopOtherPipelineIfNeeded` in
+        // TOSPlayerStateStore.swift). PlayerRouter already stops the other
+        // on its paths, but direct opens bypass it (DownloadsView plays
+        // AVPlayer without stopping a TOS mini-player), which would leave
+        // the other pipeline's audio playing underneath this cover. The
+        // stopped pipeline lands on .hidden, which the policy answers
+        // with nil, so the handlers cannot ping-pong. Tab selection is
+        // never touched: after a pop-up landing on Home (W9 §1) the Home
+        // tab simply stays selected behind the cover.
+        .onChange(of: playerState.presentation) { _, _ in
+            stopOtherPipelineIfNeeded(changedPipeline: .avPlayer, avStore: playerState, tosStore: tosState)
+        }
+        .onChange(of: tosState.presentation) { _, _ in
+            stopOtherPipelineIfNeeded(changedPipeline: .tos, avStore: playerState, tosStore: tosState)
         }
         .onChange(of: browseVM.deepLinkedVideo) { _, video in
             guard let video else { return }
