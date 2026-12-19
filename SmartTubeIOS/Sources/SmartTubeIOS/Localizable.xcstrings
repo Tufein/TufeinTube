@@ -135283,6 +135283,541 @@
           }
         }
       }
+    },
+    "Video Fit: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video Fit: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video-pasvorm: %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملاءمة الفيديو: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videoanpassung: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajuste de vídeo: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustement vidéo : %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वीडियो फ़िट: %@"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikladnost videozapisa: %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kesesuaian Video: %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adattamento video: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비디오 핏: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajuste de vídeo: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Видео соответствует: %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Видео Фит: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videoya Uygunluk: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频适合：%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビデオフィット: %@"
+          }
+        }
+      }
+    },
+    "Fill crops the sides so the video fills your screen; Fit shows the whole frame with black bars. Audio-only mode loads just the audio stream and shows the video thumbnail.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill crops the sides so the video fills your screen; Fit shows the whole frame with black bars. Audio-only mode loads just the audio stream and shows the video thumbnail."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vullen snijdt de zijkanten bij zodat de video je scherm vult; Passend toont het hele kader met zwarte balken. De modus Alleen audio laadt alleen de audiostream en toont de videominiatuur."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يقوم الحشو بقص الجوانب بحيث يملأ الفيديو شاشتك؛ يُظهر الملاءمة الإطار بالكامل بأشرطة سوداء. يقوم وضع الصوت فقط بتحميل دفق الصوت فقط ويعرض الصورة المصغرة للفيديو."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit „Ausfüllen“ werden die Seiten beschnitten, sodass das Video Ihren Bildschirm ausfüllt. Fit zeigt den gesamten Rahmen mit schwarzen Balken. Der Nur-Audio-Modus lädt nur den Audiostream und zeigt die Miniaturansicht des Videos an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rellena los lados para que el vídeo llene tu pantalla; Fit muestra todo el marco con barras negras. El modo de solo audio carga solo la transmisión de audio y muestra la miniatura del video."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplissez les côtés pour que la vidéo remplisse votre écran ; Fit montre l'ensemble du cadre avec des barres noires. Le mode audio uniquement charge uniquement le flux audio et affiche la vignette vidéo."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "किनारों को क्रॉप करें ताकि वीडियो आपकी स्क्रीन पर भर जाए; फ़िट पूरे फ़्रेम को काली पट्टियों के साथ दिखाता है। केवल-ऑडियो मोड केवल ऑडियो स्ट्रीम लोड करता है और वीडियो थंबनेल दिखाता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill izrezuje strane kako bi video ispunio vaš zaslon; Fit prikazuje cijeli okvir s crnim trakama. Način rada samo za zvuk učitava samo audio stream i prikazuje sličicu videozapisa."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isi pangkas bagian samping sehingga video memenuhi layar Anda; Fit menampilkan seluruh bingkai dengan bilah hitam. Mode audio saja hanya memuat aliran audio dan menampilkan thumbnail video."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riempi ritaglia i lati in modo che il video riempia lo schermo; Fit mostra l'intero fotogramma con barre nere. La modalità solo audio carica solo il flusso audio e mostra la miniatura del video."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "채우기는 비디오가 화면을 가득 채울 수 있도록 측면을 자릅니다. Fit은 전체 프레임을 검은색 막대로 표시합니다. 오디오 전용 모드는 오디오 스트림만 로드하고 비디오 썸네일을 표시합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preencha os lados para que o vídeo preencha sua tela; O ajuste mostra todo o quadro com barras pretas. O modo somente áudio carrega apenas o fluxo de áudio e mostra a miniatura do vídeo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заливка обрезает края, чтобы видео заполнило весь экран; Fit показывает весь кадр с черными полосами. В режиме «Только аудио» загружается только аудиопоток и отображается миниатюра видео."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Филл обрезује стране тако да видео испуњава ваш екран; Уклопи приказује цео оквир са црним тракама. Режим само за аудио учитава само аудио ток и приказује сличицу видеа."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doldur, videonun ekranınızı doldurması için kenarları kırpar; Fit, çerçevenin tamamını siyah çubuklarla gösterir. Yalnızca ses modu yalnızca ses akışını yükler ve videonun küçük resmini gösterir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "填充会裁剪两侧，使视频填满屏幕；拟合显示带有黑条的整个框架。仅音频模式仅加载音频流并显示视频缩略图。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill はビデオが画面いっぱいになるように側面をトリミングします。フィットでは、フレーム全体が黒いバーで表示されます。音声のみモードでは、音声ストリームのみがロードされ、ビデオのサムネイルが表示されます。"
+          }
+        }
+      }
+    },
+    "\"No data yet\" is healthy, not a failure: the service responded successfully but had nothing for the last video (for example, no SponsorBlock segments or no DeArrow branding). Real failures (5xx, timeouts, network errors) show as Failing, are never cached as empty results, and are the only state where Retry is enabled. Retry uses the most recent video requested for community services.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"No data yet\" is healthy, not a failure: the service responded successfully but had nothing for the last video (for example, no SponsorBlock segments or no DeArrow branding). Real failures (5xx, timeouts, network errors) show as Failing, are never cached as empty results, and are the only state where Retry is enabled. Retry uses the most recent video requested for community services."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Nog geen gegevens“ is gezond, niet een fout: de dienst heeft succesvol gereageerd maar had niets voor de laatste gecontroleerde video (bijvoorbeeld geen SponsorBlock-segmenten of geen DeArrow-branding). Echte fouten (5xx, timeouts, netwerkfouten) worden als Mislukt weergegeven, nooit als lege resultaten gecachet en zijn de enige status waarbij Opnieuw proberen is ingeschakeld. Opnieuw proberen gebruikt de meest recente video die voor communitydiensten is opgevraagd."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"لا توجد بيانات حتى الآن\" يعد أمرًا صحيًا، وليس فشلًا: استجابت الخدمة بنجاح ولكن لم يكن لديها أي شيء للفيديو الأخير (على سبيل المثال، لا توجد شرائح SponsorBlock أو لا توجد علامة DeArrow التجارية). تظهر حالات الفشل الحقيقية (5xx، المهلات، أخطاء الشبكة) على أنها فاشلة، ولا يتم تخزينها مؤقتًا كنتائج فارغة، وهي الحالة الوحيدة التي يتم فيها تمكين إعادة المحاولة. تستخدم ميزة \"إعادة المحاولة\" أحدث مقطع فيديو مطلوب لخدمات المجتمع."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Noch keine Daten“ ist fehlerfrei und kein Fehler: Der Dienst hat erfolgreich geantwortet, hatte aber nichts für das letzte Video (z. B. keine SponsorBlock-Segmente oder kein DeArrow-Branding). Echte Fehler (5xx, Timeouts, Netzwerkfehler) werden als „Fehlgeschlagen“ angezeigt, nie als leere Ergebnisse zwischengespeichert und sind der einzige Status, in dem „Wiederholen“ aktiviert ist. Beim erneuten Versuch wird das zuletzt für Community-Dienste angeforderte Video verwendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Aún no hay datos\" es saludable, no es una falla: el servicio respondió exitosamente pero no tenía nada para el último video (por ejemplo, ni segmentos de SponsorBlock ni marca DeArrow). Los errores reales (5xx, tiempos de espera, errores de red) se muestran como Error, nunca se almacenan en caché como resultados vacíos y son el único estado en el que está habilitado el Reintento. Reintentar utiliza el vídeo más reciente solicitado para servicios comunitarios."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Aucune donnée pour l'instant\" est sain, pas un échec : le service a répondu avec succès mais n'avait rien pour la dernière vidéo (par exemple, pas de segments SponsorBlock ou pas de marque DeArrow). Les échecs réels (5xx, délais d'attente, erreurs réseau) s'affichent comme Échec, ne sont jamais mis en cache en tant que résultats vides et constituent le seul état dans lequel la nouvelle tentative est activée. Réessayer utilise la vidéo la plus récente demandée pour les services communautaires."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"अभी तक कोई डेटा नहीं\" स्वस्थ है, विफलता नहीं: सेवा ने सफलतापूर्वक प्रतिक्रिया दी लेकिन पिछले वीडियो के लिए कुछ भी नहीं था (उदाहरण के लिए, कोई स्पॉन्सरब्लॉक सेगमेंट या कोई डीएरो ब्रांडिंग नहीं)। वास्तविक विफलताएं (5xx, टाइमआउट, नेटवर्क त्रुटियां) विफलता के रूप में दिखाई देती हैं, उन्हें कभी भी खाली परिणामों के रूप में कैश नहीं किया जाता है, और यही एकमात्र स्थिति है जहां पुनः प्रयास सक्षम है। पुनः प्रयास सामुदायिक सेवाओं के लिए अनुरोधित नवीनतम वीडियो का उपयोग करता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Još nema podataka\" je ispravno, a ne greška: usluga je uspješno odgovorila, ali nije imala ništa za posljednji videozapis (na primjer, nema segmenata SponsorBlock ili nema DeArrow oznake). Stvarni kvarovi (5xx, isteci vremena, mrežne pogreške) prikazuju se kao Neuspjeh, nikada se ne pohranjuju u predmemoriju kao prazni rezultati i jedino su stanje u kojem je omogućeno Pokušaj ponovo. Ponovni pokušaj koristi najnoviji videozapis zatražen za usluge zajednice."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Belum ada data\" adalah kondisi yang sehat, bukan kegagalan: layanan merespons dengan sukses namun tidak memiliki apa pun untuk video terakhir (misalnya, tidak ada segmen SponsorBlock atau tidak ada merek DeArrow). Kegagalan nyata (5xx, batas waktu, kesalahan jaringan) ditampilkan sebagai Gagal, tidak pernah di-cache sebagai hasil kosong, dan merupakan satu-satunya keadaan di mana Coba Ulang diaktifkan. Coba lagi menggunakan video terbaru yang diminta untuk layanan komunitas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Nessun dato ancora\" è corretto, non un errore: il servizio ha risposto correttamente ma non aveva nulla per l'ultimo video (ad esempio, nessun segmento SponsorBlock o nessun marchio DeArrow). Gli errori reali (5xx, timeout, errori di rete) vengono visualizzati come Non riuscito, non vengono mai memorizzati nella cache come risultati vuoti e sono l'unico stato in cui Riprova è abilitato. Riprova utilizza il video più recente richiesto per i servizi della community."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"아직 데이터 없음\"은 정상이며 오류가 아닙니다. 서비스가 성공적으로 응답했지만 마지막 비디오에는 아무 것도 없었습니다(예: SponsorBlock 세그먼트 또는 DeArrow 브랜딩 없음). 실제 오류(5xx, 시간 초과, 네트워크 오류)는 실패로 표시되고 빈 결과로 캐시되지 않으며 재시도가 활성화된 유일한 상태입니다. 재시도는 커뮤니티 서비스에 요청된 가장 최근의 비디오를 사용합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Nenhum dado ainda\" é íntegro, não uma falha: o serviço respondeu com êxito, mas não tinha nada no último vídeo (por exemplo, nenhum segmento SponsorBlock ou nenhuma marca DeArrow). Falhas reais (5xx, tempos limite, erros de rede) são mostradas como Failing, nunca são armazenadas em cache como resultados vazios e são o único estado em que Retry está habilitado. Tentar novamente usa o vídeo mais recente solicitado para serviços comunitários."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Данных пока нет» — это нормально, а не сбой: служба успешно ответила, но для последнего видео ничего не было (например, нет сегментов SponsorBlock или брендинга DeArrow). Реальные сбои (5xx, тайм-ауты, сетевые ошибки) отображаются как «Сбой», никогда не кэшируются как пустые результаты и являются единственным состоянием, в котором включена повторная попытка. При повторной попытке используется самое последнее видео, запрошенное для общественных служб."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Још нема података“ је здраво, а не грешка: услуга је успешно одговорила, али није имала ништа за последњи видео (на пример, без сегмената СпонсорБлоцк или без брендирања ДеАрров). Прави кварови (5кк, временска ограничења, мрежне грешке) се приказују као Неуспешно, никада се не кеширају као празни резултати и једино су стање у којем је Покушај поново омогућен. Покушај поново користи најновији видео затражен за друштвене услуге."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Henüz veri yok\" sağlıklı bir durumdur, bir başarısızlık değildir: Hizmet başarıyla yanıt verdi ancak son video için hiçbir şey yoktu (örneğin, SponsorBlock segmenti veya DeArrow markası yok). Gerçek hatalar (5xx, zaman aşımları, ağ hataları) Başarısız olarak gösterilir, hiçbir zaman boş sonuçlar olarak önbelleğe alınmaz ve Yeniden Denemenin etkinleştirildiği tek durumdur. Yeniden Dene, topluluk hizmetleri için istenen en yeni videoyu kullanır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“尚无数据”是正常的，而不是失败：服务响应成功，但上一个视频没有任何内容（例如，没有 SponsorBlock 片段或没有 DeArrow 品牌）。真正的失败（5xx、超时、网络错误）显示为失败，永远不会缓存为空结果，并且是启用重试的唯一状态。重试使用社区服务请求的最新视频。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「まだデー​​タがありません」は正常であり、失敗ではありません。サービスは正常に応答しましたが、最後のビデオには何もありませんでした (たとえば、SponsorBlock セグメントや DeArrow ブランドがありません)。実際の失敗 (5xx、タイムアウト、ネットワーク エラー) は失敗として表示され、空の結果としてキャッシュされることはなく、再試行が有効になる唯一の状態です。 Retry では、コミュニティ サービスにリクエストされた最新のビデオが使用されます。"
+          }
+        }
+      }
+    },
+    "No data yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No data yet"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nog geen gegevens"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد بيانات حتى الآن"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Daten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay datos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune donnée pour l'instant"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी तक कोई डेटा नहीं"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Još nema podataka"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada datanya"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun dato ancora"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 데이터가 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há dados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данных пока нет"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Још нема података"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz veri yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有数据"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだデータがありません"
+          }
+        }
+      }
+    },
+    "Healthy — nothing to report for the last video checked.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Healthy — nothing to report for the last video checked."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gezond — niets te melden voor de laatste gecontroleerde video."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صحي - لا يوجد شيء للإبلاغ عنه في آخر مقطع فيديو تم فحصه."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesund – für das zuletzt überprüfte Video gibt es nichts zu berichten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saludable: no hay nada que informar sobre el último vídeo revisado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sain — rien à signaler pour la dernière vidéo vérifiée."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वस्थ - जाँचे गए अंतिम वीडियो के लिए रिपोर्ट करने के लिए कुछ भी नहीं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zdravo — ništa za prijaviti za posljednji provjereni videozapis."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sehat — tidak ada yang perlu dilaporkan untuk video terakhir yang diperiksa."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integro: niente da segnalare per l'ultimo video controllato."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정상 - 마지막으로 확인한 동영상에 대해 보고할 내용이 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saudável – nada a relatar no último vídeo verificado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все в порядке — по последнему проверенному видео нечего сообщить."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здраво — нема шта да се пријави за последњи проверени видео."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sağlıklı — kontrol edilen son video için rapor edilecek bir şey yok."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "健康 — 对于上次检查的视频没有什么可报告的。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正常 — 最後にチェックしたビデオに関して報告するものはありません。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
