@@ -41,6 +41,20 @@ struct CommentEditSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
+                #if os(tvOS)
+                // TextEditor is unavailable on tvOS; vertical TextField is native there.
+                TextField("Comment text", text: $draft, axis: .vertical)
+                    .font(DesignTokens.Typography.body)
+                    .frame(minHeight: 120)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(
+                                DesignTokens.Surface.border(opacity: 0.12), lineWidth: 0.8)
+                    )
+                    .focused($isFieldFocused)
+                    .accessibilityLabel(Text("Comment text"))
+                    .accessibilityIdentifier(AccessibilityID.Comments.editSheetField)
+                #else
                 TextEditor(text: $draft)
                     .font(DesignTokens.Typography.body)
                     .frame(minHeight: 120)
@@ -52,6 +66,7 @@ struct CommentEditSheet: View {
                     .focused($isFieldFocused)
                     .accessibilityLabel(Text("Comment text"))
                     .accessibilityIdentifier(AccessibilityID.Comments.editSheetField)
+                #endif
                 Spacer()
             }
             .padding()
