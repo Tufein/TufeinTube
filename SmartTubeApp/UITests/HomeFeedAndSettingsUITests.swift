@@ -370,4 +370,75 @@ final class HomeFeedAndSettingsUITests: XCTestCase {
             "Cards with blank/missing text: \(blankCardIds.prefix(5)). "
                 + "Blank cells usually mean duplicate video IDs reached ForEach.")
     }
+
+    // MARK: - W1 Smart Queue smoke (Start Radio)
+    //
+    // Deliberately NOT covered here: the Home feed error/empty states
+    // (`home.feedErrorState` / `home.feedEmptyState` and their retry/refresh
+    // buttons). This file's single shared launch is
+    // `--uitesting --uitesting-reset-settings` — no launch argument forces an
+    // empty or failing feed, so those states are not hermetically reachable
+    // here, and asserting their absence (like the offline banner's) in a
+    // normal launch would be filler rather than coverage.
+    //
+    // Start Radio (`tosWatchPage.startRadioButton`) lives in the TOS watch
+    // page's "Up next" section, so it is only reachable after opening a video
+    // from the feed and scrolling the watch page. That needs a loaded feed
+    // (network) — the same precondition the tests above already skip on via
+    // captureAndSkip. If the tap opens the AV player, or the TOS player never
+    // appears, this test skips honestly instead of asserting absence. The
+    // player is dismissed (back → mini-player close) BEFORE the assertion so
+    // the shared app stays clean for later tests even on failure.
+    func testStartRadioButtonAppearsInWatchPage() throws {
+        UITestHelpers.tapTab(named: "Home", in: app)
+        guard let card = UITestHelpers.waitForVideoCards(in: app, timeout: 25) else {
+            try captureAndSkip(
+                "Home feed did not load any cards — cannot open the watch page for the Start Radio check.",
+                in: app)
+        }
+        card.tap()
+
+        let stateLabel = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.stateLabel").firstMatch
+        guard stateLabel.waitForExistence(timeout: 15) else {
+            try captureAndSkip(
+                "TOS player (tosPlayer.stateLabel) did not appear — Start Radio lives only in the "
+                    + "TOS watch page, which this file's shared launch "
+                    + "(--uitesting --uitesting-reset-settings, no deeplink/TOS args) cannot "
+                    + "hermetically guarantee.",
+                in: app)
+        }
+
+        // Scroll the watch page (below the player) with bounded drags on its
+        // lower half until the Up Next section's Start Radio button exists.
+        // Existence polling between drags — no fixed sleeps.
+        let startRadioButton = app.descendants(matching: .any)
+            .matching(identifier: "tosWatchPage.startRadioButton").firstMatch
+        var attempts = 0
+        while !startRadioButton.exists && attempts < 12 {
+            let lowerHalf = app.windows.firstMatch.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            let upperHalf = app.windows.firstMatch.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            lowerHalf.press(forDuration: 0.05, thenDragTo: upperHalf)
+            attempts += 1
+            _ = startRadioButton.waitForExistence(timeout: 1)
+        }
+        let foundStartRadio = startRadioButton.exists
+
+        // Cleanup BEFORE asserting: reveal controls, back to mini-player, close it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        let backButton = app.buttons["tosPlayer.backButton"].firstMatch
+        if backButton.waitForExistence(timeout: 3), backButton.isHittable {
+            backButton.tap()
+        }
+        let miniCloseButton = app.buttons["tosPlayer.miniPlayer.closeButton"].firstMatch
+        if miniCloseButton.waitForExistence(timeout: 3), miniCloseButton.isHittable {
+            miniCloseButton.tap()
+        }
+
+        XCTAssertTrue(
+            foundStartRadio,
+            "tosWatchPage.startRadioButton must appear in the TOS watch page 'Up next' section")
+    }
 }

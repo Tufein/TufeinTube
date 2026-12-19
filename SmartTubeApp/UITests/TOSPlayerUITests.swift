@@ -733,6 +733,89 @@ final class TOSPlayerUITests: XCTestCase {
         )
     }
 
+    // MARK: - Playback stats toggle test (W4)
+    //
+    // Exercises the more-menu Playback Stats row
+    // (`tosPlayer.moreButton` → `tosPlayer.moreMenu.playbackStatsRow`) and
+    // verifies the read-only stats overlay (`tosPlayer.statsOverlay`)
+    // appears after tapping it. Mirrors the speed-picker test's launch/open
+    // pattern; no fixed sleeps — existence expectations only.
+    //
+    // AGENT-POST-RUN-CHECK: ui-tests-with-logs
+    //
+    // LEGITIMATE skip:
+    //   - "No video cards found" / "No non-short video card found" — home feed
+    //     network unavailable in the simulator.
+    //   - "onPlayerReady never fired" — IFrame embed failed to load (network).
+    //
+    // BUG skip/failure (must fix before closing):
+    //   - "tosPlayer.moreButton did not appear" after "ready" — the top-right
+    //     control cluster failed to render (SwiftUI layout regression).
+    //   - Playback Stats row or stats overlay missing after the menu opens —
+    //     the W4 toggle wiring in TOSPlayerView regressed.
+    func testTOSPlayerPlaybackStatsToggleShowsOverlay() throws {
+        launchApp(extraArguments: ["--uitesting-disable-sponsorblock"])
+
+        // ── 1. Wait for the home feed, pick the first non-short video ────────────
+        let predicate = NSPredicate(format: "identifier BEGINSWITH 'video.card.'")
+        let cards = app.descendants(matching: .any).matching(predicate)
+        let anyCard = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count > 0"), object: cards)
+        guard XCTWaiter().wait(for: [anyCard], timeout: 30) == .completed else {
+            throw XCTSkip("No video cards found — network unavailable or home feed empty")
+        }
+        guard let card = firstNonShortCard(from: cards, maxCheck: 20) else {
+            throw XCTSkip("No non-short video card found in first 20 cards")
+        }
+        print("[TOS-stats] clicking card: \(card.identifier)")
+
+        // ── 2. Register the ready expectation BEFORE clicking (see smoke test) ───
+        let readyNote = XCTDarwinNotificationExpectation(notificationName: "com.void.smarttube.tosplayer.ready")
+
+        // ── 3. Open the player ────────────────────────────────────────────────────
+        if !card.isHittable {
+            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 100)
+        }
+        card.click()
+
+        let stateLabel = app.descendants(matching: .any).matching(identifier: "tosPlayer.stateLabel").firstMatch
+        XCTAssertTrue(
+            stateLabel.waitForExistence(timeout: 15),
+            "tosPlayer.stateLabel did not appear — TOS player was not opened")
+        print("[TOS-stats] ✓ player opened")
+
+        guard XCTWaiter().wait(for: [readyNote], timeout: 30) == .completed else {
+            throw XCTSkip("onPlayerReady never fired — iframe_api may have failed to load (network)")
+        }
+        print("[TOS-stats] ✓ ready — opening the more menu")
+
+        // ── 4. Open the more menu and tap the Playback Stats row ──────────────────
+        // Matched via descendants(.any) like stateLabel above, so the query
+        // does not depend on whether the Menu surfaces as a menuButton,
+        // button or other element type on this macOS version.
+        let moreButton = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.moreButton").firstMatch
+        XCTAssertTrue(
+            moreButton.waitForExistence(timeout: 10),
+            "tosPlayer.moreButton did not appear after onPlayerReady")
+        moreButton.click()
+
+        let statsRow = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.moreMenu.playbackStatsRow").firstMatch
+        XCTAssertTrue(
+            statsRow.waitForExistence(timeout: 10),
+            "tosPlayer.moreMenu.playbackStatsRow must appear in the more menu")
+        statsRow.click()
+        print("[TOS-stats] ✓ Playback Stats row tapped — expecting the overlay")
+
+        // ── 5. The stats overlay must appear ──────────────────────────────────────
+        let overlay = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.statsOverlay").firstMatch
+        XCTAssertTrue(
+            overlay.waitForExistence(timeout: 10),
+            "tosPlayer.statsOverlay must appear after tapping the Playback Stats row")
+        print("[TOS-stats] ✓ stats overlay present — test complete")
+    }
+
     // MARK: - Helpers
 
     private func firstNonShortCard(from query: XCUIElementQuery, maxCheck: Int) -> XCUIElement? {

@@ -612,5 +612,57 @@ final class TOSPlayerIOSUITests: XCTestCase {
             "REGRESSION #51/#78: duration never became known from tick — watch history checkpoint would be skipped on dismiss"
         )
     }
+
+    /// W4 smoke: the Playback Stats toggle row in the more menu
+    /// (`tosPlayer.moreButton` → `tosPlayer.moreMenu.playbackStatsRow`) shows
+    /// the read-only stats overlay (`tosPlayer.statsOverlay`, labelled
+    /// "Playback stats: …") after tapping. Follows the landscape-lock test's
+    /// pattern: wait for "playing", tap the surface to reveal the controls,
+    /// then open the more menu. No fixed sleeps — existence/hittable
+    /// expectations only.
+    func testTOSPlayerIOSPlaybackStatsToggleShowsOverlay() throws {
+        launchApp()
+        guard let cards = waitForVideoCards() else {
+            throw XCTSkip("No video cards found — network unavailable or home feed empty")
+        }
+        guard let card = firstNonShortCard(from: cards) else {
+            throw XCTSkip("No non-short video card found in first 20 cards")
+        }
+        let playingNote = XCTDarwinNotificationExpectation(notificationName: "com.void.smarttube.tosplayer.playing")
+        guard openTOSPlayer(from: card) != nil else {
+            throw XCTSkip("tosPlayer.stateLabel did not appear — TOS player was not opened")
+        }
+        guard XCTWaiter().wait(for: [playingNote], timeout: 20) == .completed else {
+            throw XCTSkip("playing notification never fired — IFrame embed failed to load")
+        }
+
+        // Controls (including the more button) are hidden until the surface is
+        // tapped — same reveal pattern as the landscape-lock test. Must wait
+        // for "playing" first — tapping while paused calls vm.play() instead.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let moreButton = app.buttons["tosPlayer.moreButton"]
+        let moreHittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"), object: moreButton)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [moreHittable], timeout: 10), .completed,
+            "tosPlayer.moreButton must become hittable after tapping the player surface")
+        moreButton.tap()
+
+        let statsRow = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.moreMenu.playbackStatsRow").firstMatch
+        XCTAssertTrue(
+            statsRow.waitForExistence(timeout: 10),
+            "tosPlayer.moreMenu.playbackStatsRow must appear in the more menu")
+        statsRow.tap()
+
+        let overlay = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.statsOverlay").firstMatch
+        XCTAssertTrue(
+            overlay.waitForExistence(timeout: 10),
+            "tosPlayer.statsOverlay must appear after tapping the Playback Stats row")
+        XCTAssertTrue(
+            overlay.label.contains("Playback stats"),
+            "tosPlayer.statsOverlay label must carry the 'Playback stats:' summary, got '\(overlay.label)'")
+    }
 }
 #endif  // os(iOS)
