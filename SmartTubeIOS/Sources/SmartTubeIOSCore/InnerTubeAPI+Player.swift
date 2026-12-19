@@ -7,6 +7,61 @@ import FoundationNetworking
 
 private let tubeLog = Logger(subsystem: appSubsystem, category: "InnerTube")
 
+// MARK: - Transcript models (V2)
+//
+// `TranscriptSegment` is one timedtext `json3` caption event, already
+// trimmed/joined for display. `VideoTranscript` pairs the fetched segments
+// with the caption track they came from.
+
+public struct TranscriptSegment: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let start: TimeInterval
+    public let duration: TimeInterval
+    public let text: String
+
+    public init(id: Int, start: TimeInterval, duration: TimeInterval, text: String) {
+        self.id = id
+        self.start = start
+        self.duration = duration
+        self.text = text
+    }
+
+    public var end: TimeInterval { start + duration }
+
+    /// The last segment whose start is at or before `position` (the segment
+    /// nearest the playhead); nil when the position precedes the first segment.
+    /// Assumes `segments` is sorted by start, as the parser returns them.
+    public static func segment(
+        at position: TimeInterval, in segments: [TranscriptSegment]
+    ) -> TranscriptSegment? {
+        segments.last { $0.start <= position }
+    }
+}
+
+public struct VideoTranscript: Sendable {
+    public let track: CaptionTrack
+    public let segments: [TranscriptSegment]
+
+    public init(track: CaptionTrack, segments: [TranscriptSegment]) {
+        self.track = track
+        self.segments = segments
+    }
+}
+
+private struct TranscriptJSON3Payload: Decodable {
+    let events: [TranscriptJSON3Event]?
+}
+
+private struct TranscriptJSON3Event: Decodable {
+    let tStartMs: Int?
+    let dDurationMs: Int?
+    let segs: [TranscriptJSON3Seg]?
+}
+
+private struct TranscriptJSON3Seg: Decodable {
+    let utf8: String?
+}
+
 // MARK: - Player endpoints and playback tracking
 
 extension InnerTubeAPI {
@@ -416,6 +471,131 @@ extension InnerTubeAPI {
         let cards = parseEndCards(from: data)
         tubeLog.notice("fetchEndCards id=\(videoId, privacy: .public) → \(cards.count, privacy: .public) cards")
         return cards
+    }
+
+    // MARK: - Transcript (timedtext json3)
+
+    /// Rebuilds a caption track `baseURL` for the `json3` transcript format.
+    /// `parsePlayerInfo` stores tracks with `fmt=vtt` appended, so any existing
+    /// `fmt` is replaced (not duplicated); every other query item (`v`, `lang`,
+    /// `name`, signatures, …) is preserved verbatim and in order.
+    public static func transcriptURL(from baseURL: URL) -> URL? {
+        guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        var items = comps.queryItems ?? []
+        items.removeAll { $0.name == "fmt" }
+        items.append(URLQueryItem(name: "fmt", value: "json3"))
+        comps.queryItems = items
+        return comps.url
+    }
+
+    /// Picks the caption track for a transcript. Order: exact language match
+    /// (case-insensitive) against the preferred caption language, then a match
+    /// on the base language (`en` ↔ `en-US`, either direction), then the first
+    /// track. A nil/blank preference yields the first track — unlike captions,
+    /// a transcript always wants some text when any track exists. Mirrors the
+    /// exact-then-base matching in `PlaybackViewModel+Captions`.
+    public static func selectTranscriptTrack(
+        tracks: [CaptionTrack], preferredLanguage: String?
+    ) -> CaptionTrack? {
+        guard !tracks.isEmpty else { return nil }
+        let preferred = preferredLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !preferred.isEmpty else { return tracks.first }
+
+        func baseLanguage(_ code: String) -> String {
+            code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init)?.lowercased() ?? ""
+        }
+        if let exact = tracks.first(where: {
+            $0.languageCode.caseInsensitiveCompare(preferred) == .orderedSame
+        }) {
+            return exact
+        }
+        let preferredBase = baseLanguage(preferred)
+        if !preferredBase.isEmpty,
+            let baseMatch = tracks.first(where: { baseLanguage($0.languageCode) == preferredBase })
+        {
+            return baseMatch
+        }
+        return tracks.first
+    }
+
+    /// Pure parser for a timedtext `json3` payload: joins each event's `segs[].utf8`,
+    /// turns embedded newlines into spaces, and trims. Events with no segs (or only
+    /// whitespace text) are skipped; a missing `tStartMs` defaults to 0 and a missing
+    /// `dDurationMs` to 0. Results are sorted by start and re-indexed. Throws
+    /// `APIError.decodingError` when the payload is not a json3 object at all.
+    public static func parseTranscriptJSON3(_ data: Data) throws -> [TranscriptSegment] {
+        let payload: TranscriptJSON3Payload
+        do {
+            payload = try JSONDecoder().decode(TranscriptJSON3Payload.self, from: data)
+        } catch {
+            throw APIError.decodingError("Transcript JSON: \(error.localizedDescription)")
+        }
+        var parsed: [TranscriptSegment] = []
+        for event in payload.events ?? [] {
+            guard let segs = event.segs, !segs.isEmpty else { continue }
+            let joined = segs.compactMap { $0.utf8 }.joined()
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&lt;", with: "<")
+                .replacingOccurrences(of: "&gt;", with: ">")
+                .replacingOccurrences(of: "&quot;", with: "\"")
+                .replacingOccurrences(of: "&#39;", with: "'")
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !joined.isEmpty else { continue }
+            let startMs = max(0, event.tStartMs ?? 0)
+            let durationMs = max(0, event.dDurationMs ?? 0)
+            parsed.append(
+                TranscriptSegment(
+                    id: 0, start: TimeInterval(startMs) / 1000, duration: TimeInterval(durationMs) / 1000,
+                    text: joined))
+        }
+        let sorted = parsed.sorted { $0.start < $1.start }
+        return sorted.enumerated().map { index, segment in
+            TranscriptSegment(
+                id: index, start: segment.start, duration: segment.duration, text: segment.text)
+        }
+    }
+
+    /// Fetches the transcript segments for one caption track from its timedtext
+    /// `json3` URL. Timedtext needs no auth or PoToken (the signed `baseURL`
+    /// carries its own parameters), so this is a plain GET on the actor's
+    /// session — the same transport the tracking pings use.
+    public func fetchTranscript(for track: CaptionTrack) async throws -> [TranscriptSegment] {
+        guard let url = Self.transcriptURL(from: track.baseURL) else {
+            throw APIError.invalidURL("timedtext")
+        }
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(iosUserAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.decodingError("Transcript response is not HTTP")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError.httpError(http.statusCode)
+        }
+        let segments = try Self.parseTranscriptJSON3(data)
+        tubeLog.notice(
+            "fetchTranscript lang=\(track.languageCode, privacy: .public) → \(segments.count, privacy: .public) segments"
+        )
+        return segments
+    }
+
+    /// Fetches a video's transcript: resolves caption tracks from the iOS-client
+    /// `/player` response (`PlayerInfo.captionTracks`), selects one via
+    /// `selectTranscriptTrack`, then fetches its timedtext segments. Returns nil
+    /// when the video has no caption tracks at all. Note: `fetchPlayerInfo`
+    /// throws for cipher-only responses before returning tracks, so such videos
+    /// surface as a fetch error rather than an empty transcript.
+    public func fetchTranscript(videoId: String, preferredLanguage: String?) async throws -> VideoTranscript? {
+        let info = try await fetchPlayerInfo(videoId: videoId)
+        guard let track = Self.selectTranscriptTrack(tracks: info.captionTracks, preferredLanguage: preferredLanguage)
+        else {
+            tubeLog.notice("fetchTranscript: no caption tracks for \(videoId, privacy: .public)")
+            return nil
+        }
+        let segments = try await fetchTranscript(for: track)
+        return VideoTranscript(track: track, segments: segments)
     }
 
     // MARK: - Playback Tracking (Watch History)

@@ -55,6 +55,10 @@ struct TOSWatchPageView: View {
     /// W11: surfaced when an edit/delete send fails (optimistic state was
     /// already rolled back by the controller for delete).
     @State private var commentWriteAlert: DownloadAlertItem?
+    /// V2: presents `TranscriptView`; tracks are only known after its fetch
+    /// (the TOS player does not retain `captionTracks`), so the button is
+    /// always shown and the sheet's empty state covers track-less videos.
+    @State private var showTranscript = false
     @State private var liveChat = LiveChatController()
     @State private var notificationsMuted = false
     /// Related-video IDs already queued via a row's Play Next button (S1),
@@ -232,6 +236,18 @@ struct TOSWatchPageView: View {
                 onFinished: { _ in }
             )
         }
+        .sheet(isPresented: $showTranscript) {
+            let seekTarget = vm
+            TranscriptView(
+                videoId: vm?.videoId ?? currentVideo.id,
+                api: api,
+                preferredLanguage: store.settings.preferredCaptionLanguage,
+                initialPosition: vm?.currentTime ?? 0,
+                onSeek: { seekTarget?.seekTo($0) }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(item: $editingComment) { comment in
             CommentEditSheet(comment: comment) { text in
                 await saveCommentEdit(comment, text: text)
@@ -286,6 +302,7 @@ struct TOSWatchPageView: View {
                 }
             }
             if store.settings.watchPageShowDescription { descriptionBlock }
+            transcriptButton
             sponsorTimelineSection
             if store.settings.watchPageShowChapters { chaptersSection }
         }
@@ -604,6 +621,35 @@ struct TOSWatchPageView: View {
         if let vm, !vm.chapters.isEmpty {
             TOSChaptersSection(vm: vm, mint: mint)
         }
+    }
+
+    // MARK: - Transcript (V2)
+
+    /// Opens the searchable transcript sheet. Always shown: caption-track
+    /// availability is only known after the sheet's fetch, and its empty
+    /// state ("No transcript available") covers videos without captions.
+    private var transcriptButton: some View {
+        Button {
+            showTranscript = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: TranscriptView.transcriptSymbol)
+                    .font(DesignTokens.Typography.subheadlineSemibold)
+                Text("Transcript")
+                    .font(DesignTokens.Typography.subheadlineSemibold)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(DesignTokens.Surface.border(opacity: 0.12), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Transcript"))
+        .accessibilityHint(Text("Search the transcript and tap a line to seek"))
+        .accessibilityIdentifier("transcript.button")
     }
 
     // MARK: - Comments
