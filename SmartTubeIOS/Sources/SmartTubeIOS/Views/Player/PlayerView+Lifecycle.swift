@@ -190,7 +190,12 @@ extension PlayerView {
                         if vm.isHoldingToSpeed { GestureHaptics.impact(for: policy) }
                     },
                     onLongPressEnd: { vm.endHoldSpeed() },
-                    onSwipeDown: { store.settings.miniPlayerEnabled ? playerState.minimize() : playerState.stop() },
+                    // onSwipeDown intentionally nil: the interactive
+                    // swipeDownToMini modifier (applySwipeDownToMini in
+                    // bodyWithLifecycleModifiers) owns swipe-down now.
+                    // Keeping this non-interactive path too would
+                    // double-minimize on release; here a vertical end now
+                    // only cancels any horizontal slide offset.
                     // Disabled during scrubbing so the Slider can claim touches uncontested.
                     // Also disabled when controls are visible so SwiftUI buttons (Menu, etc.)
                     // receive touches directly without UIKit gesture interference.
@@ -258,17 +263,16 @@ extension PlayerView {
                     // on screen.  .simultaneousGesture fires alongside button taps so the
                     // controls remain fully interactive; only clear horizontal drags
                     // (abs(dx) > abs(dy), distance > 50 pt) trigger navigation.
+                    // Vertical swipe-down is owned by the interactive
+                    // swipeDownToMini modifier on the outer player (see
+                    // applySwipeDownToMini), so this drag stays
+                    // horizontal-only and cannot double-minimize.
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 50, coordinateSpace: .global)
                             .onEnded { value in
                                 let dx = value.translation.width
                                 let dy = value.translation.height
                                 guard !isTransitioning, !vm.isScrubbing else { return }
-                                // Swipe-down → minimize to mini-player (or stop if disabled)
-                                if dy > 50, abs(dy) > abs(dx) {
-                                    store.settings.miniPlayerEnabled ? playerState.minimize() : playerState.stop()
-                                    return
-                                }
                                 guard abs(dx) > abs(dy) else { return }
                                 if dx < 0, vm.hasNext {
                                     performHorizontalTransition(direction: -1, screenWidth: geo.size.width) {
@@ -610,12 +614,65 @@ extension PlayerView {
                 to: applyPlatformLifecycleObservers(
                     to: applySettingsObservers(
                         to: applyAppearAndDisappearModifiers(
-                            to: lifecycleBaseContent
+                            to: applySwipeDownToMini(
+                                to: lifecycleBaseContent
+                            )
                         )
                     )
                 )
             )
         )
+    }
+
+    // MARK: - Interactive swipe-down to mini-player (W7)
+    //
+    // Attached around `lifecycleBaseContent` (still inside every lifecycle
+    // modifier) so the whole player — video layer, controls overlay and the
+    // always-visible title/back overlay — follows the finger as one surface.
+    // The modifier uses `.simultaneousGesture`, so it never claims touches
+    // from the scrubber's highPriority drag, double-tap seek, button taps,
+    // or the horizontal swipe-navigation gestures; its vertical-intent
+    // guard locks horizontal/upward drags out (including scrub drags,
+    // which are also excluded via `vm.isScrubbing` below). iOS only:
+    // `playerState` exists only there, and tvOS has no swipe surface.
+    #if os(iOS)
+    /// True while a picker/menu/sheet overlay is open above the player —
+    /// mirrors the tvOS-only `isAnyOverlayVisible` (PlayerView+tvOS.swift,
+    /// unavailable on iOS) so swipe-down never fires out from under an
+    /// overlay whose own drags/scrolls own the touch.
+    private var hasOpenPlayerOverlay: Bool {
+        showMoreMenu || showQualityPicker || showSpeedPicker || showSleepTimerPicker
+            || showCaptionPicker || showAudioTrackPicker || showDescriptionSheet || showCommentsSheet
+    }
+
+    private var swipeDownToMiniEnabled: Bool {
+        playerState.presentation == .fullScreen
+            && store.settings.miniPlayerEnabled
+            && !vm.isScrubbing
+            && !isTransitioning
+            && !hasOpenPlayerOverlay
+    }
+    #endif
+
+    private func applySwipeDownToMini<Content: View>(to view: Content) -> some View {
+        #if os(iOS)
+        return view.swipeDownToMini(enabled: swipeDownToMiniEnabled) {
+            // Re-check at release: scrub/transition state may have changed
+            // while the drag was in flight. Minimizing reuses the existing
+            // PlayerStateStore.minimize() path (playback continues into
+            // the mini-player); it never stops playback.
+            guard playerState.presentation == .fullScreen, !vm.isScrubbing, !isTransitioning,
+                !vm.isHoldingToSpeed
+            else { return }
+            // Hide controls via the existing toggle so the mini-player
+            // (and a later re-expand) starts clean; the auto-hide timer
+            // is cancelled by toggleControls() when hiding.
+            if vm.controlsVisible { vm.toggleControls() }
+            playerState.minimize()
+        }
+        #else
+        return view
+        #endif
     }
 
     // MARK: - Lifecycle helpers
