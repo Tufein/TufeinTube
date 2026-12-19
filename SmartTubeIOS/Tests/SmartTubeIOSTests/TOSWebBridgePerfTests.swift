@@ -48,10 +48,11 @@ struct TOSTickDedupeTests {
 
     @Test("Identical paused/ended/buffering ticks are skipped")
     func identicalIdleTicksSkip() {
-        // Paused (2) is the idle case: the JS poll runs at 250 ms
-        // cadence, but since W7 identical paused ticks are suppressed
-        // JS-side — this Swift dedupe remains the backstop for any
-        // repeat that still posts (e.g. visible buffering ticks).
+        // Paused (2) is the idle case: since W10 the JS poll slows to
+        // 1000 ms while paused-but-visible (and stops while hidden),
+        // and since W7 identical paused ticks are suppressed JS-side
+        // — this Swift dedupe remains the backstop for any repeat
+        // that still posts (e.g. visible buffering ticks).
         #expect(TOSTickFingerprint.shouldSkip(previous: tickFingerprint(), current: tickFingerprint()))
         #expect(
             TOSTickFingerprint.shouldSkip(
@@ -98,16 +99,27 @@ struct TOSTickDedupeTests {
         #expect(!TOSTickFingerprint.shouldSkip(previous: tickFingerprint(), current: nanTick))
     }
 
-    @Test("JS poll cadence behind the dedupe is 250 ms, with W7 idle suppression")
+    @Test("JS poll cadence behind the dedupe is adaptive, with W7 idle suppression")
     @MainActor
     func jsCadencePinned() {
         // Pins the analysis the dedupe header documents, as updated by
-        // W7: the 250 ms interval is unchanged (the poll's side-effect
-        // blocks are calibrated in polls), but identical ticks are no
-        // longer posted while paused/ended/hidden. String check only —
-        // no JS is executed.
+        // W7 + W10: playback-critical cadence stays 250 ms, paused-
+        // but-visible re-arms at 1000 ms, hidden stops the timer, and
+        // identical ticks are not posted while paused/ended/hidden.
+        // String check only — no JS is executed.
         let js = TOSPlayerStateDetectionJS.stateDetectionJS
-        #expect(js.contains("setInterval(pollVideo, 250)"))
+        // W10: the timer is managed, not a bare constant interval.
+        #expect(js.contains("var _pollTimer = null"))
+        #expect(js.contains("var _pollIntervalMs = 250"))
+        #expect(js.contains("setInterval(pollVideo, ms)"))
+        #expect(js.contains("clearInterval(_pollTimer)"))
+        #expect(js.contains("armPollTimer(250)"))
+        #expect(js.contains("armPollTimer(1000)"))
+        #expect(js.contains("_pollIntervalMs !== 1000"))
+        #expect(js.contains("_pollIntervalMs !== 250"))
+        // Paused cadence gate: debounced paused, not ended (ended
+        // keeps the W7 suppression at the 250 ms cadence).
+        #expect(js.contains("(s === 2 && !video.ended)"))
         #expect(js.contains("postMsg({type: 'tick'"))
         #expect(js.contains("var suppressIdleTick"))
         #expect(js.contains("(s === 2 || video.ended || document.hidden)"))
@@ -136,6 +148,31 @@ struct TOSTickDedupeTests {
         // `_hasPostedTick = false` appears at declaration and in that
         // handler (split count is occurrences + 1).
         #expect(js.components(separatedBy: "_hasPostedTick = false").count >= 3)
+        // W10: hidden stops the timer (visibility handler + the
+        // poll-end self-stop) — two `stopPollTimer();` call sites.
+        #expect(js.components(separatedBy: "stopPollTimer();").count >= 3)
+        // W10: the visible handler restarts at 250 ms and posts an
+        // immediate tick (`pollVideo();` — arm precedes it; the first
+        // `armPollTimer(250)` in the script is that handler's).
+        #expect(js.contains("pollVideo();"))
+        #expect(js.contains("'seeked' listener"))
+        if let arm = js.range(of: "armPollTimer(250)"),
+            let immediate = js.range(of: "pollVideo();")
+        {
+            #expect(arm.lowerBound < immediate.lowerBound)
+        } else {
+            #expect(Bool(false), "visible-handler arm + immediate poll both present")
+        }
+        // W10: cadence is applied after the stateChange post, so a
+        // transition's tick/stateChange is never delayed by the
+        // re-arm itself.
+        if let stateChange = js.range(of: "postMsg({type: 'stateChange', state: s})"),
+            let cadence = js.range(of: "s === 2 && !video.ended")
+        {
+            #expect(stateChange.lowerBound < cadence.lowerBound)
+        } else {
+            #expect(Bool(false), "stateChange post and paused-cadence gate both present")
+        }
     }
 }
 

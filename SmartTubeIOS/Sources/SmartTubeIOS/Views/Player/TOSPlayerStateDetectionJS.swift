@@ -116,25 +116,51 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
         """
 
     /// JavaScript injected at document-end into the YouTube embed page.
-    /// Polls the `<video>` element every 250 ms and relays state via
+    /// Polls the `<video>` element and relays state via
     /// window.__nativeYTCallback (saved by webkitHiderJS before
-    /// window.webkit was hidden).
+    /// window.webkit was hidden). Playback-critical cadence is
+    /// unchanged: 250 ms while playing, buffering/seeking, ended or
+    /// pre-ready. W10 adaptive cadence re-creates that interval on
+    /// transitions (at the end of `pollVideo`, after the tick and
+    /// `stateChange` posts, so a transition is never delayed by the
+    /// re-arm itself): paused-but-visible (debounced state 2, not
+    /// ended) polls at 1000 ms — 4× fewer wakeups, justified because a
+    /// paused `currentTime` cannot move, so nothing position-based is
+    /// lost, and ≤1 s is the worst-case extra reporting latency for a
+    /// play/seek/mute out of paused — and hidden stops the timer
+    /// outright (`clearInterval`), restarted with an immediate tick
+    /// from the visibilitychange→visible handler. Note iOS masks
+    /// `document.hidden` to false via `blockVisibilityChangeScript`,
+    /// so the hidden gate is live only where that masking does not
+    /// apply (unmasked macOS/desktop frames, PiP detached states);
+    /// on masked iOS the handler always takes its visible branch.
     ///
     /// W7 idle suppression (JS half of the W6 ENG-04 dedupe in
-    /// `TOSPlayerViewModel+WebBridge`): the 250 ms poll itself keeps
-    /// running — play-retry, auto-unmute, mute tracking and the
-    /// stuck-buffering watchdog are all calibrated in polls — but an
-    /// unchanged tick is no longer posted across the bridge while the
-    /// debounced state is paused (2), the video has ended, or the
-    /// document is hidden. Safe while paused because `currentTime`
-    /// cannot move, so SponsorBlock position reporting loses nothing:
-    /// it only matters once playing resumes, and the next poll then
-    /// posts (playing advances `t`, and the existing
-    /// visibilitychange→visible handler resets the posted-tick
-    /// fingerprint). A state transition, seek, duration arrival or
-    /// live/DVR window change always makes the tick changed, so it
-    /// always posts; `stateChange` — which drives end-of-video
-    /// handling in WebBridge — stays outside the suppression.
+    /// `TOSPlayerViewModel+WebBridge`) is retained on top of the
+    /// adaptive cadence: an unchanged tick is not posted across the
+    /// bridge while paused, ended or hidden (ended therefore still
+    /// polls at 250 ms but posts nothing while unchanged). Safe while
+    /// paused because `currentTime` cannot move, so SponsorBlock
+    /// position reporting loses nothing: it only matters once playing
+    /// resumes, and playing ticks are never slowed or suppressed
+    /// (advancing `t`), and the visibilitychange→visible handler
+    /// resets the posted-tick fingerprint. A state transition, seek,
+    /// duration arrival or live/DVR window change always makes the
+    /// tick changed, so it always posts on the next poll;
+    /// `stateChange` — which drives end-of-video handling in
+    /// WebBridge — stays outside the suppression. It is poll-driven
+    /// in JS (posted from `pollVideo` on a debounced-state change),
+    /// so transitions into paused/ended are detected at the 250 ms
+    /// cadence before any slowing, while play out of paused is
+    /// detected ≤1000 ms after it happens and that same poll then
+    /// re-arms 250 ms immediately. There is no `seeked` listener in
+    /// this script, so a seek-while-paused likewise posts on the next
+    /// (≤1000 ms) poll — an explicit ≤1 s reporting delay (the
+    /// fingerprint change guarantees it is never dropped). Poll-
+    /// calibrated counters stretch in wall-clock while paused (e.g.
+    /// play-retry at `t === 0`), except the stuck-buffering watchdog:
+    /// buffering is never slowed, so its 24/48-poll ≈6s/12s timing is
+    /// unchanged.
     static let stateDetectionJS: String = """
         (function() {
             try {
@@ -170,11 +196,11 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
             var _lastAdvanceT = 0;
             // W7 idle tick suppression (JS half of the W6 dedupe):
             // fingerprint of the last tick actually posted. pollVideo
-            // keeps running every 250 ms (the blocks above the tick
-            // post — play-retry, auto-unmute, mute tracking, stuck
-            // watchdog — are calibrated in polls), but an unchanged
-            // tick is not posted across the bridge while paused,
-            // ended or hidden. See the tick site for the safety rules.
+            // keeps running (the blocks above the tick post —
+            // play-retry, auto-unmute, mute tracking, stuck watchdog
+            // — are calibrated in polls), but an unchanged tick is
+            // not posted across the bridge while paused, ended or
+            // hidden. See the tick site for the safety rules.
             var _hasPostedTick = false;
             var _lastPostedTickState = -999;
             var _lastPostedTickT = -1;
@@ -182,12 +208,36 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
             var _lastPostedTickLive = null;
             var _lastPostedTickSeekableStart = -1;
             var _lastPostedTickSeekableEnd = -1;
+            // W10 adaptive cadence: handle of the live poll timer and
+            // its current period (ms). Re-created only on transitions
+            // (see the end of pollVideo) and stopped outright while
+            // hidden; the visibilitychange→visible handler restarts
+            // it. 250 ms is the unchanged playback-critical cadence;
+            // 1000 ms is the paused-but-visible cadence (see the
+            // stateDetectionJS doc comment for the justification).
+            var _pollTimer = null;
+            var _pollIntervalMs = 250;
 
             function postMsg(obj) {
                 try {
                     var cb = window.__nativeYTCallback;
                     if (cb) cb.postMessage(JSON.stringify(obj));
                 } catch(e) {}
+            }
+
+            // W10: (re-)create the poll timer at the given period.
+            function armPollTimer(ms) {
+                if (_pollTimer !== null) clearInterval(_pollTimer);
+                _pollIntervalMs = ms;
+                _pollTimer = setInterval(pollVideo, ms);
+            }
+
+            // W10: stop the poll timer outright (hidden state).
+            function stopPollTimer() {
+                if (_pollTimer !== null) {
+                    clearInterval(_pollTimer);
+                    _pollTimer = null;
+                }
             }
 
             // Live/DVR + finite-duration probe (PL-09). JSON.stringify turns
@@ -289,9 +339,15 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
             // the pageHidden/_wasHidden branch is effectively dead (kept harmless);
             // the visible branch still runs on visibilitychange and performs the
             // paused-video recovery play() when the page becomes visible again.
+            // W10: the hidden branch stops the poll timer outright and the
+            // visible branch restarts it with an immediate tick. Where the
+            // masking above applies (iOS) the hidden branch never runs and
+            // document.hidden is always false, so this gate is live only
+            // where unmasked (macOS/desktop frames, PiP detached states).
             addNativeEventListener(document, 'visibilitychange', function() {
                 if (document.hidden) {
                     _wasHidden = true;
+                    stopPollTimer();
                     postMsg({type: 'pageHidden'});
                 } else {
                     postMsg({type: 'pageVisible', wasHidden: _wasHidden});
@@ -311,6 +367,15 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                         var p = v.play();
                         if (p && p['catch']) { p['catch'](function() {}); }
                     }
+                    // W10: restart the poll timer (it may have been
+                    // stopped while hidden) at the 250 ms playback
+                    // cadence and post an immediate tick — the
+                    // _hasPostedTick reset above makes that poll post
+                    // even if its payload matches the last pre-hide
+                    // tick. That poll re-slows to the paused cadence
+                    // if the video is still paused-but-visible.
+                    armPollTimer(250);
+                    pollVideo();
                 }
             }, false);
 
@@ -506,7 +571,9 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 var tickMedia = mediaState(video);
                 // W7 idle suppression, after every side-effect block
                 // above (play-retry / auto-unmute / mute / stuck
-                // watchdog all still run each poll): skip posting only
+                // watchdog all still run each poll; W10 may have
+                // slowed that poll to 1000 ms while paused, or
+                // stopped it entirely while hidden): skip posting only
                 // a tick identical to the last posted one while paused
                 // (s === 2, debounced), ended, or hidden. A paused
                 // video's currentTime cannot move, so suppressing its
@@ -544,9 +611,35 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                     _prevState = s;
                     postMsg({type: 'stateChange', state: s});
                 }
+
+                // W10 adaptive cadence, applied after every post
+                // above so a transition's tick/stateChange is never
+                // delayed by the re-arm itself, and re-created only
+                // on a cadence change: hidden stops the timer
+                // outright (the visibilitychange→visible handler
+                // restarts it — this also covers a hide observed
+                // here before that handler runs); paused-but-visible
+                // (s === 2, not ended) re-arms at 1000 ms; everything
+                // else — playing, buffering/seeking, ended (keeps
+                // the W7 suppression above at 250 ms), pre-ready —
+                // re-arms/keeps 250 ms, so play/playing/buffering/
+                // seeking return to the playback cadence on the very
+                // poll that discovers them. While paused that
+                // discovery can lag the actual play/seek/mute by up
+                // to the 1000 ms paused interval: this script has no
+                // 'seeked' listener to make a seek-while-paused
+                // immediate, so its (fingerprint-changed) tick posts
+                // ≤1000 ms late, never dropped.
+                if (document.hidden) {
+                    stopPollTimer();
+                } else if (s === 2 && !video.ended) {
+                    if (_pollIntervalMs !== 1000) armPollTimer(1000);
+                } else if (_pollIntervalMs !== 250) {
+                    armPollTimer(250);
+                }
             }
 
-            setInterval(pollVideo, 250);
+            armPollTimer(250);
         })();
         """
 
