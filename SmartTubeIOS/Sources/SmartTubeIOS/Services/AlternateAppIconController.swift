@@ -10,9 +10,9 @@ private let appIconLog = Logger(subsystem: appSubsystem, category: "AlternateApp
 // MARK: - AlternateAppIconOption
 //
 // Selectable app icon options. The icon names must match `CFBundleAlternateIcons`
-// entries in Info.plist and alternate icon sets in the asset catalog. Those build
-// settings are intentionally not edited by this change, so on current builds
-// `supportsAlternateIcons` is false and the picker is shown disabled.
+// entries in Info.plist and alternate icon sets in the asset catalog; W10
+// activated the sets via `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`, so
+// `supportsAlternateIcons` is true on iOS builds and the picker is enabled.
 
 enum AlternateAppIconOption: String, CaseIterable, Identifiable {
     case primary
