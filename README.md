@@ -43,6 +43,11 @@ not on the App Store or TestFlight.
 - TOS embed player (WKWebView) is the default and primary player on iOS; adaptive
   HLS/DASH streaming with a manual quality picker remains on the tvOS / macOS AVPlayer
   path. See **Known limitations** below for YouTube embed limits.
+- Video Fit toggle in the player menu (and Player settings): **Fit** is the default
+  and letterboxes the whole frame; **Fill** fills the player surface preserving the
+  aspect ratio and crops the overflow (the sides for a 16:9 video in portrait). It
+  applies live in both the TOS embed and AVPlayer paths, persists across video
+  changes and relaunch, and is shown in the stats overlay
 - Audio-only mode (AVPlayer), Picture-in-Picture (including background/auto-PiP on
   supported devices), mini-player with background audio, adjustable and custom speeds
   (including per-channel speed memory), seek intervals, sleep timer with fade-out, and
@@ -106,7 +111,9 @@ not on the App Store or TestFlight.
   and Home Screen widget snapshot (Continue Watching/new-upload metadata); Share/Siri
   handoff uses URL-encoded routes so it works even without the optional App Group
 - Diagnostics screen with redacted logs, cache/memory summary, Service Health
-  (RYD/SponsorBlock/DeArrow/InnerTube/BotGuard) and monotonic launch/first-frame metrics
+  (RYD/SponsorBlock/DeArrow/InnerTube/BotGuard) and monotonic launch/first-frame metrics;
+  where a service simply has no data for a video (e.g. no SponsorBlock segments or
+  no DeArrow branding), Service Health shows a no-data state instead of a failure
 
 ### Ad & sponsor blocking
 - **No first-party ads or tracking SDKs.** The iOS TOS embed can still show YouTube's own

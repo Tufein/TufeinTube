@@ -1,5 +1,46 @@
 # TufeinTube — release notes
 
+## W13-ronde — Video Fit en service-404-fix (19 december 2026, na v2.1.0)
+
+- **Video Fit — Fill-modus in TOS én AVPlayer (standaard Fit):** nieuwe
+  persistente voorkeur Fit/Fill, met **Fit als standaard** (= huidig
+  letterbox-gedrag, dus geen regressie bij bestaande installaties; de hele
+  frame blijft zichtbaar). **Fill** vult het spelersoppervlak met behoud van
+  aspectverhouding — het overschot wordt gecropt (bij een 16:9-video in
+  portrait dus aan de zijkanten). De toggle staat in het speler-meer-menu
+  (met bijbehorende instelling in de Player-instellingen); de stand blijft
+  behouden bij videowissel en na herstart, wordt live toegepast en wordt
+  geërfd door mini/PiP. De stats-overlay toont de actieve stand als rij
+  (“Video Fit: Fit/Fill”).
+- **SponsorBlock: 404 betekent “geen segmenten”, geen fout meer:** een
+  `404` bij een video zonder SponsorBlock-segmenten is normaal API-gedrag
+  (lege uitkomst), geen uitval. De client behandelt dit nu als lege
+  segmentlijst in plaats van als fout.
+- **DeArrow gemigreerd naar het hash-prefix-endpoint:** het oude padtype
+  (`/api/branding/<videoId>`, dat nu een `400` geeft) is vervangen door de
+  live-geverifieerde vorm met het hash-prefix (eerste vier hex-tekens van
+  de SHA-256-hash van de video-ID) op hetzelfde branding-domein; de entry
+  voor de video wordt uit de teruggegeven map geselecteerd. Geen entry =
+  geen branding voor die video, geen fout.
+- **Service Health: “geen data” apart van echte uitval:** SponsorBlock
+  zonder segmenten en DeArrow zonder branding tonen nu een no-data-status
+  (gezond/geen data) in plaats van een valse failure/404. Echte uitval
+  (5xx, timeout, DNS) blijft als fout zichtbaar; voor Return YouTube
+  Dislike wordt “geen data” eveneens apart geclassificeerd.
+- **Nog te verifiëren op toestel (eerlijke kanttekening):** de
+  endpointvormen zijn op 19 december live gecontroleerd (zie
+  `TUFEIN-W13-ROADMAP.md`), maar het gedrag in de gebouwde app — Fill-crop
+  en live-toggle in TOS/AVPlayer, persistentie na herstart, mini/PiP-erfenis
+  en de no-data-statussen in Service Health — is pas “geverifieerd” na de
+  toestel-smoke op een echte iPhone (`docs/how-to/device-smoke-checklist.md`
+  §9); de simulator kan PiP/VP9/AV1 niet draaien en bewijst dit deel dus
+  niet. De definitieve versie/build van deze ronde wordt bij de releasepoort
+  in de gebouwde app geverifieerd vóór tagging.
+
+---
+
+# TufeinTube — release notes
+
 ## W12-ronde — Laatste versie-hoofdstuk 2.1.0 (19 december 2026)
 
 - **Live chat versturen:** berichten versturen naar livechat (geverifieerde endpointvorm uit publieke broncode; vereist SAPISID-sessie).

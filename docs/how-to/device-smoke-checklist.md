@@ -1,6 +1,6 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -12,6 +12,8 @@ Simulator (no VP9/AV1 decode, no PiP), so anything marked *on device only* below
 the physical phone. Background: [TUFEIN-FLUID-ROADMAP.md](../../TUFEIN-FLUID-ROADMAP.md)
 (W3 scope and honest leftovers in §5). For a build claiming V2.0, also run §8
 below; on older builds mark §8 N-A ("not in this build") rather than failing it.
+For a build claiming W13, also run §9 below; on older builds mark §9 N-A
+("not in this build") rather than failing it.
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
 you saw, video id, account state). Copy the template at the bottom into the
@@ -520,6 +522,94 @@ Translated captions:
 - Pass when: a translated track can be picked, renders in that language, and
   switching back/off behaves as described.
 
+## 9. W13 additions — Video Fit + service no-data — on device only
+
+Run this section only on a build that claims to include W13. If a capability
+below is absent on this build (no Video Fit toggle, no Video Fit stats row, and
+so on), mark that sub-item N-A with "not in this build" and note where you
+looked — absence on an older build is not a failure, but absence on the W13
+candidate build is.
+
+Video Fit — TOS embed:
+
+- [ ] **(a) TOS Video Fit — Fit default, Fill crops, mode persists:** open a
+      16:9 video in portrait (phone upright, not landscape fullscreen; note
+      the video id). On a build/install where Video Fit has never been
+      toggled, the default mode is **Fit**: the video is letterboxed (black
+      bars top and bottom) with the whole frame visible. If this install
+      was already toggled to Fill in an earlier test, set **Fit** first and
+      note that — the untouched-default check only applies before any toggle
+      (or on a fresh install). Toggle **Fill** in the player menu (the
+      player's more-menu; note the exact label/place where you found it).
+      Expected: the video immediately fills the player surface, aspect ratio
+      preserved (not stretched), with the sides cropped in portrait and no
+      letterbox bars. Toggle back to **Fit** in the same menu: the letterbox
+      returns immediately, the full frame is visible again, and playback
+      continues uninterrupted. Persistence: set **Fill** again, force-quit
+      and relaunch the app, then open a 16:9 video in portrait — it should
+      still be in Fill (fills/crops) without re-toggling. Finally set Fit
+      again for the rest of the run and note the final mode you left. Where
+      this build offers a Video Fit picker in Player settings, it should
+      show the same mode as the player menu after toggling.
+- Pass when: default/current Fit letterboxes in portrait, Fill fills the
+  surface with sides cropped (aspect preserved), toggling back restores the
+  letterbox, and the chosen mode survives a force-quit/relaunch.
+
+Video Fit — AVPlayer path:
+
+- [ ] **(b) AVPlayer Video Fit — same toggle, applied live:** if this
+      build/device reaches the AVPlayer player (fallback or manual path —
+      note how you got there, plus video id and account state), repeat (a)
+      on that path: current mode Fit letterboxes a 16:9 video in portrait,
+      toggle **Fill** in the player menu → the video fills the screen with
+      sides cropped and aspect preserved, toggle back to **Fit** → letterbox
+      returns, and the mode persists across a force-quit/relaunch (set Fill,
+      relaunch, still Fill). If AVPlayer is not reachable on this build,
+      mark N-A with that reason instead of forcing a fallback mid-test.
+- Pass when: the same Fit/Fill behaviour, live toggle and persistence hold
+  on the AVPlayer path; note the path used, or the N-A reason.
+
+Service Health — no-data is not a failure:
+
+- [ ] **(c) SponsorBlock with no segments:** play a video expected to have
+      **no SponsorBlock segments** (note the video id; if the first pick
+      turns out to have segments, try another video before concluding) and
+      let playback/service checks run. Open **Service Health** (in
+      Diagnostics — note the exact place/label where you found it).
+      Expected: the SponsorBlock row shows a **no-data / healthy** state for
+      this video — **not** a failure/error and **not** a 404 error. A 404
+      when a video has no segments is normal API behaviour (empty result),
+      not an outage.
+- [ ] **DeArrow without branding:** play or trigger a check for a video
+      **without branding** — no DeArrow entry on file for that video (note
+      the video id). Expected: the DeArrow row likewise shows healthy /
+      no-data (no branding for this video), **not** a failure and not a
+      400/404-style error. An absent entry means "no community branding for
+      this video", not "service down". Do not manufacture a 5xx/timeout/DNS
+      failure to prove the contrast — genuine outages should still show as
+      failures, but inducing one is not required for a Pass here; if you
+      happen to observe one during the run, note it separately.
+- Pass when: SponsorBlock (no segments) and DeArrow (no branding) both show
+  no-data/healthy in Service Health, and neither is reported as a
+  failure/404.
+
+Stats overlay — Video Fit row:
+
+- [ ] **(d) Stats overlay shows the current Video Fit:** with playback
+      running, open the stats-for-nerds overlay this build offers (note
+      where you found it), on the TOS path and, if reachable, the AVPlayer
+      path. Expected: a **Video Fit** row shows the current mode (e.g.
+      "Video Fit: Fit" or "Video Fit: Fill" — note the exact wording).
+      Toggle Fit ↔ Fill in the player menu and re-check the overlay:
+      the row must match the new mode without restarting playback or
+      switching videos. Note the player path(s) you could test; a path you
+      could not reach is N-A with its reason, not a Pass.
+- Logs: no specific marker is prescribed here — the on-screen row is the
+  primary evidence. If the row is missing or shows the wrong mode, note the
+  exact mode set, the mode shown, the player path and the video id.
+- Pass when: the Video Fit row exists, matches the current mode before and
+  after toggling, on each path tested.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -550,5 +640,9 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 8i. Takeout import (tiny sample)          | Pass/Fail/N-A    | net +1 entry? no duplicates? malformed rejected? |
 | 8j. DeArrow local override                | Pass/Fail/N-A    | applied/removed, persisted, single video only? |
 | 8k. Translated captions                   | Pass/Fail/N-A    | original → translated track picked, renders? |
+| 9a. Video Fit TOS (W13)                   | Pass/Fail/N-A    | video id, default Fit letterbox?, Fill cropped?, back to Fit?, persisted after relaunch? |
+| 9b. Video Fit AVPlayer (W13)              | Pass/Fail/N-A    | how AVPlayer reached, Fit/Fill + relaunch persistence? or N-A reason |
+| 9c. Service Health no-data (W13)          | Pass/Fail/N-A    | no-segments video id → SponsorBlock no-data (not failure/404)? no-branding video id → DeArrow healthy? |
+| 9d. Stats Video Fit row (W13)             | Pass/Fail/N-A    | TOS/AVPlayer? row matched Fit/Fill before and after toggle? |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>
