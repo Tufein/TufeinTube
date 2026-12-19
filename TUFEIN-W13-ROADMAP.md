@@ -46,3 +46,20 @@
 - [ ] Fill-modus vult het scherm in TOS én AVPlayer (default Fit = huidig gedrag), instelling overleeft herstart.
 - [ ] SponsorBlock zonder segmenten en DeArrow zonder branding tonen **geen fout** meer (health: "no data"); DeArrow werkt via het hash-endpoint.
 - [ ] CI + alle builds groen; app toont 2.2.0 (29); gepusht; release live; iPhone bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus W13 (19 december 2026)
+
+Alle acht agents geïntegreerd op `main`. Integratiewerk: gededupeerde `avGravity` (AuxViews blijft canoniek), Video Fit-toggle-ID centraal geregistreerd. Live-bewijs vooraf: SponsorBlock 404 = geen segmenten (curl), DeArrow oud pad 400 → hash-endpoint werkt. i18n loopt; daarna definitieve poort + v2.2.0-release.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| fill-tos ⭐ | `VideoFitMode` als alias van bestaande `VideoGravityMode` (één voorkeur, legacy-picker blijft werken); CSS-transform-fill in TOS, menu-toggle | `8ace9fb` |
+| fill-avplayer ⭐ | Gravity live volgens dezelfde instelling | `5649b22` + dedupe `fff8da4` |
+| services-404-fix | SB 404 → lege lijst (gezonde "no data"); DeArrow → hash-prefix-endpoint + map-selectie | `8acb8cc` |
+| health-reporting | `.noData`-status (blauw, "No data yet") i.p.v. rood falen; retry alleen bij echte fout | `ba31c7c` |
+| fill-stats-a11y | Video Fit-rij in beide stats-overlays + centrale IDs | `ae0e11d` |
+| fill-settings-ui | Video Fit-picker in Player-instellingen + zoekdekking | `696f754` + ID `fa030c4` |
+| qa-ui-fill | 4 XCUI-tests (picker-persist, toggles, health-state) | `1d354ea` |
+| docs-w13 | Smoke §9 + release-notes | `627be51` |
