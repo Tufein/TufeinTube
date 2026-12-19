@@ -711,9 +711,15 @@ struct BrowseViewModelTests {
         local.record(makeVideo("localonly_CCCC"))
 
         let section = BrowseSection(id: "history", title: "History", type: .history)
-        let vm = BrowseViewModel(api: mock, initialSection: section, localHistory: local)
+        // Isolated center: shared .default posts from parallel suites must
+        // not trigger this VM's history observers mid-assert.
+        let vm = BrowseViewModel(
+            api: mock, initialSection: section, localHistory: local,
+            notificationCenter: NotificationCenter())
         vm.loadContent(for: section, refresh: true, source: "test")
-        await waitForTasks(until: { vm.videoGroups.first?.videos.count == 3 })
+        await waitForTasks(until: {
+            vm.videoGroups.first?.videos.map(\.id) == ["localonly_CCCC", "histvid_BBBB", "histvid_AAAA"]
+        })
 
         #expect(vm.videoGroups.first?.videos.map(\.id) == ["localonly_CCCC", "histvid_BBBB", "histvid_AAAA"])
     }
@@ -725,9 +731,11 @@ struct BrowseViewModelTests {
         local.record(makeVideo("localonly_CCCC"))
 
         let section = BrowseSection(id: "history", title: "History", type: .history)
-        let vm = BrowseViewModel(api: mock, initialSection: section, localHistory: local)
+        let vm = BrowseViewModel(
+            api: mock, initialSection: section, localHistory: local,
+            notificationCenter: NotificationCenter())
         vm.loadContent(for: section, refresh: true, source: "test")
-        await waitForTasks(until: { vm.videoGroups.first?.videos.first != nil })
+        await waitForTasks(until: { vm.videoGroups.first?.videos.map(\.id) == ["localonly_CCCC"] })
 
         #expect(vm.videoGroups.first?.videos.map(\.id) == ["localonly_CCCC"])
         #expect(!vm.isAuthRequired)
