@@ -77,6 +77,11 @@ struct ChannelNotificationDependencies {
     var clearDelivered: (_ channelID: String?, _ requestIdentifier: String?) async -> Void
     var permissionStatus: () async -> ChannelNotificationPermissionStatus
     var requestAuthorization: () async -> Bool
+    /// Records one scheduled notification in the in-app history. Throwing so a
+    /// recording failure can be logged and swallowed without breaking scheduling.
+    /// No-op by default so manually built dependencies (tests) never touch the
+    /// shared store unless they inject a recorder; `.live` records to `.standard`.
+    var recordNotificationHistory: (ChannelNotificationHistoryEntry) throws -> Void = { _ in }
 }
 
 extension ChannelNotificationDependencies {
@@ -96,6 +101,9 @@ extension ChannelNotificationDependencies {
             },
             requestAuthorization: {
                 await ChannelNotificationService.requestSystemAuthorization()
+            },
+            recordNotificationHistory: { entry in
+                ChannelNotificationHistoryStore.record(entry, defaults: .standard)
             }
         )
     }
@@ -298,18 +306,39 @@ public enum ChannelNotificationService {
             let byID = Dictionary(
                 result.videos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let capped = Array(newIDs.prefix(maxNotificationsPerChannel))
+            var historyEntries: [ChannelNotificationHistoryEntry] = []
             for (index, videoID) in capped.enumerated() {
                 let video = byID[videoID]
+                let body = video?.title ?? String(localized: "New video", bundle: .module)
                 dependencies.postNotification(
                     ChannelNotificationPayload(
                         identifier: "channel-upload-\(videoID)",
                         title: channelTitle,
-                        body: video?.title ?? String(localized: "New video", bundle: .module),
+                        body: body,
                         videoID: videoID,
                         channelID: id,
                         index: index
                     )
                 )
+                historyEntries.append(
+                    ChannelNotificationHistoryEntry(
+                        videoId: videoID,
+                        channelId: id,
+                        channelTitle: channelTitle,
+                        title: body,
+                        date: dependencies.now()
+                    ))
+            }
+            // Best-effort: history recording runs after scheduling and a failure
+            // is logged, never allowed to break the notification/badge flow.
+            for entry in historyEntries {
+                do {
+                    try dependencies.recordNotificationHistory(entry)
+                } catch {
+                    notificationLog.error(
+                        "failed to record notification history for video \(entry.videoId, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                    )
+                }
             }
             ChannelNotificationSeenStore.addUnread(capped.count, defaults: dependencies.defaults)
             dependencies.applyBadge(ChannelNotificationSeenStore.unreadCount(defaults: dependencies.defaults))

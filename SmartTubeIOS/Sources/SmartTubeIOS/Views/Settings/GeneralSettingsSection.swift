@@ -97,6 +97,15 @@ struct GeneralSettingsSection: View {
                 }
                 .accessibilityIdentifier(AccessibilityID.Settings.channelNotificationsLink)
             }
+            if filter.includes(section, row: "Notification History") {
+                NavigationLink {
+                    NotificationHistoryView()
+                } label: {
+                    Label("Notification History", systemImage: AppSymbol.notifications)
+                }
+                // Literal ID — integrator: move to AccessibilityID.Settings.
+                .accessibilityIdentifier("settings.notificationHistoryLink")
+            }
             SettingsResetButton(section: .general, action: onReset)
         } header: {
             Text(section.title)
