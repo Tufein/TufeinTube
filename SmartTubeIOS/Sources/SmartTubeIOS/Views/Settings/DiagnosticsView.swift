@@ -12,10 +12,12 @@ struct DiagnosticsView: View {
     @Environment(\.appTheme) private var theme
     @State private var service = DiagnosticsService()
 
-    // W11 integrator: AccessibilityID.swift is owned by another wave agent;
+    // W11/W12 integrator: AccessibilityID.swift is owned by another wave agent;
     // move these literals into AccessibilityID.Diagnostics on integration.
     private static let exportHistoryJSONButtonID = "settings.diagnostics.exportHistoryJSONButton"
     private static let exportHistoryCSVButtonID = "settings.diagnostics.exportHistoryCSVButton"
+    private static let exportBackupButtonID = "settings.diagnostics.exportBackupButton"
+    private static let restoreBackupButtonID = "settings.diagnostics.restoreBackupButton"
 
     #if !os(tvOS)
     @State private var showHistoryExporter = false
@@ -23,11 +25,33 @@ struct DiagnosticsView: View {
     @State private var historyExportContentType: UTType = .json
     @State private var historyExportFilename = WatchHistoryExportFormat.json.defaultFilename
     @State private var historyExportError: String?
+    @State private var showBackupExporter = false
+    @State private var backupExportDocument: BackupExportDocument?
+    @State private var showBackupImporter = false
+    @State private var isBackupBusy = false
+    @State private var pendingBackup: BackupParsedArchive?
+    @State private var backupAlert: BackupAlert?
     #endif
 
     private var historyEntries: [LocalWatchHistoryEntry] {
         LocalWatchHistoryStore.shared.entries
     }
+
+    #if !os(tvOS)
+    private enum BackupAlert: Identifiable {
+        case restorePreview
+        case info(title: String, message: String)
+
+        var id: String {
+            switch self {
+            case .restorePreview:
+                return "backup.restorePreview"
+            case .info(let title, _):
+                return "backup.info.\(title)"
+            }
+        }
+    }
+    #endif
 
     private var reportInputKey: String {
         "\(service.reportRevision)|\(store.settings.disableAnalytics)|\(store.settings.themeName.rawValue)|\(store.settings.appLockEnabled)"
@@ -177,6 +201,39 @@ struct DiagnosticsView: View {
             }
             #endif
 
+            #if !os(tvOS)
+            Section {
+                Button {
+                    prepareBackupExport()
+                } label: {
+                    Label("Export Backup...", systemImage: AppSymbol.download)
+                }
+                .disabled(isBackupBusy)
+                .accessibilityIdentifier(Self.exportBackupButtonID)
+                Button {
+                    showBackupImporter = true
+                } label: {
+                    Label("Restore Backup...", systemImage: AppSymbol.arrowClockwise)
+                }
+                .disabled(isBackupBusy)
+                .accessibilityIdentifier(Self.restoreBackupButtonID)
+                if isBackupBusy {
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        ProgressView()
+                        Text("Working…")
+                            .font(DesignTokens.Typography.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Backup & Restore")
+            } footer: {
+                Text(
+                    "One zip with settings (your PIN is never included), local watch history, local subscriptions plus account-subscription IDs, the queue and the download index. Restoring merges history and subscriptions, and replaces settings and queue only after you confirm the preview. Downloaded media files themselves are not included."
+                )
+            }
+            #endif
+
             Section {
                 Button("Clear Caches", role: .destructive) {
                     Task { await service.clearCaches() }
@@ -204,6 +261,39 @@ struct DiagnosticsView: View {
             defaultFilename: historyExportFilename
         ) { result in
             handleHistoryExportResult(result)
+        }
+        .fileExporter(
+            isPresented: $showBackupExporter,
+            document: backupExportDocument,
+            contentType: .tufeinTubeBackup,
+            defaultFilename: BackupService.defaultFilename
+        ) { result in
+            handleBackupExportResult(result)
+        }
+        .fileImporter(
+            isPresented: $showBackupImporter,
+            allowedContentTypes: [.tufeinTubeBackup]
+        ) { result in
+            handleBackupImportResult(result)
+        }
+        .alert(item: $backupAlert) { alert in
+            switch alert {
+            case .restorePreview:
+                return Alert(
+                    title: Text("Restore Backup?"),
+                    message: Text(pendingBackup?.preview.summaryText ?? ""),
+                    primaryButton: .destructive(Text("Restore")) {
+                        performBackupRestore()
+                    },
+                    secondaryButton: .cancel(Text("Cancel")) {
+                        pendingBackup = nil
+                    })
+            case .info(let title, let message):
+                return Alert(
+                    title: Text(title),
+                    message: Text(message),
+                    dismissButton: .default(Text("OK")))
+            }
         }
         #endif
         #if os(macOS)
@@ -246,6 +336,99 @@ struct DiagnosticsView: View {
             (error as? CocoaError)?.code != .userCancelled
         {
             historyExportError = error.localizedDescription
+        }
+    }
+
+    // MARK: Backup & Restore (W12)
+    //
+    // The archive is built only on the explicit export tap and parsed +
+    // validated fully on import; nothing is restored until the user
+    // confirms the preview alert. Invalid files leave every store untouched.
+
+    private func prepareBackupExport() {
+        isBackupBusy = true
+        Task { @MainActor in
+            do {
+                let data = try await BackupService.makeArchiveData(
+                    settingsStore: store,
+                    historyStore: LocalWatchHistoryStore.shared,
+                    subscriptionStore: LocalSubscriptionStore.shared,
+                    queueStore: CurrentQueueStore.shared,
+                    appVersion: DiagnosticsService.appVersion)
+                backupExportDocument = BackupExportDocument(data: data)
+                isBackupBusy = false
+                showBackupExporter = true
+            } catch {
+                isBackupBusy = false
+                backupAlert = .info(title: "Backup Failed", message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func handleBackupExportResult(_ result: Result<URL, Error>) {
+        switch result {
+        case .success:
+            backupAlert = .info(
+                title: "Backup Exported",
+                message: "Your backup was saved. The parental-control PIN was not included.")
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled { return }
+            backupAlert = .info(title: "Backup Failed", message: error.localizedDescription)
+        }
+    }
+
+    private func handleBackupImportResult(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            let didStart = url.startAccessingSecurityScopedResource()
+            defer {
+                if didStart { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                isBackupBusy = true
+                Task { @MainActor in
+                    do {
+                        let parsed = try await Task.detached(priority: .userInitiated) {
+                            try BackupService.parseArchive(data: data)
+                        }.value
+                        pendingBackup = parsed
+                        isBackupBusy = false
+                        backupAlert = .restorePreview
+                    } catch {
+                        isBackupBusy = false
+                        backupAlert = .info(
+                            title: "Restore Failed", message: error.localizedDescription)
+                    }
+                }
+            } catch {
+                backupAlert = .info(title: "Restore Failed", message: error.localizedDescription)
+            }
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled { return }
+            backupAlert = .info(title: "Restore Failed", message: error.localizedDescription)
+        }
+    }
+
+    private func performBackupRestore() {
+        guard let parsed = pendingBackup else { return }
+        isBackupBusy = true
+        Task { @MainActor in
+            do {
+                let result = try await BackupService.restore(
+                    parsed,
+                    settingsStore: store,
+                    historyStore: LocalWatchHistoryStore.shared,
+                    subscriptionStore: LocalSubscriptionStore.shared,
+                    queueStore: CurrentQueueStore.shared)
+                pendingBackup = nil
+                isBackupBusy = false
+                backupAlert = .info(title: "Backup Restored", message: result.summaryText)
+            } catch {
+                pendingBackup = nil
+                isBackupBusy = false
+                backupAlert = .info(title: "Restore Failed", message: error.localizedDescription)
+            }
         }
     }
     #endif
