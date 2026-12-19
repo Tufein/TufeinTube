@@ -22,7 +22,7 @@ let package = Package(
         .package(
             url: "https://github.com/firebase/firebase-ios-sdk",
             from: "12.0.0"
-        ),
+        )
 
     ],
     targets: [
