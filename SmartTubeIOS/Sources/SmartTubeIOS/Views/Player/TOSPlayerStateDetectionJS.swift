@@ -64,7 +64,7 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
     /// masked unconditionally, page addEventListener registrations for visibility/lifecycle
     /// events are dropped, and the inline handlers are neutralized. stateDetectionJS keeps
     /// its own visibilitychange handler via the saved native addEventListener.
-    private static let blockVisibilityChangeScript: String = """
+    static let blockVisibilityChangeScript: String = """
         (function() {
             try {
                 Object.defineProperty(document, 'hidden', {
