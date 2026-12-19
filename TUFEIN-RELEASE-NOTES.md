@@ -1,5 +1,28 @@
 # TufeinTube — release notes
 
+## W9-ronde — Pop-up landt op Home (19 december 2026, na de W8-ronde)
+
+- **Swipe-down landt op Home:** na een geslaagde veeg omlaag (drempel gehaald) start
+  eerst de pop-up en selecteert de app meteen de Home-tab, zodat je daar meteen
+  verder kunt bladeren en een video kunt kiezen terwijl de pop-up blijft spelen —
+  in zowel de TOS- als de AVPlayer-speler. Tikken op de pop-up herstelt de volledige
+  speler zoals voorheen; sluiten stopt volgens het bestaande gedrag.
+- **Mini-player blijft zwevende terugval:** kan PiP niet starten, dan volgt dezelfde
+  terugval naar de in-app mini-player mét Home-return, en die mini-player sleep je
+  als zwevend venster over het scherm (hij snapt naar een hoek en de weergave loopt
+  door). Op de simulator is die terugval het verwachte gedrag; de echte pop-up is
+  alleen op een toestel te verifiëren.
+- **Korte veeg = geen navigatie, Shorts ongewijzigd:** een veeg onder de drempel
+  veert terug zonder tabwissel; bij Shorts sluit alleen een veeg die bovenaan begint
+  de speler — pagineren blijft exact zoals in W7/W8.
+- **Versie in projectinstellingen:** `MARKETING_VERSION` staat nu op 1.2.2, build 25
+  (in de projectinstellingen bijgewerkt; niet meer de upstream 5.6 uit eerdere
+  notities).
+
+---
+
+# TufeinTube — release notes
+
 ## W8-ronde — Pop-up eerst (19 december 2026, na de W7-ronde)
 
 - **Swipe-down wordt pop-up (primair):** omlaag vegen in de volledige speler opent nu

@@ -1,9 +1,10 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W8 pop-up)
+# On-device smoke checklist (W2 + W3 + W9 pop-up)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
-everything shipped in W2 and W3 — plus the W8 pop-up swipe-down in §2 — before calling
+everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
+(building on W8) in §2 — before calling
 the build good. It complements — never replaces — the unit/UI suites
 (`just test-unit`, `just test-smoke`): PiP, AirPlay,
 background tasks, live chat and real ad serving cannot be meaningfully checked in the
@@ -99,18 +100,21 @@ Custom speed:
 - Pass when: presets and custom values apply immediately and invalid input cannot
   wedge the player.
 
-Pop-up (PiP) swipe-down (W8) — on device only:
+Pop-up (PiP) swipe-down (W9; builds on W8) — on device only:
 
 Threshold for every step below: a deliberate downward swipe starting on the video
 surface (not the scrub bar), released past the W7/W8 threshold (at least 90pt, or a
 fast flick at or above 800pt/s). A shorter/slower swipe is step (c), not a failed
 pop-up.
 
-- [ ] **(a) TOS video — primary pop-up, restore, then close:** start a normal video
-      (TOS embed) and let it play. Swipe down past the threshold: the floating PiP
-      pop-up appears and playback continues in it — no frozen frame and no double
-      audio. Tap the pop-up (or its restore/fullscreen button if PiP controls are
-      showing): playback returns inline in the full player. Swipe down past the
+- [ ] **(a) TOS video — primary pop-up, Home return, restore, then close:** start a
+      normal video (TOS embed) and let it play. Swipe down past the threshold: the
+      floating PiP pop-up appears and playback continues in it — no frozen frame and
+      no double audio — and the app switches to the **Home tab with the Home feed
+      visible** (W9 Home return). Scroll the Home feed while the pop-up keeps
+      playing (do not open another video yet — that is step (h)). Tap the pop-up
+      (or its restore/fullscreen button if PiP controls are showing): playback
+      returns inline in the full player. Swipe down past the
       threshold again to re-open the pop-up, then close it with the pop-up's ✕: per
       existing behaviour playback stops when the pop-up closes (no orphan audio and
       no mini-player still playing).
@@ -123,7 +127,9 @@ pop-up.
 - [ ] **(c) Short swipe springs back:** from the full player, drag down only a short
       distance and release well before the threshold (try 2–3 times, varying speed).
       The player should follow the finger briefly, then spring back inline; playback
-      continues uninterrupted and no PiP pop-up or mini-player appears.
+      continues uninterrupted, no PiP pop-up or mini-player appears, and **no
+      navigation happens** (no Home-tab switch — you stay on the tab/screen you
+      started from).
 - [ ] **(d) Swipe-down → mini-player → Home → auto-PiP:** swipe down past the
       threshold; where that lands in the mini-player (the fallback path, see f),
       press Home / swipe up to leave the app without pausing: auto-PiP should start
@@ -137,18 +143,31 @@ pop-up.
       each direction — each swipe pages exactly once, the new Short plays, and
       nothing gets stuck, double-pages, or dismisses. Also confirm a swipe-down
       starting below the top zone still pages to the previous Short instead of
-      dismissing the player.
+      dismissing the player. W9 must not change any of this: Shorts dismiss/paging
+      is unchanged and does **not** force a Home-tab switch.
 - [ ] **(f) PiP unavailable → mini-player fallback:** on the Simulator (PiP is
       unsupported there), an older OS/device without PiP, or any attempt where PiP
       cannot start: swipe down past the threshold in TOS and (if reachable) AVPlayer
-      — the in-app mini-player appears instead, playback continues in it, and the
-      app does not crash, freeze, or play double audio. On the Simulator this
+      — the in-app mini-player appears instead, with the same W9 Home return (Home
+      tab selected, Home feed visible behind/around the mini-player), playback
+      continues in it, and the app does not crash, freeze, or play double audio. On
+      the Simulator this
       fallback is the expected Pass, not a failure; on a device, record why PiP was
       unavailable.
 - [ ] **(g) Fallback mini-player is draggable:** while the mini-player from (f) (or any
       mini-player) is playing, drag it by its video surface (not its buttons) to a
       different corner/edge: it follows the finger, snaps on release, stays above
       the content, and playback continues; swipe-up still expands it inline.
+- [ ] **(h) W9 Home return — pick another video while the pop-up/mini plays:** fresh
+      attempt from a playing full-player video: swipe down past the threshold →
+      pop-up floats (or fallback mini-player appears) **and** the Home feed is
+      visible; scroll the feed while playback continues in the pop-up/mini-player,
+      then open another video from Home: the new video's playback takes over
+      cleanly — exactly one audio stream, no frozen/orphaned pop-up of the previous
+      video. On a separate attempt, closing the pop-up/mini-player with ✕ stops
+      playback (per (a)) and leaves the Home tab in place. In landscape fullscreen
+      (and iPad watch page, if available) the same Home return applies — note the
+      form factor used, or record which form factors you could actually try.
 - Logs to check for the whole block: capture device logs (see
   [device-logs.md](device-logs.md)) and filter for the `[pip]` prefix around each
   attempt. TOS success should show `[pip] start()` / `willStartPictureInPicture` /
@@ -157,11 +176,13 @@ pop-up.
   `[pip]` line (e.g. no prepared controller, PiP not yet possible, or
   `failedToStartPictureInPicture: <error>`) — copy the exact line(s) into your
   notes; for AVPlayer, record the PiP start/stop or fallback-reason line you saw.
-- Pass when: (a)/(b) pop up and restore/close cleanly on device, (c) springs back,
-  (d) auto-PiPs from the mini-player, (e) Shorts dismiss/paging are unaffected, (f)
-  falls back to a playing mini-player (expected on the Simulator), and (g) the
-  mini-player drags/snaps without breaking playback. Note per path: TOS vs AVPlayer
-  vs Simulator, OS version, and any `[pip]` fallback reason.
+- Pass when: (a)/(b) pop up, land on Home, and restore/close cleanly on device, (c)
+  springs back with no navigation, (d) auto-PiPs from the mini-player, (e) Shorts
+  dismiss/paging are unaffected (no forced Home switch), (f) falls back to a playing
+  mini-player on Home (expected on the Simulator), (g) the mini-player drags/snaps
+  without breaking playback, and (h) picking another video from Home while the
+  pop-up/mini-player plays takes over cleanly with a single audio stream. Note per
+  path: TOS vs AVPlayer vs Simulator, OS version, and any `[pip]` fallback reason.
 
 ## 3. Network loss and recovery (W3) — on device only
 
@@ -246,7 +267,7 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 2b. AirPlay picker                        | Pass/Fail/N-A    |                                          |
 | 2c. Live chat                             | Pass/Fail/N-A    |                                          |
 | 2d. Custom speed                          | Pass/Fail/N-A    |                                          |
-| 2e. Pop-up (PiP) swipe-down (W8)          | Pass/Fail/N-A    | TOS/AVPlayer/Shorts? mini-drag? `[pip]` fallback reason if any |
+| 2e. Pop-up (PiP) swipe-down (W9)          | Pass/Fail/N-A    | TOS/AVPlayer? Home return? pick-another clean? Shorts? mini-drag? `[pip]` fallback reason if any |
 | 3. Offline banner + feed/player recovery  | Pass/Fail/N-A    |                                          |
 | 4. iPhone layout / iPad sidebar (if any)  | Pass/Fail/N-A    |                                          |
 | 5. Watch action bar + VoiceOver           | Pass/Fail/N-A    |                                          |

@@ -48,10 +48,13 @@ not on the App Store or TestFlight.
   (including per-channel speed memory), seek intervals, sleep timer with fade-out, and
   TOS AirPlay route picker
 - Swipe-down from the full player opens the Picture-in-Picture pop-up first (TOS and
-  AVPlayer); when PiP cannot start, the in-app mini-player is the fallback, and that
-  mini-player is draggable (it follows your finger and snaps to a corner/edge). PiP
-  pop-up behaviour still needs on-device verification — the Simulator cannot run PiP,
-  so there the mini-player fallback is the expected result (see
+  AVPlayer) and returns you to the Home tab, so you can browse and pick another video
+  while the pop-up keeps playing; tapping the pop-up restores the full player. When
+  PiP cannot start, the in-app mini-player is the fallback with the same Home return,
+  and that mini-player is a draggable floating window (it follows your finger and
+  snaps to a corner/edge). PiP pop-up start still needs on-device verification — the
+  Simulator cannot run PiP, so there the mini-player fallback (with Home return) is
+  the expected result (see
   [`docs/how-to/device-smoke-checklist.md`](docs/how-to/device-smoke-checklist.md))
 - Orientation lock on iPhone, captions/subtitles, multi-track audio selection, and Now
   Playing metadata; iPad shows a two-column watch page in regular width / Stage Manager
@@ -125,8 +128,8 @@ not on the App Store or TestFlight.
 - **App Group:** entitlements stay off for Personal Team signing; widgets use their
   empty/deep-link fallback and Share/Siri use URL handoff when the shared container is
   unavailable.
-- **Version:** `project.pbxproj` still has upstream `MARKETING_VERSION = 5.6`; bumping to
-  `1.2.1` and tagging remains a maintainer step in Xcode UI (see
+- **Version:** the project settings now carry `MARKETING_VERSION = 1.2.2`, build 25
+  (bumped from the upstream 5.6); tagging remains a maintainer step in Xcode UI (see
   [`docs/how-to/release.md`](docs/how-to/release.md)).
 
 ### Platforms
