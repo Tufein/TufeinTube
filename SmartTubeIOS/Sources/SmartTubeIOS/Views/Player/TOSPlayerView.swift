@@ -649,6 +649,7 @@ public struct TOSPlayerView: View {
             }
             .onAppear {
                 vm.updateSettings(store.settings)
+                applyVideoFit(vm: vm)
                 // #51/#78: without this, WatchtimeTracker's pings carry no auth
                 // header even for signed-in users, so playback through the TOS
                 // player (the iOS default since 4.6) never registers in YouTube's
@@ -717,6 +718,10 @@ public struct TOSPlayerView: View {
             .onChange(of: store.settings.channelPreferredQualities) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.deArrowEnabled) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.keepScreenOnEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.videoFitMode) { _, _ in
+                vm.updateSettings(store.settings)
+                applyVideoFit(vm: vm)
+            }
             // Pause the embedded <video> element when this view leaves the hierarchy.
             //
             // On macOS: fires on Esc or fallback — always pause + checkpoint.
@@ -853,6 +858,16 @@ public struct TOSPlayerView: View {
             // Do NOT clear deepLinkedVideo here — RootView uses tosPlayerFallbackVideoId
             // (set by onFallback()) to switch from TOSPlayerView to PlayerView while
             // keeping deepLinkedVideo set so the standard player can open the same video.
+            // W13: "ready" is the first moment vm.eval targets the embed
+            // iframe (WebBridge captures embedFrameInfo before setting
+            // isReady), so (re)push the persisted Video Fit mode then — this
+            // also covers a fresh vm after swipe navigation. Pre-ready
+            // pushes (onAppear/toggle) harmlessly no-op in the wrapper
+            // frame and are corrected here.
+            .onChange(of: vm.isReady) { _, ready in
+                guard ready else { return }
+                applyVideoFit(vm: vm)
+            }
             .onChange(of: vm.playerError) { _, error in
                 guard let error else { return }
                 tosViewLog.notice("[TOSPlayerView] playerError=\(String(describing: error)) isFatal=\(error.isFatal)")
@@ -1039,6 +1054,25 @@ public struct TOSPlayerView: View {
         .padding(.trailing, 16)
     }
     #endif
+
+    // MARK: - Video Fit (W13)
+    //
+    // Pushes the persisted mode into the embed page (`setVideoFitJS`); the
+    // page-side poll/resize handler in `stateDetectionJS` then keeps the
+    // `.html5-video-container` transform in sync with surface size and the
+    // video's intrinsic aspect. Composition with `swipeDownToMini`: that
+    // modifier's offset/scale/clip are SwiftUI transforms on this outer
+    // column, while the fill transform is CSS on an inner web element —
+    // they multiply visually and share no element or property, so neither
+    // fights the other (and a SwiftUI render transform doesn't change the
+    // webview's layout size, so the JS aspect math is unaffected by a
+    // swipe in flight). Instant switch, no animation — Reduce Motion does
+    // not apply. Re-push triggers: onAppear, menu toggle, setting change,
+    // and `isReady` (the first moment `vm.eval` targets the embed iframe).
+    private func applyVideoFit(vm: TOSPlayerViewModel) {
+        let mode = store.settings.videoFitMode
+        vm.eval("setVideoFit(\(mode.rawValue))", TOSPlayerStateDetectionJS.setVideoFitJS(mode))
+    }
 
     /// Transferred from PlayerView+PickerOverlays.speedPickerOverlay — same source of
     /// truth (`AppSettings.availableSpeeds` / `store.settings.playbackSpeed`) and the
@@ -1241,6 +1275,21 @@ public struct TOSPlayerView: View {
             }
             .accessibilityValue(store.settings.loopEnabled ? "On" : "Off")
             .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuLoopRow)
+
+            // W13: Video Fit toggle — writes the persisted setting immediately
+            // (SettingsStore saves on didSet) and applies it to the embed now;
+            // the label shows the current mode. Literal ID pending
+            // centralization in AccessibilityID.swift by fill-stats-a11y.
+            Button {
+                store.settings.videoFitMode = store.settings.videoFitMode.toggled
+                vm.updateSettings(store.settings)
+                applyVideoFit(vm: vm)
+            } label: {
+                Label("Video Fit: \(store.settings.videoFitMode.fillFitLabel)", systemImage: "aspectratio")
+            }
+            .accessibilityValue(store.settings.videoFitMode.fillFitLabel)
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("tosPlayer.moreMenu.videoFitRow")
 
             Button {
                 showPlaybackStats.toggle()

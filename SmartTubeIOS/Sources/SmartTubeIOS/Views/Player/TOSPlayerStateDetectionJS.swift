@@ -1,5 +1,6 @@
 #if !os(tvOS)
 import Foundation
+import SmartTubeIOSCore
 
 /// JavaScript sources injected into the YouTube embed page, plus the
 /// frame-targeted command scripts evaluated against its `<video>` element.
@@ -11,6 +12,76 @@ import Foundation
 /// `play()` / `pause()` / `seekTo()` / `setPlaybackRate()` / `setVideoVolume()`
 /// previously built inline.
 enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
+
+    // MARK: - W13 Video Fit (fill) scale computation
+    //
+    // The embed letterboxes because the video element fits its container.
+    // Fill scales the container (`.html5-video-container`, centre origin) by
+    // the ratio between surface aspect and video aspect, cropping the
+    // overflow symmetrically; aspect is preserved. The live transform is
+    // applied inside `stateDetectionJS` (see `applyVideoFit` there) because
+    // only the page knows the real surface size (`window.innerWidth/Height`)
+    // and the real video aspect (`videoWidth/videoHeight`) — and the poll
+    // loop already re-visits the `<video>` element every tick plus on
+    // resize, so rotation / aspect changes re-fit with no Swift round-trip.
+    // These pure Swift twins exist so the computation is unit-testable and
+    // give the JS mirror below a single documented formula to follow.
+
+    /// Sane upper bound for the fill scale: portrait surfaces holding a
+    /// landscape video would otherwise need >3× (a heavily cropped, soft
+    /// upscale). The JS in `stateDetectionJS` mirrors this literal (`2`);
+    /// `TOSVideoFitScaleTests` pins both sides.
+    static let maximumVideoFitScale: Double = 2
+
+    /// Pure fill scale for a surface/video pair: `1` means "already fills"
+    /// (aspects match — the no-op case). Invalid (non-positive or
+    /// non-finite) dimensions yield `1` (fit, today's behaviour).
+    ///
+    /// Formula: `max(surfaceAspect/videoAspect, videoAspect/surfaceAspect)`,
+    /// clamped to `maximumVideoFitScale`. The max of a ratio and its inverse
+    /// is always ≥ 1, so one axis always lands exactly flush while the other
+    /// overflows symmetrically around the centre origin.
+    static func fillScale(
+        surfaceWidth: Double, surfaceHeight: Double,
+        videoWidth: Double, videoHeight: Double,
+        maximumScale: Double = maximumVideoFitScale
+    ) -> Double {
+        guard surfaceWidth > 0, surfaceHeight > 0, videoWidth > 0, videoHeight > 0,
+            surfaceWidth.isFinite, surfaceHeight.isFinite, videoWidth.isFinite, videoHeight.isFinite
+        else { return 1 }
+        let surfaceAspect = surfaceWidth / surfaceHeight
+        let videoAspect = videoWidth / videoHeight
+        let scale = max(surfaceAspect / videoAspect, videoAspect / surfaceAspect)
+        guard scale.isFinite, scale > 1 else { return 1 }
+        return min(scale, max(1, maximumScale))
+    }
+
+    /// Mode-aware scale: `.fit` is always `1` (no transform, current
+    /// behaviour byte-for-byte); `.fill` delegates to `fillScale`.
+    static func videoFitScale(
+        mode: AppSettings.VideoFitMode,
+        surfaceWidth: Double, surfaceHeight: Double,
+        videoWidth: Double, videoHeight: Double
+    ) -> Double {
+        mode == .fill
+            ? fillScale(
+                surfaceWidth: surfaceWidth, surfaceHeight: surfaceHeight,
+                videoWidth: videoWidth, videoHeight: videoHeight)
+            : 1
+    }
+
+    /// Swift → page push for the persisted Video Fit mode. Sets the global
+    /// `applyVideoFit` in `stateDetectionJS` reads every poll, then applies
+    /// immediately when that script is already installed in the targeted
+    /// frame. Frame targeting is the caller's job (`vm.eval` targets
+    /// `embedFrameInfo`; before the first "ready" it no-ops in the wrapper
+    /// frame and TOSPlayerView re-pushes on `isReady`). Instant switch, no
+    /// CSS transition — Reduce Motion is therefore irrelevant here.
+    static func setVideoFitJS(_ mode: AppSettings.VideoFitMode) -> String {
+        "(function(){window.__tufeinVideoFitMode='\(mode.rawValue)';"
+            + "if(typeof window.__tufeinApplyVideoFit==='function'){window.__tufeinApplyVideoFit();}"
+            + "return {videoFitMode: window.__tufeinVideoFitMode};})();"
+    }
 
     /// Injected at atDocumentStart into every frame BEFORE blockVisibilityChangeScript.
     /// Hides window.webkit before any page script runs so YouTube's player can't detect
@@ -161,6 +232,17 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
     /// play-retry at `t === 0`), except the stuck-buffering watchdog:
     /// buffering is never slowed, so its 24/48-poll ≈6s/12s timing is
     /// unchanged.
+    ///
+    /// W13 Video Fit: `mediaState` additionally reports `videoWidth` /
+    /// `videoHeight` (additive, backward-compatible — existing Swift handlers
+    /// ignore unknown fields) and the tick fingerprint includes them so an
+    /// aspect change while paused still posts. When Swift sets
+    /// `window.__tufeinVideoFitMode === 'fill'` (see `setVideoFitJS`),
+    /// `applyVideoFit` scales `.html5-video-container` about its centre by
+    /// `max(surfaceAspect/videoAspect, videoAspect/surfaceAspect)` clamped
+    /// to ≤2 — mirroring `TOSPlayerStateDetectionJS.fillScale` — so the
+    /// video fills the surface with symmetric crop instead of letterboxing.
+    /// Unset/other values leave the historical fit layout untouched.
     static let stateDetectionJS: String = """
         (function() {
             try {
@@ -208,6 +290,11 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
             var _lastPostedTickLive = null;
             var _lastPostedTickSeekableStart = -1;
             var _lastPostedTickSeekableEnd = -1;
+            // W13: videoWidth/videoHeight are part of the tick fingerprint so
+            // an aspect change (e.g. adaptive stream switching resolution)
+            // posts a tick even while paused/ended.
+            var _lastPostedTickVideoWidth = 0;
+            var _lastPostedTickVideoHeight = 0;
             // W10 adaptive cadence: handle of the live poll timer and
             // its current period (ms). Re-created only on transitions
             // (see the end of pollVideo) and stopped outright while
@@ -261,13 +348,86 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                         if (typeof s1 === 'number' && isFinite(s1) && s1 >= seekableStart) seekableEnd = s1;
                     }
                 } catch (e) {}
+                // W13: intrinsic video size (0 until metadata arrives). Additive
+                // fields — pre-W13 Swift handlers ignore them.
+                var videoWidth = 0;
+                var videoHeight = 0;
+                try {
+                    if (typeof video.videoWidth === 'number' && video.videoWidth > 0) videoWidth = video.videoWidth;
+                    if (typeof video.videoHeight === 'number' && video.videoHeight > 0) videoHeight = video.videoHeight;
+                } catch (e) {}
                 return {
                     duration: hasFiniteDuration ? rawDuration : 0,
                     live: isInfiniteDuration,
                     seekableStart: seekableStart,
-                    seekableEnd: seekableEnd
+                    seekableEnd: seekableEnd,
+                    videoWidth: videoWidth,
+                    videoHeight: videoHeight
                 };
             }
+
+            // W13 Video Fit (fill) — see the stateDetectionJS doc comment.
+            // Swift pushes the mode via setVideoFitJS into
+            // window.__tufeinVideoFitMode; undefined means 'fit' (historical
+            // letterbox, no transform ever written). Scaling only
+            // .html5-video-container — not the whole #movie_player — keeps
+            // YouTube's own chrome (scrubber, buttons, title) at native size
+            // and on screen, while the video raster scales to fill. The
+            // container is centred in the player, so a centre transform
+            // origin crops symmetrically. In document-level Picture in
+            // Picture the system presents the <video> element itself, so the
+            // page transform is cleared (and simply reapplies on exit via
+            // the next poll); the WKWebView-transplant PiP path keeps its
+            // fill because the poll recomputes from the PiP surface size.
+            var _fitAppliedElement = null;
+            var _fitAppliedScale = 0;
+            function clearVideoFitTransform() {
+                if (_fitAppliedElement) {
+                    try {
+                        _fitAppliedElement.style.transform = '';
+                        _fitAppliedElement.style.transformOrigin = '';
+                    } catch (e) {}
+                }
+                _fitAppliedElement = null;
+                _fitAppliedScale = 0;
+            }
+            function applyVideoFit(video) {
+                try {
+                    if (window.__tufeinVideoFitMode !== 'fill'
+                        || document.pictureInPictureElement === video) {
+                        if (_fitAppliedElement) clearVideoFitTransform();
+                        return;
+                    }
+                    var target = document.querySelector('.html5-video-container');
+                    if (!target) {
+                        target = (video.parentElement && video.parentElement !== document.body)
+                            ? video.parentElement : video;
+                    }
+                    var vw = video.videoWidth;
+                    var vh = video.videoHeight;
+                    var sw = window.innerWidth;
+                    var sh = window.innerHeight;
+                    if (!(vw > 0) || !(vh > 0) || !(sw > 0) || !(sh > 0)) return;
+                    var surfaceAspect = sw / sh;
+                    var videoAspect = vw / vh;
+                    var scale = Math.max(surfaceAspect / videoAspect, videoAspect / surfaceAspect);
+                    if (!isFinite(scale) || scale < 1) scale = 1;
+                    scale = Math.min(scale, 2);
+                    if (target === _fitAppliedElement
+                        && Math.abs(scale - _fitAppliedScale) < 0.001) return;
+                    if (_fitAppliedElement && _fitAppliedElement !== target) clearVideoFitTransform();
+                    target.style.transformOrigin = 'center center';
+                    target.style.transform = scale > 1.001 ? 'scale(' + scale + ')' : '';
+                    _fitAppliedElement = target;
+                    _fitAppliedScale = scale;
+                } catch (e) {}
+            }
+            // Swift entry point (setVideoFitJS): apply a just-pushed mode
+            // change immediately instead of waiting for the next poll.
+            window.__tufeinApplyVideoFit = function() {
+                var v = document.querySelector('video');
+                if (v) applyVideoFit(v);
+            };
 
             // Uses the original addEventListener saved by webkitHiderJS before
             // blockVisibilityChangeScript replaced EventTarget.prototype.addEventListener,
@@ -283,6 +443,15 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 } catch (e) {}
                 try { target.addEventListener(type, fn, options); } catch (e) {}
             }
+
+            // W13: rotation / surface resize re-fits immediately instead of
+            // waiting for the next poll (which backs off to 1000 ms while
+            // paused). Registered via the saved native listener like the
+            // visibilitychange handler below.
+            addNativeEventListener(window, 'resize', function() {
+                var v = document.querySelector('video');
+                if (v) applyVideoFit(v);
+            }, false);
 
             // Picture in Picture active-state reporting (JS PiP primary path).
             // enterpictureinpicture / leavepictureinpicture are the standard API events;
@@ -418,6 +587,14 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 var video = document.querySelector('video');
                 if (!video) return;
 
+                // W13: (re)apply/clear the fill transform every poll — cheap
+                // no-op when nothing changed (scale + element are cached),
+                // and it is what makes aspect/surface changes self-fitting
+                // even with no Swift round-trip. Runs before any tick
+                // suppression below: suppression gates bridge posts, not
+                // page-local layout.
+                applyVideoFit(video);
+
                 // video.paused can flicker true→false within a single poll interval right
                 // after a resume (confirmed via live device log on the Shorts copy of this
                 // poll — see ShortsEmbedJS.swift's stateDetectionJS for the full story).
@@ -452,6 +629,8 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                              live: readyMedia.live,
                              seekableStart: readyMedia.seekableStart,
                              seekableEnd: readyMedia.seekableEnd,
+                             videoWidth: readyMedia.videoWidth,
+                             videoHeight: readyMedia.videoHeight,
                              readyState: video.readyState, buffered: video.buffered.length});
                 }
 
@@ -590,14 +769,18 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                     && tickMedia.duration === _lastPostedTickDuration
                     && tickMedia.live === _lastPostedTickLive
                     && tickMedia.seekableStart === _lastPostedTickSeekableStart
-                    && tickMedia.seekableEnd === _lastPostedTickSeekableEnd;
+                    && tickMedia.seekableEnd === _lastPostedTickSeekableEnd
+                    && tickMedia.videoWidth === _lastPostedTickVideoWidth
+                    && tickMedia.videoHeight === _lastPostedTickVideoHeight;
                 var suppressIdleTick = tickUnchanged
                     && (s === 2 || video.ended || document.hidden);
                 if (!suppressIdleTick) {
                     postMsg({type: 'tick', t: t, state: s, duration: tickMedia.duration,
                              live: tickMedia.live,
                              seekableStart: tickMedia.seekableStart,
-                             seekableEnd: tickMedia.seekableEnd});
+                             seekableEnd: tickMedia.seekableEnd,
+                             videoWidth: tickMedia.videoWidth,
+                             videoHeight: tickMedia.videoHeight});
                     _hasPostedTick = true;
                     _lastPostedTickState = s;
                     _lastPostedTickT = t;
@@ -605,6 +788,8 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                     _lastPostedTickLive = tickMedia.live;
                     _lastPostedTickSeekableStart = tickMedia.seekableStart;
                     _lastPostedTickSeekableEnd = tickMedia.seekableEnd;
+                    _lastPostedTickVideoWidth = tickMedia.videoWidth;
+                    _lastPostedTickVideoHeight = tickMedia.videoHeight;
                 }
 
                 if (s !== _prevState) {

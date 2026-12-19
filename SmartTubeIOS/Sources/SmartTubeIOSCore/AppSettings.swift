@@ -33,8 +33,49 @@ public struct AppSettings: Codable {
     public enum VideoGravityMode: String, Codable, CaseIterable, Sendable {
         case fit = "fit"  // resizeAspect — letterbox/pillarbox
         case fill = "fill"  // resizeAspectFill — crops to fill
+
+        /// "Fit" / "Fill" for "Video Fit: …" labels (W13 menu row, settings, stats).
+        public var fillFitLabel: String {
+            self == .fill ? "Fill" : "Fit"
+        }
+
+        /// The opposite mode, for tap-to-toggle affordances (W13).
+        public var toggled: VideoGravityMode {
+            self == .fit ? .fill : .fit
+        }
     }
-    public var videoGravityMode: VideoGravityMode
+    public var videoGravityMode: VideoGravityMode {
+        // W13 sync: `videoFitMode` below is the same preference under its
+        // canonical name. The two stored properties are kept equal by these
+        // didSets (equality-guarded, so the cross-assignment terminates), so
+        // AVPlayer code reading `videoGravityMode` and TOS/settings code
+        // reading `videoFitMode` can never diverge. `resetPlayer` resets
+        // `videoGravityMode`, which syncs `videoFitMode` to `.fit` as well.
+        didSet {
+            if videoFitMode != videoGravityMode { videoFitMode = videoGravityMode }
+        }
+    }
+
+    /// W13: canonical name for the persisted Video Fit preference, shared by the
+    /// TOS embed player (CSS-transform fill) and the AVPlayer pipeline
+    /// (`resizeAspect` / `resizeAspectFill`). This is deliberately a typealias
+    /// for `VideoGravityMode`, not a second enum: the pre-W13
+    /// `videoGravityMode` property (already persisted, already read by
+    /// AVPlayer and by the Player-settings "Video Fit" picker) keeps working
+    /// unchanged, and existing installs keep their stored value — decoding
+    /// resolves one value (explicit `videoFitMode` key wins, else legacy
+    /// `videoGravityMode`, else default `.fit`) into both properties.
+    public typealias VideoFitMode = VideoGravityMode
+
+    /// "Video Fit: Fit/Fill" (W13), same preference as `videoGravityMode`
+    /// (see the sync note there). Default `.fit` preserves today's behaviour
+    /// exactly. Both keys are written on encode with equal values; older app
+    /// versions ignore the newer key in their per-field decoding.
+    public var videoFitMode: VideoFitMode {
+        didSet {
+            if videoGravityMode != videoFitMode { videoGravityMode = videoFitMode }
+        }
+    }
 
     /// When `true`, the current video replays from the start instead of advancing.
     public var loopEnabled: Bool
@@ -610,6 +651,7 @@ public struct AppSettings: Codable {
         seekForwardSeconds = 30
         controlsHideTimeout = 4
         videoGravityMode = .fit
+        videoFitMode = .fit
         loopEnabled = false
         shuffleEnabled = false
         queueShuffleEnabled = false
@@ -711,6 +753,11 @@ public struct AppSettings: Codable {
     }
 }
 
+/// W13 top-level spelling of `AppSettings.VideoFitMode` (itself an alias of
+/// `AppSettings.VideoGravityMode` — see `videoFitMode` in `AppSettings`).
+/// Both spellings denote the same enum and the same persisted preference.
+public typealias VideoFitMode = AppSettings.VideoFitMode
+
 // MARK: - Feed focus mode change notification
 
 extension Notification.Name {
@@ -767,6 +814,7 @@ extension AppSettings {
         case seekForwardSeconds
         case controlsHideTimeout
         case videoGravityMode
+        case videoFitMode
         case loopEnabled
         case shuffleEnabled
         case queueShuffleEnabled
@@ -869,7 +917,18 @@ extension AppSettings {
         seekBackSeconds = c.safeDecode(Int.self, forKey: .seekBackSeconds, default: d.seekBackSeconds)
         seekForwardSeconds = c.safeDecode(Int.self, forKey: .seekForwardSeconds, default: d.seekForwardSeconds)
         controlsHideTimeout = c.safeDecode(Int.self, forKey: .controlsHideTimeout, default: d.controlsHideTimeout)
-        videoGravityMode = c.safeDecode(VideoGravityMode.self, forKey: .videoGravityMode, default: d.videoGravityMode)
+        // W13: one resolved Video Fit value feeds both synced properties
+        // (property observers don't run during init, so assign both here).
+        // An explicit `videoFitMode` key wins; legacy payloads carrying only
+        // `videoGravityMode` resolve from it; absent both, default `.fit`.
+        let gravityMode = c.safeDecode(
+            VideoGravityMode.self, forKey: .videoGravityMode, default: d.videoGravityMode)
+        let resolvedVideoFitMode =
+            c.contains(.videoFitMode)
+            ? c.safeDecode(VideoFitMode.self, forKey: .videoFitMode, default: gravityMode)
+            : gravityMode
+        videoGravityMode = resolvedVideoFitMode
+        videoFitMode = resolvedVideoFitMode
         loopEnabled = c.safeDecode(Bool.self, forKey: .loopEnabled, default: d.loopEnabled)
         shuffleEnabled = c.safeDecode(Bool.self, forKey: .shuffleEnabled, default: d.shuffleEnabled)
         queueShuffleEnabled = c.safeDecode(Bool.self, forKey: .queueShuffleEnabled, default: d.queueShuffleEnabled)
