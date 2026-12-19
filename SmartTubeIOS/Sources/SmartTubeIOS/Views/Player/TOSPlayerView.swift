@@ -604,9 +604,10 @@ public struct TOSPlayerView: View {
                             case .minimize:
                                 tosState.minimize()
                             case .goHome:
-                                NotificationCenter.default.post(
-                                    name: .smartTubeOpenSection, object: nil,
-                                    userInfo: ["section": BrowseSection.SectionType.home.rawValue])
+                                // Shared deduped helper (W9-popup-nav-helper):
+                                // posts the identical section route at most
+                                // once per release window across both players.
+                                PopupHomeNavigator.shared.goHome(source: .tos)
                             }
                         }
                     }
