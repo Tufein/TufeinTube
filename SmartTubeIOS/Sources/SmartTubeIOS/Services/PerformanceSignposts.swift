@@ -6,6 +6,40 @@ import SmartTubeIOSCore
 import os
 #endif
 
+// MARK: - TOSEmbedLoadTiming (ENG-04)
+
+/// Generation-guarded start/end pairing for one TOS embed load.
+///
+/// `begin` anchors the first start of a generation and ignores repeats
+/// (the bridge script posts `ping` from every frame, and a future
+/// `loadEmbed` hook may anchor even earlier). `finish` always consumes the
+/// anchor and only hands it back for a genuine `!isReady → ready`
+/// transition, mirroring the capture-once guards (`embedFrameInfo`,
+/// `hasReceivedFirstTick`): a stuck-buffering iframe reload re-posts
+/// "ready" while `isReady` stayed true and must not double-record, while a
+/// reconnect reload resets `isReady` in TOSPlayerViewModel and legitimately
+/// starts a new generation. Pure value type — no clock or store access — so
+/// the guard is unit-testable without a WKWebView.
+struct TOSEmbedLoadTiming: Equatable, Sendable {
+    private(set) var pendingStart: MonotonicInstant?
+
+    /// Anchors the pending generation; the first anchor wins.
+    mutating func begin(at instant: MonotonicInstant) {
+        guard pendingStart == nil else { return }
+        pendingStart = instant
+    }
+
+    /// Ends the pending generation. Returns the anchored start only when
+    /// `isNewReadyTransition` is true; false (a repeat "ready" for the same
+    /// load) discards the anchor and records nothing.
+    mutating func finish(isNewReadyTransition: Bool) -> MonotonicInstant? {
+        let start = pendingStart
+        pendingStart = nil
+        guard isNewReadyTransition else { return nil }
+        return start
+    }
+}
+
 // MARK: - PerformanceSignposts (ENG-04)
 //
 // UI-layer instrumentation facade: records monotonic timings into the shared
@@ -94,6 +128,20 @@ public final class PerformanceSignposts {
         logger.notice(
             "[perf] playbackFirstFrame=\(elapsed.millisecondsRounded, privacy: .public) ms stream=\(streamType, privacy: .public)"
         )
+        #endif
+        return elapsed
+    }
+
+    /// Records one TOS embed load (bridge `ping` → first `ready`).
+    /// Generation guarding lives in `TOSEmbedLoadTiming` (WebBridge side);
+    /// this recorder is intentionally dumb so tests can drive it directly.
+    @discardableResult
+    public func recordTOSEmbedReady(since start: MonotonicInstant) -> PerformanceElapsed {
+        let elapsed = clock.elapsed(since: start)
+        store.recordTiming(.tosEmbedReady, elapsed: elapsed)
+        #if canImport(os)
+        signposter.emitEvent("TOSEmbedReady")
+        logger.notice("[perf] tosEmbedReady=\(elapsed.millisecondsRounded, privacy: .public) ms")
         #endif
         return elapsed
     }

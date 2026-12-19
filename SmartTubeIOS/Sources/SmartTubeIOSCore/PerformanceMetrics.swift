@@ -122,12 +122,20 @@ public enum PerformanceMetric: String, CaseIterable, Sendable {
     case launchToFirstActive
     case homeFirstContent
     case playbackFirstFrame
+    /// TOS embed load: first bridge-script message (`ping`) to the first
+    /// "ready" bridge message of a load generation. Recorded by
+    /// `PerformanceSignposts.recordTOSEmbedReady`. Deliberately has no
+    /// `PerformanceBudget` case yet: there is no agreed threshold, and the
+    /// store + summary-line recording below is the measurable output of this
+    /// slice (see TOSPlayerViewModel+WebBridge.swift).
+    case tosEmbedReady
 
     public var displayName: String {
         switch self {
         case .launchToFirstActive: return "App launch to first active"
         case .homeFirstContent: return "Home first content"
         case .playbackFirstFrame: return "Playback first frame"
+        case .tosEmbedReady: return "TOS embed ready"
         }
     }
 }

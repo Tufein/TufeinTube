@@ -1,6 +1,7 @@
 #if !os(tvOS)
 import Foundation
 import CoreFoundation
+import ObjectiveC
 import WebKit
 import os
 import SmartTubeIOSCore
@@ -9,6 +10,74 @@ import AppKit
 #endif
 
 private let tosLog = Logger(subsystem: appSubsystem, category: "TOSPlayer")
+
+// MARK: - Embed performance state (ENG-04)
+//
+// Two measurements live here because this file is the only bridge reachable
+// without editing TOSPlayerViewModel.swift (owned by the decompose agent):
+//
+// 1. Embed load time (`tosEmbedReady`): anchored at the first "ping" bridge
+//    message of a not-yet-ready load — posted by `stateDetectionJS` at
+//    document-end injection, in every frame — and finished at the first
+//    "ready" (`!isReady → ready` transition, re-armed by the reconnect
+//    reload's `isReady = false`). It therefore excludes the intentional
+//    window-ready delay and cookie sync before `loadEmbed`, and starts at
+//    bridge-script injection rather than navigation start. Follow-up when
+//    TOSPlayerViewModel.swift is next touched: call
+//    `noteEmbedLoadStarted()` at the top of `loadEmbed` (one line) to anchor
+//    at navigation start instead; the generation guard already handles the
+//    ping that follows it.
+//
+// 2. Idle tick dedupe: `stateDetectionJS` polls every 250 ms
+//    (`setInterval(pollVideo, 250)`) and posts a "tick" on every poll, even
+//    paused. Swift cannot throttle that JS from here (forbidden file), so
+//    this file only skips redundant *Swift-side* processing of ticks whose
+//    full payload repeats while not playing — see `TOSTickFingerprint`.
+//    Follow-up (JS side, in `pollVideo`): after the play-retry / auto-unmute
+//    / mute-tracking / stuck-buffering blocks have run, suppress the tick
+//    `postMsg` when (state, t, duration, live, seekableStart, seekableEnd)
+//    are all unchanged since the last posted tick and state is not playing;
+//    the separate `stateChange` post must keep its current debounce. That
+//    saves the cross-process post + JSON parse this dedupe cannot.
+
+/// Identity of one processed "tick" payload. Equality is exact (no position
+/// bucket): a paused video's `currentTime` is bit-identical across polls, so
+/// exact equality still catches the idle case, while a seek-while-paused —
+/// however small — always differs and re-processes. The live/seekable fields
+/// are part of the identity because a live DVR window slides while paused;
+/// those ticks intentionally never dedupe. A NaN position never equals its
+/// predecessor, so malformed payloads always process.
+struct TOSTickFingerprint: Equatable {
+    let stateRaw: Int
+    let position: Double
+    let duration: Double?
+    let isLive: Bool?
+    let seekableStart: Double?
+    let seekableEnd: Double?
+
+    /// True only for an identical repeat of the previous tick in a known
+    /// non-playing state. Playing ticks always process (position drives the
+    /// progress UI, checkpointing and SponsorBlock); unknown/malformed
+    /// states always process (dedupe is opportunistic, never load-bearing).
+    static func shouldSkip(previous: TOSTickFingerprint?, current: TOSTickFingerprint) -> Bool {
+        guard let previous, previous == current else { return false }
+        return current.stateRaw != YTPlayerState.playing.rawValue
+            && current.stateRaw != YTPlayerState.unknown.rawValue
+    }
+}
+
+/// Per-VM bridge performance state, held as an associated object for the
+/// same reason as `isLive` in TOSPlayerViewModel+NowPlaying.swift: this
+/// slice must not add stored properties to TOSPlayerViewModel.swift.
+@MainActor
+private final class TOSWebBridgePerfState {
+    var embedLoadTiming = TOSEmbedLoadTiming()
+    var lastTickFingerprint: TOSTickFingerprint?
+    /// Consecutive deduped idle ticks; logged once when processing resumes.
+    var skippedIdleTicksInRun = 0
+}
+
+nonisolated(unsafe) private var tosWebBridgePerfAssociationKey: UInt8 = 0
 
 // MARK: - JS Message Handling
 //
@@ -20,6 +89,28 @@ private let tosLog = Logger(subsystem: appSubsystem, category: "TOSPlayer")
 // native postMessage contract to lean on beyond what stateDetectionJS defines.
 
 extension TOSPlayerViewModel {
+
+    /// Lazily-created per-VM bridge performance state (see the ENG-04 note
+    /// above). Only touched from `handleScriptMessage` on the main actor.
+    fileprivate var tosBridgePerfState: TOSWebBridgePerfState {
+        if let existing = objc_getAssociatedObject(self, &tosWebBridgePerfAssociationKey)
+            as? TOSWebBridgePerfState
+        {
+            return existing
+        }
+        let created = TOSWebBridgePerfState()
+        objc_setAssociatedObject(
+            self, &tosWebBridgePerfAssociationKey, created, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return created
+    }
+
+    /// Anchors embed-load timing at the current instant (first anchor of a
+    /// generation wins). Called from the "ping" case while the embed is not
+    /// yet ready; `loadEmbed` should call it too when next touched (see the
+    /// ENG-04 note above).
+    func noteEmbedLoadStarted() {
+        tosBridgePerfState.embedLoadTiming.begin(at: PerformanceSignposts.shared.now())
+    }
 
     /// Called from `ScriptMessageProxy` (main thread guaranteed by WKWebView).
     /// - Parameter frameInfo: the originating frame, threaded through from
@@ -47,6 +138,12 @@ extension TOSPlayerViewModel {
             surfaceTapRevision += 1
 
         case "ping":
+            // ENG-04: the first ping of a not-yet-ready load anchors the
+            // embed-load interval that "ready" finishes. Pings also arrive
+            // from the wrapper page and any subframes; `begin` keeps the
+            // first anchor, and pings after ready (stale-document reloads)
+            // are ignored here.
+            if !isReady { noteEmbedLoadStarted() }
             tosLog.notice("[ytCallback] JS<->Swift bridge ping received")
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),
@@ -55,6 +152,10 @@ extension TOSPlayerViewModel {
             )
 
         case "ready":
+            // ENG-04: capture readiness BEFORE this case sets it — only a
+            // genuine !isReady → ready transition may record embed load
+            // time (see `TOSEmbedLoadTiming`).
+            let wasReadyBeforeThisMessage = isReady
             // UI testing (#158): simulate YouTube's "Sign in to confirm you're not a bot"
             // check, which needs a flagged IP to reproduce for real.
             if playerError == nil,
@@ -79,6 +180,17 @@ extension TOSPlayerViewModel {
             }
             applyLiveMediaState(from: json)
             isReady = true
+            // ENG-04: finish the embed-load interval anchored by the first
+            // "ping" (or a future `loadEmbed` hook). No anchor (ready with
+            // no preceding ping) records nothing; a repeat "ready" while
+            // already ready is suppressed by the generation guard.
+            if let embedLoadStart = tosBridgePerfState.embedLoadTiming.finish(
+                isNewReadyTransition: !wasReadyBeforeThisMessage)
+            {
+                PerformanceSignposts.shared.recordTOSEmbedReady(since: embedLoadStart)
+            } else if !wasReadyBeforeThisMessage {
+                tosLog.debug("[perf] ready transition without an anchored embed load start — not recording")
+            }
             // PL-01: a fresh "ready" after a reconnect reload proves the
             // recovery worked — restore the reconnect budget.
             resetNetworkReconnectSessionAfterSuccess()
@@ -239,6 +351,37 @@ extension TOSPlayerViewModel {
         case "tick":
             let t = (json["t"] as? Double) ?? 0
             let s = (json["state"] as? Int) ?? 999
+            // ENG-04 idle dedupe: an identical non-playing tick repeats the
+            // previous tick's assignments and decisions exactly (state is in
+            // the fingerprint, so no state-change/played notification, the
+            // one-shot first-tick/timeadvanced signals — playing-only — or
+            // checkpointing can be lost). Never dedupe while a skip landing
+            // is pending: the next tick may be its confirmation. While
+            // paused this only defers SponsorBlock re-evaluation until the
+            // next position/state change (e.g. pressing play), which is also
+            // when a settings/segments change made during the pause applies.
+            let tickFingerprint = TOSTickFingerprint(
+                stateRaw: s,
+                position: t,
+                duration: json["duration"] as? Double,
+                isLive: json["live"] as? Bool,
+                seekableStart: json["seekableStart"] as? Double,
+                seekableEnd: json["seekableEnd"] as? Double)
+            let perfState = tosBridgePerfState
+            if pendingSkipLog == nil,
+                TOSTickFingerprint.shouldSkip(
+                    previous: perfState.lastTickFingerprint, current: tickFingerprint)
+            {
+                perfState.skippedIdleTicksInRun &+= 1
+                break
+            }
+            if perfState.skippedIdleTicksInRun > 0 {
+                tosLog.debug(
+                    "[ytCallback] tick processing resumed after \(perfState.skippedIdleTicksInRun, privacy: .public) deduped idle tick(s)"
+                )
+                perfState.skippedIdleTicksInRun = 0
+            }
+            perfState.lastTickFingerprint = tickFingerprint
             currentTime = t
             applyLiveMediaState(from: json)
             // "ready" fires on the very first poll, before video.duration has
