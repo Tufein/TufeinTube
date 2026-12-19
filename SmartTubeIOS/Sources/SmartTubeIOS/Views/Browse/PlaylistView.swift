@@ -16,6 +16,9 @@ public struct PlaylistView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if ENABLE_DOWNLOADS
+    @Environment(VideoDownloadService.self) private var downloadService
+    #endif
     // Large decorative state glyphs: no Typography role exists above title2,
     // so these stay @ScaledMetric (Dynamic Type-scaled, look unchanged).
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 60
@@ -634,6 +637,14 @@ public struct PlaylistView: View {
                 Label("Edit Description", systemImage: "text.alignleft")
                     .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionButton)
             }
+            #if !os(tvOS) && ENABLE_DOWNLOADS
+            Button {
+                downloadService.downloadPlaylist(playlistId: playlistId, title: playlistTitle)
+            } label: {
+                Label("Download Playlist", systemImage: AppSymbol.download)
+            }
+            .disabled(downloadService.state.isActive)
+            #endif
             Button(role: .destructive) {
                 showDeleteConfirm = true
             } label: {

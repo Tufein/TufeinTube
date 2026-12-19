@@ -562,6 +562,12 @@ public struct VideoCardView: View {
             }
         }
         .disabled(downloadService.state.isActive)
+        Button {
+            downloadService.download(video: video, mode: .audioOnly)
+        } label: {
+            Label("Download Audio Only", systemImage: AppSymbol.audioOnly)
+        }
+        .disabled(downloadService.state.isActive)
         #endif
     }
 
