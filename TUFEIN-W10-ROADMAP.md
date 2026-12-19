@@ -39,3 +39,20 @@
 - [ ] Fallback-clientlijst op één definitie; overlay-a11y compleet; Settings-zoekdekking getest.
 - [ ] Alternatieve iconen actief in de build (Mono/Midnight kiesbaar na herinstallatie).
 - [ ] CI + alle builds groen; gepusht; iPhone bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus W10 (19 december 2026)
+
+Alle acht agents afgewerkt en geïntegreerd op `main`. Twee eerlijke uitkomsten: **fallback-dedupe gestopt** (de twee clientenlijsten verschillen semantisch — echte dedupe vereist het WS4 StreamSource-ontwerp; niets gewijzigd) en **comment-pin blijft geblokkeerd** (geen publieke sender gevonden; delete/edit wél geïmplementeerd uit geverifieerde bronvormen).
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| pip-failback | Async PiP-falen landt op mini+Home (pure policy + delegate-wiring) | `8ab00f5` |
+| comments-send | Delete+Edit versturen geïmplementeerd uit bronbewijs (Koda/limusic/StreamTube/OmegaTube); Pin gedocumenteerd geblokkeerd + unblock-capture gespecificeerd | `cd3a076` |
+| playlist-edit | Beschrijving bewerken geïmplementeerd (YouTube.js-bewijs); privacy/cover geen verifieerbare vorm → gedocumenteerd | `6575462` + IDs `bb003a9` |
+| fallback-dedupe | **Gestopt, niets gewijzigd** — lijsten verschillen inhoudelijk/semantisch; WS4 StreamSource is de echte route | — |
+| overlays-a11y | Overlay-controls gelabeld (close/chapters/retry), identifiers byte-identiek | `975ee35` |
+| settings-search-audit | Zoekdekking 95/98 → 98/98 (Focus Mode + Service Health waren onvindbaar) | `067146a` |
+| embed-cadence | JS-polling: verborgen = timer stop, gepauzeerd = 1000ms, spelen = 250ms | `4ea9a4d` |
+| icons-activate | Mono/Midnight actief in build (actool-bewijs in `Assets.car`) | `071521f` + comment `3d5b967` |

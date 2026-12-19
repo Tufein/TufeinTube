@@ -439,3 +439,18 @@ Zie [`TUFEIN-W7-ROADMAP.md`](TUFEIN-W7-ROADMAP.md). Prioriteit: swipe-down naar 
 - **Pop-up zelf:** swipe-up klapt uit, swipe-down sluit, met VoiceOver-acties.
 - **PiP-keten:** mini → achtergrond → auto-PiP opgeschoond (duplicaat-JS-events gededupeerd, stuck flags na reload gefixt).
 - **Embed:** JS pauzeert identieke ticks bij gepauzeerd/verborgen video.
+
+
+---
+
+## 17. W10-uitwerkronde — Laatste gaten (19 december 2026)
+
+Zie [`TUFEIN-W10-ROADMAP.md`](TUFEIN-W10-ROADMAP.md).
+
+- **Comments:** delete/edit versturen geïmplementeerd uit geverifieerde publieke bronvormen (optimistisch + rollback); pin blijft geblokkeerd tot een creator-capture de vorm bewijst.
+- **Playlists:** beschrijving bewerken geïmplementeerd (`ACTION_SET_PLAYLIST_DESCRIPTION`, YouTube.js-bewijs); privacy/cover geen verifieerbare vorm gevonden.
+- **PiP:** async start-falen landt op mini + Home via pure policy.
+- **Iconen:** Mono/Midnight actief in de build (bewijs in `Assets.car`); kiesbaar in Instellingen → Interface.
+- **Settings-zoeken:** 98/98 rijen vindbaar (Focus Mode + Service Health toegevoegd).
+- **Embed:** adaptieve JS-cadans (verborgen = stop, pauze = 1000ms).
+- **Fallback-dedupe:** bewust níét gedaan — de twee clientenlijsten verschillen semantisch; WS4 StreamSource blijft de route.

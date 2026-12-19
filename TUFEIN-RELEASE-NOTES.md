@@ -1,5 +1,18 @@
 # TufeinTube — release notes
 
+## W10-ronde — Laatste gaten (19 december 2026, na v1.2.2)
+
+- **Comments:** eigen reacties verwijderen en bewerken werken nu echt (endpointvormen uit publieke broncode geverifieerd; verwijderen is optimistisch met rollback). Vastzetten blijft geblokkeerd tot een creator-capture de vorm bewijst.
+- **Playlists:** beschrijving bewerken toegevoegd (geverifieerde `ACTION_SET_PLAYLIST_DESCRIPTION`); privacy/cover-bewerken heeft nog geen verifieerbare vorm.
+- **PiP-pop-up:** als de pop-up-start asynchroon faalt, land je alsnog op mini-speler + Home in plaats van te blijven hangen.
+- **Iconen:** Mono- en Midnight-alternatieven zijn nu actief in de build — kies je icoon in Instellingen → Interface.
+- **Settings-zoeken:** alle 98 instellingenrijen zijn nu vindbaar (o.a. Focus Mode en Service Health toegevoegd aan de index).
+- **Embed-efficiëntie:** de speler stopt met pollen als hij verborgen is en vertraagt als hij gepauzeerd is.
+
+---
+
+# TufeinTube — release notes
+
 ## W9-ronde — Pop-up landt op Home (19 december 2026, na de W8-ronde)
 
 - **Swipe-down landt op Home:** na een geslaagde veeg omlaag (drempel gehaald) start
