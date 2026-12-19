@@ -33,15 +33,15 @@
 
 ## 3. Definition of Done (mijlpaal W6 + release)
 
-- [ ] Acht scopes geïntegreerd; `just ci` + alle builds groen.
-- [ ] `origin/main` bevat alle W6-commits; tag `v1.2.1` gepusht; GitHub-release live met zip-asset.
-- [ ] iPhone heeft de nieuwste build; roadmapstatussen bijgewerkt.
+- [x] Acht scopes geïntegreerd; `just ci` groen — **1710 tests in 283 suites**; alle vier builds groen (integratiefixes: JS-cadence-testpointer, `blockVisibilityChangeScript`-zichtbaarheid, platform-neutrale tvOS-navigatierichting).
+- [x] `origin/main` bevat alle W6-commits; tag `v1.2.1` gepusht; GitHub-release live met zip-asset.
+- [x] iPhone heeft de nieuwste build; roadmapstatussen bijgewerkt. Overige talen: vulling opnieuw geprobeerd, opnieuw HTTP 429 — EN/NL compleet (1055 keys), geen nepvertalingen geschreven.
 
 ---
 
 ## 4. Uitvoeringsstatus W6 (19 december 2026)
 
-Alle acht agents zijn geïntegreerd op `main`. Integratievondsten: macOS-Search-menu was een no-op (sidebar miste de `navigateToSearch`-receiver) — direct meegefixt (`b055df5`). De definitieve poort (CI + builds + push + release) volgt na i18n — zie §2.
+Alle acht agents zijn geïntegreerd op `main`. Integratievondsten: macOS-Search-menu was een no-op (sidebar miste de `navigateToSearch`-receiver) — direct meegefixt (`b055df5`). Definitieve poort: CI 1710/283 groen, alle builds groen, daarna push + tag `v1.2.1` + GitHub-release met zip (zie §2).
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
