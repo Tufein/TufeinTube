@@ -136,7 +136,7 @@ extension PlayerView {
                 // survives PlayerView dismiss/re-present cycles (mini-player feature).
                 FullScreenPlayerLayerView(
                     hostView: playerState.playerHostView,
-                    videoGravity: store.settings.videoGravityMode.avGravity
+                    videoGravity: store.settings.videoFitMode.avGravity
                 )
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
@@ -149,14 +149,14 @@ extension PlayerView {
                 // PlayerAVLayerView: bare AVPlayerLayer without AVPlayerViewController.
                 // AVPlayerViewController (VideoPlayer) dominates the UIKit accessibility
                 // tree, making all overlaid SwiftUI elements invisible to XCUITest.
-                PlayerAVLayerView(player: vm.player, videoGravity: store.settings.videoGravityMode.avGravity)
+                PlayerAVLayerView(player: vm.player, videoGravity: store.settings.videoFitMode.avGravity)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
                 if vm.isAudioOnlyMode {
                     audioOnlyThumbnailOverlay
                 }
                 #elseif os(macOS)
-                PlayerNSLayerView(player: vm.player, videoGravity: store.settings.videoGravityMode.avGravity)
+                PlayerNSLayerView(player: vm.player, videoGravity: store.settings.videoFitMode.avGravity)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
                 if vm.isAudioOnlyMode {
@@ -212,9 +212,9 @@ extension PlayerView {
                             showGestureHUD(.seek(label: "\(seconds)s →", forward: true))
                             GestureHaptics.impact(for: policy)
                         case .toggleAspect:
-                            let newMode: AppSettings.VideoGravityMode =
-                                store.settings.videoGravityMode == .fit ? .fill : .fit
-                            store.settings.videoGravityMode = newMode
+                            let newMode: AppSettings.VideoFitMode =
+                                store.settings.videoFitMode == .fit ? .fill : .fit
+                            store.settings.videoFitMode = newMode
                             scaleToast = newMode == .fill ? "Fill" : "Fit"
                             seekToastMessage = newMode == .fill ? "Fill" : "Fit"  // diagnostic: also set seekToast
                         case .none:
@@ -964,6 +964,24 @@ extension PlayerView {
         #endif
     }
 
+    /// W13: apply a Video Fit change to the live player layer immediately,
+    /// without reloading the item. iOS owns the persistent host view, so set
+    /// its gravity directly; tvOS/macOS have no persistent host — their
+    /// layer representables receive the new gravity when SwiftUI re-renders
+    /// `playerContentView` from the same setting. PiP needs no special case:
+    /// its controller is bound to this same layer (see the PiP creation in
+    /// `applyPlatformLifecycleObservers`), so it inherits the current video
+    /// gravity. The mini-player likewise transplants this host view; its
+    /// backdrop keeps its existing fill logic (W13 roadmap §1), and
+    /// re-expanding to full screen re-applies this setting via
+    /// `FullScreenPlayerLayerView.updateUIView`.
+    private func applyVideoFitGravity(_ mode: AppSettings.VideoFitMode) {
+        #if os(iOS)
+        playerState.playerHostView.videoGravity = mode.avGravity
+        #endif
+        swipeLog.notice("[PlayerView] videoFitMode changed → \(mode) gravity=\(mode.avGravity.rawValue)")
+    }
+
     private func applySettingsObservers<Content: View>(to view: Content) -> some View {
         view
             // VX-06 / PL-04: propagate live settings changes into the view model.
@@ -993,6 +1011,8 @@ extension PlayerView {
             .onChange(of: store.settings.preferredQuality) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.deArrowEnabled) { _, _ in vm.updateSettings(store.settings) }
             .onChange(of: store.settings.pipEnabled) { _, _ in vm.updateSettings(store.settings) }
+            // W13: Video Fit applies to the live layer immediately (no reload).
+            .onChange(of: store.settings.videoFitMode) { _, mode in applyVideoFitGravity(mode) }
             .alert(item: $sponsorReportAlertItem) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
             }

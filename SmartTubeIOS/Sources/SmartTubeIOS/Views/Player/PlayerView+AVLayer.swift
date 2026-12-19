@@ -14,6 +14,24 @@ import AppKit
 //
 // Extracted from PlayerView.swift to keep that file under 1 000 lines.
 
+// MARK: - W13 VideoFitMode → AVLayerVideoGravity mapping
+//
+// AVPlayer half of the persisted `VideoFitMode` setting (defined in
+// SmartTubeIOSCore `AppSettings` by the fill-tos change): `.fill` crops to
+// fill the layer (`.resizeAspectFill`), `.fit` letterboxes (`.resizeAspect`,
+// the default — unchanged behaviour). Applied at layer setup in
+// `PlayerView+Lifecycle.playerContentView` and live via its settings
+// `onChange` sync; PiP inherits because its controller is bound to this
+// same `AVPlayerLayer`, and the mini-player transplants the same persistent
+// host view (its own backdrop logic is unchanged per the W13 roadmap).
+// The mapping is unconditional: iOS, macOS and tvOS all share it through
+// the same `playerContentView` call sites.
+extension AppSettings.VideoFitMode {
+    var avGravity: AVLayerVideoGravity {
+        self == .fill ? .resizeAspectFill : .resizeAspect
+    }
+}
+
 // MARK: - FullScreenPlayerLayerView (iOS)
 
 #if os(iOS)
