@@ -85,6 +85,77 @@ public actor CurrentQueueStore: UserDefaultsBackedStore {
         persist()
     }
 
+    // MARK: - Queue management
+    //
+    // Additive mutations for the queue-management UI. These apply to this
+    // playback queue only — they never touch the system playlists (WL/LL),
+    // which are remote playlists with no local store here. Each mutation
+    // persists exactly once (and only when the queue actually changed), so
+    // the existing iCloud push in `afterPersist()` stays consistent.
+
+    /// Moves the video at `source` to `destination`, where `destination` is the
+    /// final index in the reordered queue (unlike `move(from:to:)`, which uses
+    /// SwiftUI's pre-removal offset semantics). No-op for out-of-range indices
+    /// or when `source == destination`.
+    public func moveItem(from source: Int, to destination: Int) {
+        guard videos.indices.contains(source), videos.indices.contains(destination), source != destination
+        else { return }
+        let moved = videos.remove(at: source)
+        videos.insert(moved, at: destination)
+        persist()
+    }
+
+    /// Removes every video before `index` ("clear played") and returns how many
+    /// were removed. `index` is clamped to the queue bounds; zero or a negative
+    /// value is a no-op. The video at `index` (the current one) is kept.
+    @discardableResult
+    public func clearPlayed(beforeIndex index: Int) -> Int {
+        let clamped = max(0, min(index, videos.count))
+        guard clamped > 0 else { return 0 }
+        videos.removeFirst(clamped)
+        persist()
+        return clamped
+    }
+
+    /// Removes every video before the first occurrence of `videoId` and returns
+    /// how many were removed. No-op (0) when the ID is empty or not in the queue,
+    /// so an unknown current video can never wipe the queue. With duplicate IDs
+    /// (possible via `replaceAll(with:)`) the first occurrence is treated as the
+    /// current video; use `clearPlayed(beforeIndex:)` when the exact position
+    /// of a later duplicate matters.
+    @discardableResult
+    public func clearPlayed(keepingCurrentVideoId videoId: String) -> Int {
+        guard !videoId.isEmpty, let index = videos.firstIndex(where: { $0.id == videoId }) else {
+            return 0
+        }
+        return clearPlayed(beforeIndex: index)
+    }
+
+    /// Shuffles the whole queue with an injected generator. The generator is a
+    /// value type taken by value, so the same generator state always produces
+    /// the same order — tests pin that determinism. No-op for fewer than 2 videos.
+    public func shuffle<G: RandomNumberGenerator>(using generator: G) {
+        guard videos.count > 1 else { return }
+        var generator = generator
+        shuffleInPlace(using: &generator)
+        persist()
+    }
+
+    /// Shuffles the whole queue deterministically from `seed`: the same seed
+    /// applied to the same queue always yields the same order.
+    public func shuffle(seed: UInt64) {
+        shuffle(using: SplitMix64(seed: seed))
+    }
+
+    private func shuffleInPlace<G: RandomNumberGenerator>(using generator: inout G) {
+        for index in stride(from: videos.count - 1, through: 1, by: -1) {
+            let swapIndex = Int.random(in: 0...index, using: &generator)
+            if swapIndex != index {
+                videos.swapAt(index, swapIndex)
+            }
+        }
+    }
+
     /// Empties the queue and removes the UserDefaults entry.
     public func clear() {
         videos = []
@@ -142,5 +213,25 @@ public actor CurrentQueueStore: UserDefaultsBackedStore {
     func afterPersist() {
         let value = videos
         Task { await iCloudSyncManager.shared.push(.currentQueue, value) }
+    }
+}
+
+// MARK: - SplitMix64
+
+/// Small deterministic PRNG backing `shuffle(seed:)`. SplitMix64 is fine for
+/// shuffling a playback queue (not cryptographic): same seed, same sequence.
+private struct SplitMix64: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var mixed = state
+        mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        return mixed ^ (mixed >> 31)
     }
 }

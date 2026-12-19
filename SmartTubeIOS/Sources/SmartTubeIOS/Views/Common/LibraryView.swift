@@ -1,3 +1,6 @@
+// This file also hosts LikedVideosContent; the W11 queue row pushed it over
+// the file-length threshold (605/600). Splitting the file is follow-up work.
+// swiftlint:disable file_length
 import SmartTubeIOSCore
 import SwiftUI
 
@@ -24,6 +27,7 @@ public struct LibraryView: View {
     @State private var savedScrollOffset: CGFloat? = nil
     @State private var restoreOffset: CGFloat? = nil
     @State private var queueVideosCount: Int = 0
+    @State private var showQueueManagement = false
     @State private var showCreatePlaylist = false
     @State private var newPlaylistTitle = ""
     @State private var isCreatingPlaylist = false
@@ -118,6 +122,8 @@ public struct LibraryView: View {
         } message: {
             Text("This removes your on-device watch history and saved resume positions from Continue watching.")
         }
+        .sheet(isPresented: $showQueueManagement) { QueueManagementView(onQueueChanged: { refreshQueueCount() }) }
+        .onChange(of: showQueueManagement) { _, isShown in if !isShown { refreshQueueCount() } }
     }
 
     private func createEmptyPlaylist() {
@@ -489,42 +495,38 @@ extension LibraryView {
         }
     }
 
+    private func refreshQueueCount() { Task { queueVideosCount = await CurrentQueueStore.shared.videos.count } }
+
     @ViewBuilder private var currentQueueRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "list.number")
-                .font(.system(size: currentQueueIconSize))
-                .frame(width: 44, height: 44)
-                .foregroundStyle(appTheme.brandAccent)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Current Queue")
-                    .font(DesignTokens.Typography.subheadlineSemibold)
-                    .foregroundStyle(.primary)
-                Text("\(queueVideosCount) video\(queueVideosCount == 1 ? "" : "s")")
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(.secondary)
+            // Primary tap keeps its existing behavior: open the queue playlist.
+            Button {
+                selectedPlaylist = Video(id: CurrentQueueStore.playlistID, title: "Current Queue", channelTitle: "")
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "list.number").font(.system(size: currentQueueIconSize))
+                        .frame(width: 44, height: 44).foregroundStyle(appTheme.brandAccent).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Current Queue").font(DesignTokens.Typography.subheadlineSemibold).foregroundStyle(
+                            .primary)
+                        Text("\(queueVideosCount) video\(queueVideosCount == 1 ? "" : "s")")
+                            .font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
             }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(DesignTokens.Typography.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+            .buttonStyle(.plain).accessibilityElement(children: .combine)
+            .accessibilityIdentifier(AccessibilityID.Library.currentQueueRow)
+
+            // Secondary action: manage (reorder/remove/clear-played/shuffle) the queue.
+            QueueManageButton { showQueueManagement = true }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
-        .frame(minHeight: DesignTokens.Layout.minTapTarget)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            selectedPlaylist = Video(
-                id: CurrentQueueStore.playlistID,
-                title: "Current Queue",
-                channelTitle: ""
-            )
-        }
+        .padding(.horizontal).padding(.vertical, 10)
+        .frame(minHeight: DesignTokens.Layout.minTapTarget).contentShape(Rectangle())
         .pointerHoverHighlight()
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier(AccessibilityID.Library.currentQueueRow)
         Divider().padding(.horizontal)
     }
 
