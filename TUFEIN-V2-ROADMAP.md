@@ -36,3 +36,21 @@
 - [ ] CI + alle builds groen; gebouwde app toont 2.0.0 (27).
 - [ ] Catalogus compleet in alle 16 talen voor nieuwe strings.
 - [ ] Gepusht; v2.0.0-release live met zip; iPhone bijgewerkt; roadmapstatussen bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus V2 (19 december 2026)
+
+Alle acht agents afgewerkt en geïntegreerd. Downloads is door de integrator geactiveerd na het bewezen blokkade-punt van de agent (vlag in SwiftPM-package + target + widget): iOS/macOS/tvOS bouwen groen mét downloads aan; `DownloadsView`/`VideoDownloadService` staan in de gebouwde binary. Integrator-registraties: transcript + DeArrowLocal AccessibilityIDs centraal. i18n voor nieuwe strings loopt; daarna pas definitieve poort + v2.0.0-release.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| downloads-enable ⭐ | Geblokkeerd op package-vlag → integratoractiveerde (Package.swift-defines + target/widget-vlaggen + plist-keys); builds groen, binary-bewijs | `9255e52` |
+| shorts-pip ⭐ | Portrait PiP-pop-up via AVKit-transplant (active-only, ADR-0008 intact) | `e1d8f4f` |
+| shorts-comments | Comments-knop + sheet op Shorts (paging-veilig gegate) | `e7532eb` |
+| transcript-viewer | Zoekbaar transcript met tap-to-seek (timedtext json3-parser) | `278afd4` + IDs `d3094ff` |
+| ambient-player | Thumbnail-gloed (480px bucket, 32pt blur, 0.5 opacity) achter TOS-speler | `0ea571f` |
+| history-import | Takeout-parser + merge (dedupe, 300-cap) + About-importknop | `010b15e` |
+| dearrow-local | Lokale overrides (precedentie lokaal > community > origineel) op kaarten | `e0822a4` + IDs `daf27a7` |
+| caption-translate | Vertaalde caption-sporen via `tlang` in AVPlayer-picker | `b18fd71` |
+| docs-qa-v2 | Smoke §8 (a–k) + W2.0-release-notes/README | `e38f876` |
