@@ -144,7 +144,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
             ]
         case .watchPage:
             return [
-                "Show Action Buttons", "Show Chapters", "Show Comments", "Show Up Next",
+                "Show Action Buttons", "Action Buttons Order", "Show Chapters", "Show Comments", "Show Up Next",
                 "Show SponsorBlock Info", "Show Description", "Haptics",
             ]
         case .returnYouTubeDislike:
