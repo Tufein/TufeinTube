@@ -63,3 +63,20 @@ Gedragsregels:
 - [ ] Swipe-down → mini-player werkt in TOS én AVPlayer (test + UI-smoke), Shorts-zone-gedrag gedocumenteerd.
 - [ ] Acht scopes geïntegreerd; gedeelde modifier één exemplaar; CI + alle builds groen.
 - [ ] Catalogus EN/NL bijgewerkt; gepusht naar `origin/main`; nieuwste build op iPhone.
+
+---
+
+## 5. Uitvoeringsstatus W7 (19 december 2026)
+
+Alle acht agents zijn geïntegreerd op `main`. Integratievondsten: beide swipe-agents definieerden `swipeDownToMini` — samengevoegd tot één canonieke definitie (`SwipeDownToMiniModifier.swift`, TOS) met de AVPlayer-statics apart bewaard (`AVPlayerSwipeDownToMini`); de openstaande Settings-zoekwoord-fix ("Action Buttons Order") is door de integrator toegevoegd. Definitieve poort (CI + builds + push + iPhone) volgt na i18n.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| swipe-tos ⭐ | Gedeelde modifier + TOS-plaatsing (middenband boven scrubzone, watchpage volgt mee), 19 tests | `9391959` + dedupe `b46f0f7` |
+| swipe-avplayer ⭐ | Zelfde API op PlayerView met intentie-lockout; oude niet-interactieve swipe-paden verwijderd | `e56e317` |
+| swipe-shorts ⭐ | Top-zone (12%)-dismiss naar bestaande dismiss-pagina; paging elders onaangeroerd, 19 tests | `ed8fbf6` |
+| pip-popup | JS-PiP-duplicaten gededupeerd, stuck-flag na document-reload gefixt, pending-JS blokkeert auto-PiP niet meer | `1962f13` |
+| gesture-policy | Pure `SwipeDownIntent`-arbitrage in Core (scrub/houd/edge/horizontaal winnen), 18 tests | `886649a` |
+| miniplayer-gestures | Pop-up: swipe-up uitklappen, swipe-down sluiten, VoiceOver-acties | `e085cec` |
+| embed-js-idle | JS onderdrukt identieke ticks bij gepauzeerd/eindigd/verborgen; cadence-safety gepind in tests | `f123d1e` |
+| qa-ui-swipe | 3 XCUI-tests: TOS/AVPlayer minimize + korte-swipe-negatief | `1a1d638` |

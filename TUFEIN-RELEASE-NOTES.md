@@ -1,5 +1,25 @@
 # TufeinTube — release notes
 
+## W7-ronde — Swipe-down pop-up (19 december 2026, na v1.2.1)
+
+- **Swipe-down naar pop-up venster (prioriteit):** in de volledige speler omlaag vegen
+  brengt de video interactief naar de mini-player — in zowel de TOS- als de AVPlayer-speler.
+  De inhoud volgt je vinger (schaal + hoekradius), loslaten boven 90pt of met snelheid
+  sluit naar de pop-up, daaronder veert alles terug. Botsingsvrij met scrubben,
+  volume/helderheid en swipe-navigatie via een gedeelde gesture-arbitrage in Core.
+- **Shorts:** alleen een trek die bovenaan (bovenste 12%) begint sluit de speler;
+  omhoog/omlaag vegen voor vorige/volgende Short blijft overal elders exact gelijk.
+- **Pop-up-gebaren:** op de mini-player zelf veeg je omhoog om uit te klappen en omlaag
+  om te sluiten (ook als VoiceOver-acties beschikbaar).
+- **PiP-keten opgeschoond:** swipe-down → mini-player → achtergrond → auto-PiP is nu
+  dubbel-event-vrij en herstelt zichzelf na embed-reloads.
+- **Embed-efficiëntie:** de TOS-embed verstuurt geen identieke status-ticks meer als de
+  video gepauzeerd of verborgen is.
+
+---
+
+# TufeinTube — release notes
+
 ## W6-ronde — Compleet & gereleaset (19 december 2026)
 
 - **Grotere bestanden opgesplitst** zonder gedragsverandering: TOS-speler-VM

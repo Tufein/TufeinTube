@@ -426,3 +426,16 @@ Zie [`TUFEIN-W6-ROADMAP.md`](TUFEIN-W6-ROADMAP.md) voor planning, status en rele
 - **ENG-04:** TOS-embedlaadtijd meetbaar (`tosEmbedReady`) + idle-tick-dedupe aan Swift-zijde.
 - **S6:** hermetische UI-smoke voor W2–W5-features in bestaande UITest-bestanden.
 - **Release:** push + tag `v1.2.1` + GitHub-release met reproduceerbare zip (zie W6-roadmap §2); `MARKETING_VERSION` blijft maintainer-bump in Xcode UI.
+
+
+---
+
+## 16. W7-uitwerkronde — Swipe-down pop-up (19 december 2026)
+
+Zie [`TUFEIN-W7-ROADMAP.md`](TUFEIN-W7-ROADMAP.md). Prioriteit: swipe-down naar pop-up venster.
+
+- **⭐ Swipe-down → mini-player in TOS én AVPlayer:** interactieve animatie (offset/scale/radius), drempel 90pt of 800pt/s, terugvering eronder, Reduce Motion-only drempel; botsingsvrij met scrub/volume/brightness/swipe-nav via de gedeelde modifier + pure `SwipeDownIntent`-arbitrage in Core.
+- **Shorts:** alleen een trek die in de bovenste 12% begint kan dismissen; paging blijft overal elders exact gelijk.
+- **Pop-up zelf:** swipe-up klapt uit, swipe-down sluit, met VoiceOver-acties.
+- **PiP-keten:** mini → achtergrond → auto-PiP opgeschoond (duplicaat-JS-events gededupeerd, stuck flags na reload gefixt).
+- **Embed:** JS pauzeert identieke ticks bij gepauzeerd/verborgen video.
