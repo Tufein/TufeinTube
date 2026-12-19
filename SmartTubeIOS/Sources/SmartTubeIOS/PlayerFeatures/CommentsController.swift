@@ -14,10 +14,13 @@ import SmartTubeIOSCore
 // Verified comment endpoints in this codebase: fetching threads/replies via
 // `/next` continuations, posting top-level comments/replies via
 // `comment/create_comment(_reply)`, and like/dislike via
-// `comment/perform_comment_action`. Editing/deleting own comments and
-// pinning/unpinning comments are intentionally NOT implemented here because no
-// verified InnerTube endpoint shape for them exists yet — do not invent request
-// parameters; capture real WEB/TV traffic + fixtures first.
+// `comment/perform_comment_action` (like=5, dislike=4 only). Editing,
+// deleting own comments and pinning/unpinning comments are NOT sent yet:
+// no verified InnerTube endpoint shape or action type for them exists in
+// this codebase, and the protobuf params must not be invented — capture
+// real WEB/TV traffic + fixtures first. YT-06 captures any server-supplied
+// edit/delete/pin tokens into `Comment` (parser + gated UI only); the
+// action methods below guard on those tokens and otherwise no-op.
 
 /// Fetches and caches top-level comments for a video.
 @MainActor
@@ -306,6 +309,46 @@ final class CommentsController {
             }
         }
     }
+
+    // MARK: Comment edit/delete/pin (YT-06 safe path — guards only, no send)
+    //
+    // These methods intentionally never call the API yet: the only verified
+    // `comment/perform_comment_action` transport in this codebase covers
+    // like (5) / dislike (4) with locally built protobuf params, and no
+    // edit/delete/pin action type or endpoint shape has been verified from
+    // a server payload. Each method therefore guards on the server token
+    // (and, for edit/delete, ownership) and returns false without issuing a
+    // request or mutating local state — in particular delete performs NO
+    // optimistic removal, since there is no send to roll back from. Once a
+    // real endpoint shape is captured, wire the existing transport here.
+
+    // swiftlint:disable async_without_await
+    /// Deletes an own comment. No-op (false) unless the server supplied a
+    /// delete token for the signed-in user's own comment.
+    func deleteComment(for comment: Comment, videoId: String) async -> Bool {
+        guard comment.canDelete else { return false }
+        logError("deleteComment: server token present but no verified endpoint shape yet (YT-06)")
+        return false
+    }
+
+    /// Edits an own comment. No-op (false) unless the server supplied an
+    /// edit token for the signed-in user's own comment and the text is
+    /// non-empty after trimming.
+    func editComment(for comment: Comment, videoId: String, newText: String) async -> Bool {
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard comment.canEdit, !trimmed.isEmpty else { return false }
+        logError("editComment: server token present but no verified endpoint shape yet (YT-06)")
+        return false
+    }
+
+    /// Pins (or unpins, when already pinned) a comment. No-op (false) unless
+    /// the server supplied the corresponding pin/unpin token.
+    func pinComment(for comment: Comment, videoId: String) async -> Bool {
+        guard comment.canPin else { return false }
+        logError("pinComment: server token present but no verified endpoint shape yet (YT-06)")
+        return false
+    }
+    // swiftlint:enable async_without_await
 
     private func findComment(id: String) -> Comment? {
         if let match = comments.first(where: { $0.id == id }) { return match }

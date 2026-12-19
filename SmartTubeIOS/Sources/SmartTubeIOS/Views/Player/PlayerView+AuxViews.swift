@@ -115,6 +115,16 @@ struct CommentRowView: View {
     var onToggleLike: (() -> Void)? = nil
     var onToggleDislike: (() -> Void)? = nil
     var isLikeUpdating: Bool = false
+    // swiftlint:disable implicit_optional_initialization
+    /// YT-06 action callbacks, wired by call sites to
+    /// `CommentsController`'s guarded edit/delete/pin methods. The action
+    /// menu itself is shown only when the server supplied the matching
+    /// token (above `Comment.canEdit`/`canDelete`/`canPin`); with no token
+    /// the row renders exactly as before.
+    var onEditComment: (() -> Void)? = nil
+    var onDeleteComment: (() -> Void)? = nil
+    var onPinComment: (() -> Void)? = nil
+    // swiftlint:enable implicit_optional_initialization
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -170,12 +180,58 @@ struct CommentRowView: View {
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if showsActionMenu {
+                        Spacer()
+                        actionMenu
+                    }
                 }
                 Text(timestampLinkedAttributedString(comment.text))
                     .font(DesignTokens.Typography.callout)
                 likeRow
             }
         }
+    }
+
+    /// YT-06: the ellipsis menu exists only when the server handed us a real
+    /// action token — Edit/Delete additionally require an own comment.
+    private var showsActionMenu: Bool {
+        comment.canEdit || comment.canDelete || comment.canPin
+    }
+
+    @ViewBuilder private var actionMenu: some View {
+        Menu {
+            if comment.canEdit {
+                Button {
+                    onEditComment?()
+                } label: {
+                    Text("Edit")
+                }
+                .accessibilityLabel(Text("Edit comment"))
+            }
+            if comment.canDelete {
+                Button(role: .destructive) {
+                    onDeleteComment?()
+                } label: {
+                    Text("Delete")
+                }
+                .accessibilityLabel(Text("Delete comment"))
+            }
+            if comment.canPin {
+                Button {
+                    onPinComment?()
+                } label: {
+                    Text(comment.isPinned ? "Unpin" : "Pin")
+                }
+                .accessibilityLabel(Text(comment.isPinned ? "Unpin comment" : "Pin comment"))
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(DesignTokens.Typography.callout)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text("Comment actions"))
     }
 
     @ViewBuilder private var likeRow: some View {

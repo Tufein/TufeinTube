@@ -548,12 +548,18 @@ extension InnerTubeAPI {
             // properties.toolbarStateKey; counts + replyCount live on cep.toolbar.
             var toolbarStates: [String: [String: Any]] = [:]
             var surfaceStates: [String: [String: Any]] = [:]
+            var toolbarSurfaces: [String: [String: Any]] = [:]
             for mutation in mutations {
                 guard let payload = mutation["payload"] as? [String: Any] else { continue }
                 if let state = payload["engagementToolbarStateEntityPayload"] as? [String: Any],
                     let key = state["key"] as? String
                 {
                     toolbarStates[key] = state
+                }
+                if let surface = payload["engagementToolbarSurfaceEntityPayload"] as? [String: Any],
+                    let key = surface["key"] as? String
+                {
+                    toolbarSurfaces[key] = surface
                 }
                 if let surface = payload["commentSurfaceEntityPayload"] as? [String: Any] {
                     if let commentId = surface["commentId"] as? String, !commentId.isEmpty {
@@ -619,6 +625,22 @@ extension InnerTubeAPI {
                     flagSources, keys: ["isCreator", "isChannelOwner", "authorIsChannelOwner"])
                 let isOwn = boolFlag(flagSources, keys: ["isOwn", "isCurrentUser", "isMine"])
 
+                // YT-06: tokens may sit on the comment entity, its comment
+                // surface, or the engagement toolbar surface keyed by
+                // `toolbarSurfaceKey` (the same surface that carries
+                // `replyCommand`); menu subtrees are searched for classified
+                // Edit/Delete/Pin/Unpin items. All absent by default.
+                let toolbarSurface =
+                    (properties?["toolbarSurfaceKey"] as? String).flatMap { toolbarSurfaces[$0] }
+                    ?? (cep["toolbarSurfaceKey"] as? String).flatMap { toolbarSurfaces[$0] }
+                let tokens = parseCommentActionTokens(
+                    sources: flagSources + [toolbarSurface],
+                    menuSources: [
+                        cep["actionMenu"], cep["menu"], cep["menuEndpoint"],
+                        properties?["actionMenu"], properties?["menu"], properties?["menuEndpoint"],
+                        surface, toolbarSurface,
+                    ])
+
                 comments.append(
                     Comment(
                         id: id,
@@ -636,7 +658,11 @@ extension InnerTubeAPI {
                         isPinned: isPinned,
                         isHearted: isHearted,
                         isCreator: isCreator,
-                        isOwn: isOwn
+                        isOwn: isOwn,
+                        editToken: tokens.edit,
+                        deleteToken: tokens.delete,
+                        pinToken: tokens.pin,
+                        unpinToken: tokens.unpin
                     ))
             }
             if !comments.isEmpty {
@@ -689,6 +715,14 @@ extension InnerTubeAPI {
                     let isCreator = legacyFlag(
                         ["isCreator", "isChannelOwner", "authorIsChannelOwner"])
                     let isOwn = legacyFlag(["isOwn", "isCurrentUser", "isMine"])
+                    // YT-06: plain token fields, `…Endpoint` values, and
+                    // classified items inside `actionMenu`/`menuEndpoint`/
+                    // `menu` subtrees; absent by default.
+                    let tokens = parseCommentActionTokens(
+                        sources: [cr],
+                        menuSources: [
+                            cr["actionMenu"], cr["menuEndpoint"], cr["menu"], cr["menuRenderer"],
+                        ])
                     comments.append(
                         Comment(
                             id: id,
@@ -702,7 +736,11 @@ extension InnerTubeAPI {
                             isPinned: isPinned,
                             isHearted: isHearted,
                             isCreator: isCreator,
-                            isOwn: isOwn
+                            isOwn: isOwn,
+                            editToken: tokens.edit,
+                            deleteToken: tokens.delete,
+                            pinToken: tokens.pin,
+                            unpinToken: tokens.unpin
                         ))
                     return
                 }
@@ -721,4 +759,225 @@ extension InnerTubeAPI {
         }
         return comments
     }
+    // swiftlint:disable function_body_length
+    /// YT-06 token resolution for one comment; see the capture note in
+    /// `parseComments`. Returns only non-empty server-supplied tokens.
+    private func parseCommentActionTokens(
+        sources: [[String: Any]?], menuSources: [Any?]
+    ) -> CommentActionTokens {
+        // MARK: YT-06 action-token capture (parser only — no send path yet)
+        //
+        // YouTube *may* attach edit/delete/pin action tokens to a comment's
+        // action menu. We capture them defensively so gated UI can appear,
+        // but there is no verified endpoint shape for sending them in this
+        // codebase (the only verified `comment/perform_comment_action`
+        // action types are like=5 / dislike=4, built locally), so tokens are
+        // never transmitted here. Only non-empty strings are kept; unknown
+        // shapes are ignored and every token defaults to nil.
+        let editTokenKeys = ["editToken", "editCommentToken", "editParams", "editCommentParams"]
+        let deleteTokenKeys = ["deleteToken", "deleteCommentToken", "deleteParams", "deleteCommentParams"]
+        let pinTokenKeys = ["pinToken", "pinCommentToken", "pinParams", "pinCommentParams"]
+        let unpinTokenKeys = ["unpinToken", "unpinCommentToken", "unpinParams", "unpinCommentParams"]
+        let genericTokenKeys = [
+            "token", "params", "actionParams", "performCommentActionParams", "actionToken",
+            "endpointToken",
+        ]
+
+        func nonEmptyToken(_ value: Any?) -> String? {
+            guard let string = value as? String, !string.isEmpty else { return nil }
+            return string
+        }
+
+        func deepToken(_ object: Any?, keys: [String], depth: Int = 0) -> String? {
+            guard depth < 16, let object else { return nil }
+            if let dict = object as? [String: Any] {
+                for key in keys {
+                    if let found = nonEmptyToken(dict[key]) { return found }
+                }
+                for value in dict.values {
+                    if let found = deepToken(value, keys: keys, depth: depth + 1) { return found }
+                }
+            } else if let array = object as? [Any] {
+                for item in array {
+                    if let found = deepToken(item, keys: keys, depth: depth + 1) { return found }
+                }
+            }
+            return nil
+        }
+
+        func directToken(_ sources: [[String: Any]?], keys: [String]) -> String? {
+            for source in sources {
+                for key in keys {
+                    if let found = nonEmptyToken(source?[key]) { return found }
+                }
+            }
+            return nil
+        }
+
+        /// Token carried by one endpoint/command value: either the string
+        /// itself, or a non-empty token-ish string nested anywhere inside it.
+        func endpointValueToken(_ value: Any?, keys: [String]) -> String? {
+            guard let value else { return nil }
+            if let found = nonEmptyToken(value) { return found }
+            return deepToken(value, keys: keys + genericTokenKeys)
+        }
+
+        /// Finds e.g. `editCommentEndpoint` / `editCommand` fields (any casing,
+        /// anywhere in the given dicts) and extracts their token, if present.
+        /// Pin lookups deliberately skip `unpin…` fields.
+        func endpointFieldToken(
+            _ sources: [[String: Any]?], fragments: [String], keys: [String], skipUnpin: Bool = false
+        ) -> String? {
+            for source in sources {
+                guard let source else { continue }
+                for (key, value) in source {
+                    let lower = key.lowercased()
+                    if skipUnpin && lower.contains("unpin") { continue }
+                    guard fragments.contains(where: { lower.contains($0) }) else { continue }
+                    if let found = endpointValueToken(value, keys: keys) { return found }
+                }
+            }
+            return nil
+        }
+
+        /// Label classifying a menu-item dict, from an explicit action string
+        /// (`Edit`/`DELETE`/`pin`…) or a title/text run.
+        func menuItemLabel(_ dict: [String: Any]) -> String? {
+            for key in ["action", "actionType", "type", "kind"] {
+                if let label = dict[key] as? String, !label.isEmpty { return label }
+            }
+            for key in ["title", "text", "label"] {
+                if let label = dict[key] as? String, !label.isEmpty { return label }
+                if let textDict = dict[key] as? [String: Any],
+                    let label = extractText(textDict), !label.isEmpty
+                {
+                    return label
+                }
+            }
+            return nil
+        }
+
+        /// Extracts tokens from classified menu items (`Edit`/`Delete`/`Pin`/
+        /// `Unpin`) and `…Endpoint`/`…Command` fields inside menu subtrees
+        /// (`actionMenu`, `menu`, `menuEndpoint`, toolbar surfaces…).
+        func menuTokens(
+            in object: Any?
+        ) -> CommentActionTokens {
+            var result = CommentActionTokens()
+            func walk(_ obj: Any, depth: Int) {
+                guard depth < 16 else { return }
+                if let dict = obj as? [String: Any] {
+                    if result.unpin == nil,
+                        let found = endpointFieldToken(
+                            [dict], fragments: ["unpincommentendpoint", "unpinendpoint", "unpincommand"],
+                            keys: unpinTokenKeys)
+                    {
+                        result.unpin = found
+                    }
+                    if result.pin == nil,
+                        let found = endpointFieldToken(
+                            [dict], fragments: ["pincommentendpoint", "pinendpoint", "pincommand"],
+                            keys: pinTokenKeys, skipUnpin: true)
+                    {
+                        result.pin = found
+                    }
+                    if result.edit == nil,
+                        let found = endpointFieldToken(
+                            [dict], fragments: ["editcommentendpoint", "editendpoint", "editcommand"],
+                            keys: editTokenKeys)
+                    {
+                        result.edit = found
+                    }
+                    if result.delete == nil,
+                        let found = endpointFieldToken(
+                            [dict],
+                            fragments: ["deletecommentendpoint", "deleteendpoint", "deletecommand"],
+                            keys: deleteTokenKeys)
+                    {
+                        result.delete = found
+                    }
+                    if let label = menuItemLabel(dict) {
+                        let lower = label.lowercased()
+                        if lower.contains("unpin"), result.unpin == nil {
+                            result.unpin = deepToken(dict, keys: unpinTokenKeys + genericTokenKeys)
+                        } else if lower.contains("pin"), result.pin == nil {
+                            result.pin = deepToken(dict, keys: pinTokenKeys + genericTokenKeys)
+                        } else if lower.contains("edit"), result.edit == nil {
+                            result.edit = deepToken(dict, keys: editTokenKeys + genericTokenKeys)
+                        } else if lower.contains("delete"), result.delete == nil {
+                            result.delete = deepToken(dict, keys: deleteTokenKeys + genericTokenKeys)
+                        }
+                    }
+                    for value in dict.values { walk(value, depth: depth + 1) }
+                } else if let array = obj as? [Any] {
+                    for item in array { walk(item, depth: depth + 1) }
+                }
+            }
+            if let object { walk(object, depth: 0) }
+            return result
+        }
+
+        /// Full token resolution for one comment from its candidate dicts:
+        /// plain fields, then `…Endpoint`/`…Command` fields, then exact token
+        /// keys at any depth, then classified menu items in the menu subtrees.
+        func actionTokens(
+            sources: [[String: Any]?], menuSources: [Any?]
+        ) -> CommentActionTokens {
+            var edit = directToken(sources, keys: editTokenKeys)
+            var delete = directToken(sources, keys: deleteTokenKeys)
+            var pin = directToken(sources, keys: pinTokenKeys)
+            var unpin = directToken(sources, keys: unpinTokenKeys)
+            if unpin == nil {
+                unpin = endpointFieldToken(
+                    sources, fragments: ["unpincommentendpoint", "unpinendpoint", "unpincommand"],
+                    keys: unpinTokenKeys)
+            }
+            if pin == nil {
+                pin = endpointFieldToken(
+                    sources, fragments: ["pincommentendpoint", "pinendpoint", "pincommand"],
+                    keys: pinTokenKeys, skipUnpin: true)
+            }
+            if edit == nil {
+                edit = endpointFieldToken(
+                    sources, fragments: ["editcommentendpoint", "editendpoint", "editcommand"],
+                    keys: editTokenKeys)
+            }
+            if delete == nil {
+                delete = endpointFieldToken(
+                    sources, fragments: ["deletecommentendpoint", "deleteendpoint", "deletecommand"],
+                    keys: deleteTokenKeys)
+            }
+            if edit == nil { edit = sources.lazy.compactMap { deepToken($0, keys: editTokenKeys) }.first }
+            if delete == nil {
+                delete = sources.lazy.compactMap { deepToken($0, keys: deleteTokenKeys) }.first
+            }
+            if pin == nil { pin = sources.lazy.compactMap { deepToken($0, keys: pinTokenKeys) }.first }
+            if unpin == nil {
+                unpin = sources.lazy.compactMap { deepToken($0, keys: unpinTokenKeys) }.first
+            }
+            if edit == nil || delete == nil || pin == nil || unpin == nil {
+                for menuSource in menuSources {
+                    let found = menuTokens(in: menuSource)
+                    if edit == nil { edit = found.edit }
+                    if delete == nil { delete = found.delete }
+                    if pin == nil { pin = found.pin }
+                    if unpin == nil { unpin = found.unpin }
+                }
+            }
+            return CommentActionTokens(edit: edit, delete: delete, pin: pin, unpin: unpin)
+        }
+
+        return actionTokens(sources: sources, menuSources: menuSources)
+    }
+
+    // swiftlint:enable function_body_length
+}
+
+/// YT-06 tokens captured from one comment's payload; every field is nil
+/// unless the server actually supplied a non-empty token string.
+private struct CommentActionTokens {
+    var edit: String?
+    var delete: String?
+    var pin: String?
+    var unpin: String?
 }

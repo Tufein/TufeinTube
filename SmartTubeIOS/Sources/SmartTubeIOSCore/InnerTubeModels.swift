@@ -90,7 +90,7 @@ public enum CommentSort: String, Sendable, CaseIterable, Identifiable {
 }
 
 /// A single top-level YouTube comment returned by the `/next` continuation endpoint.
-public struct Comment: Sendable, Identifiable {
+public struct Comment: Sendable, Identifiable, Codable {
     public let id: String
     public let author: String
     public let authorAvatarURL: URL?
@@ -117,6 +117,32 @@ public struct Comment: Sendable, Identifiable {
     public var isCreator: Bool
     /// True when the comment belongs to the signed-in account (own comment).
     public var isOwn: Bool
+    /// Server-supplied edit action token, captured defensively from the
+    /// comment's action-menu payload. Nil unless YouTube actually handed us
+    /// one (only non-empty strings are kept); nothing is sent with it until a
+    /// verified endpoint shape is captured (YT-06 safe path).
+    public let editToken: String?
+    /// Server-supplied delete action token; see `editToken`.
+    public let deleteToken: String?
+    /// Server-supplied pin action token; see `editToken`.
+    public let pinToken: String?
+    /// Server-supplied unpin action token for an already-pinned comment.
+    public let unpinToken: String?
+
+    /// True when the server handed us a non-empty edit token.
+    public var hasEditToken: Bool { editToken != nil }
+    /// True when the server handed us a non-empty delete token.
+    public var hasDeleteToken: Bool { deleteToken != nil }
+    /// True when the server handed us a pin (or, when pinned, unpin) token.
+    public var hasPinToken: Bool {
+        isPinned ? (unpinToken != nil || pinToken != nil) : pinToken != nil
+    }
+    /// Edit is offered only for the signed-in user's own comments with a token.
+    public var canEdit: Bool { isOwn && hasEditToken }
+    /// Delete is offered only for the signed-in user's own comments with a token.
+    public var canDelete: Bool { isOwn && hasDeleteToken }
+    /// Pin/unpin is offered whenever the server supplied the action token.
+    public var canPin: Bool { hasPinToken }
 
     public init(
         id: String,
@@ -134,7 +160,11 @@ public struct Comment: Sendable, Identifiable {
         isPinned: Bool = false,
         isHearted: Bool = false,
         isCreator: Bool = false,
-        isOwn: Bool = false
+        isOwn: Bool = false,
+        editToken: String? = nil,
+        deleteToken: String? = nil,
+        pinToken: String? = nil,
+        unpinToken: String? = nil
     ) {
         self.id = id
         self.author = author
@@ -152,6 +182,77 @@ public struct Comment: Sendable, Identifiable {
         self.isHearted = isHearted
         self.isCreator = isCreator
         self.isOwn = isOwn
+        // Defensive normalization: an empty token is no token, whatever the caller.
+        self.editToken = editToken.flatMap { $0.isEmpty ? nil : $0 }
+        self.deleteToken = deleteToken.flatMap { $0.isEmpty ? nil : $0 }
+        self.pinToken = pinToken.flatMap { $0.isEmpty ? nil : $0 }
+        self.unpinToken = unpinToken.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, author, authorAvatarURL, text, likeCount, publishedTime
+        case isLiked, isDisliked, replyCount, replyLevel, replyToken, replyParams
+        case isPinned, isHearted, isCreator, isOwn
+        case editToken, deleteToken, pinToken, unpinToken
+    }
+
+    /// Tolerant decoding so payloads persisted before the action-token fields
+    /// existed still decode (missing keys default to nil/false/0/"").
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+        author = try container.decodeIfPresent(String.self, forKey: .author) ?? ""
+        authorAvatarURL = try container.decodeIfPresent(URL.self, forKey: .authorAvatarURL)
+        text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        likeCount = try container.decodeIfPresent(String.self, forKey: .likeCount) ?? ""
+        publishedTime = try container.decodeIfPresent(String.self, forKey: .publishedTime) ?? ""
+        isLiked = try container.decodeIfPresent(Bool.self, forKey: .isLiked) ?? false
+        isDisliked = try container.decodeIfPresent(Bool.self, forKey: .isDisliked) ?? false
+        replyCount = try container.decodeIfPresent(Int.self, forKey: .replyCount)
+        replyLevel = try container.decodeIfPresent(Int.self, forKey: .replyLevel) ?? 0
+        replyToken = try container.decodeIfPresent(String.self, forKey: .replyToken)
+        replyParams = try container.decodeIfPresent(String.self, forKey: .replyParams)
+        isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+        isHearted = try container.decodeIfPresent(Bool.self, forKey: .isHearted) ?? false
+        isCreator = try container.decodeIfPresent(Bool.self, forKey: .isCreator) ?? false
+        isOwn = try container.decodeIfPresent(Bool.self, forKey: .isOwn) ?? false
+        // Empty strings decode as absent, matching the memberwise initializer.
+        editToken = try container.decodeIfPresent(String.self, forKey: .editToken).flatMap {
+            $0.isEmpty ? nil : $0
+        }
+        deleteToken = try container.decodeIfPresent(String.self, forKey: .deleteToken).flatMap {
+            $0.isEmpty ? nil : $0
+        }
+        pinToken = try container.decodeIfPresent(String.self, forKey: .pinToken).flatMap {
+            $0.isEmpty ? nil : $0
+        }
+        unpinToken = try container.decodeIfPresent(String.self, forKey: .unpinToken).flatMap {
+            $0.isEmpty ? nil : $0
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(author, forKey: .author)
+        try container.encodeIfPresent(authorAvatarURL, forKey: .authorAvatarURL)
+        try container.encode(text, forKey: .text)
+        try container.encode(likeCount, forKey: .likeCount)
+        try container.encode(publishedTime, forKey: .publishedTime)
+        try container.encode(isLiked, forKey: .isLiked)
+        try container.encode(isDisliked, forKey: .isDisliked)
+        try container.encodeIfPresent(replyCount, forKey: .replyCount)
+        try container.encode(replyLevel, forKey: .replyLevel)
+        try container.encodeIfPresent(replyToken, forKey: .replyToken)
+        try container.encodeIfPresent(replyParams, forKey: .replyParams)
+        try container.encode(isPinned, forKey: .isPinned)
+        try container.encode(isHearted, forKey: .isHearted)
+        try container.encode(isCreator, forKey: .isCreator)
+        try container.encode(isOwn, forKey: .isOwn)
+        try container.encodeIfPresent(editToken, forKey: .editToken)
+        try container.encodeIfPresent(deleteToken, forKey: .deleteToken)
+        try container.encodeIfPresent(pinToken, forKey: .pinToken)
+        try container.encodeIfPresent(unpinToken, forKey: .unpinToken)
     }
 }
 
