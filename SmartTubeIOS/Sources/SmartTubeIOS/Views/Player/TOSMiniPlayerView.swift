@@ -13,6 +13,7 @@ import SmartTubeIOSCore
 // Actions:
 //   play/pause button → vm.play() / vm.pause()
 //   tap bar (thumbnail / title) → tosState.expand() → re-presents TOSPlayerView
+//   swipe up on bar → tosState.expand(); swipe down on bar → tosState.stop()
 //   ✕ button → tosState.stop() → releases WKWebView, hides mini-player
 
 struct TOSMiniPlayerView: View {
@@ -153,6 +154,17 @@ struct TOSMiniPlayerView: View {
         .shadow(color: DesignTokens.Overlay.mediaScrim(opacity: 0.45), radius: 14, y: 6)
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
+        // W7: swipe up expands, swipe down stops (same paths as the expand
+        // button / ✕ above). The gesture is attached to this bar container —
+        // never to TOSMiniPlayerLayerView — and the modifier's offset is a
+        // render transform, so the live WKWebView stays attached to its
+        // container and playback is never interrupted.
+        .modifier(
+            MiniPlayerSwipeModifier(
+                onExpand: { tosState.expand() },
+                onClose: { tosState.stop() }
+            )
+        )
         // Without this, SwiftUI flattens this HStack's accessibility tree so each
         // child Button (play/pause, expand, close) inherits THIS container's
         // identifier ("tosPlayer.miniPlayerBar") instead of its own — e.g.
@@ -160,6 +172,9 @@ struct TOSMiniPlayerView: View {
         // XCUITest. .contain keeps each child individually discoverable. Same
         // fix as MiniPlayerView.bar — see its comment for details.
         .accessibilityElement(children: .contain)
+        // VoiceOver custom actions mirror the swipe-up / swipe-down gestures.
+        .accessibilityAction(named: Text("Expand player")) { tosState.expand() }
+        .accessibilityAction(named: Text("Close")) { tosState.stop() }
         .accessibilityIdentifier(AccessibilityID.TOSPlayer.miniPlayerBar)
     }
 

@@ -1,3 +1,61 @@
+import Foundation
+
+// MARK: - MiniPlayerSwipe (W7)
+
+/// Pure vertical-swipe decision for the mini-player bar, shared by the
+/// AVPlayer (`MiniPlayerView`) and TOS (`TOSMiniPlayerView`) bars so both
+/// surfaces use identical thresholds. Lives outside the `#if os(iOS)`
+/// views below (same pattern as `MainTabView.resolvedMiniPlayerBottomInset`)
+/// so the decision is unit-testable on macOS package builds.
+///
+/// Sign convention matches `DragGesture.Value.translation` / UIKit: positive
+/// height and velocity are downward, negative are upward.
+enum MiniPlayerSwipeAction: Equatable, Sendable {
+    /// Swipe up past threshold → expand to fullscreen.
+    case expand
+    /// Swipe down past threshold → close/stop.
+    case close
+    /// Below threshold (or horizontal-dominant) → spring back, no state change.
+    case none
+}
+
+enum MiniPlayerSwipe {
+    /// Translation (pt) that commits a vertical mini-player swipe. Smaller
+    /// than the fullscreen swipe-down-to-mini threshold (90pt,
+    /// TUFEIN-W7-ROADMAP §1) because the bar itself is only 64pt tall.
+    static let translationThreshold: Double = 60
+
+    /// Velocity (pt/s) that commits a flick even below the translation threshold.
+    static let velocityThreshold: Double = 600
+
+    /// Vertical intent wins only when the vertical component dominates:
+    /// `abs(height) > abs(width)` — the same guard shape as the player
+    /// overlay swipe navigation. Horizontal-dominant drags never trigger.
+    static func isVerticalDominant(translationWidth: Double, translationHeight: Double) -> Bool {
+        guard translationWidth.isFinite, translationHeight.isFinite else { return false }
+        return abs(translationHeight) > abs(translationWidth)
+    }
+
+    static func action(
+        translationWidth: Double,
+        translationHeight: Double,
+        velocityY: Double
+    ) -> MiniPlayerSwipeAction {
+        guard translationWidth.isFinite, translationHeight.isFinite, velocityY.isFinite,
+            isVerticalDominant(
+                translationWidth: translationWidth,
+                translationHeight: translationHeight)
+        else { return .none }
+        if translationHeight <= -translationThreshold || velocityY <= -velocityThreshold {
+            return .expand
+        }
+        if translationHeight >= translationThreshold || velocityY >= velocityThreshold {
+            return .close
+        }
+        return .none
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -94,6 +152,13 @@ struct MiniPlayerView: View {
         .padding(.bottom, 6)
         .contentShape(Rectangle())
         .onTapGesture { playerState.expand() }
+        // W7: swipe up expands, swipe down closes (same paths as tap / ✕ above).
+        .modifier(
+            MiniPlayerSwipeModifier(
+                onExpand: { playerState.expand() },
+                onClose: { playerState.stop() }
+            )
+        )
         // Ensure child buttons remain individually discoverable by XCTest even though
         // the enclosing HStack carries its own onTapGesture (which can cause SwiftUI
         // to group all children into a single accessibility element).
@@ -101,6 +166,13 @@ struct MiniPlayerView: View {
         // Tapping the bar expands the player; the hint makes that discoverable
         // to VoiceOver without changing the bar's element type for XCUITest.
         .accessibilityHint(Text("Expand player", bundle: .module))
+        // VoiceOver custom actions mirror the swipe-up / swipe-down gestures.
+        .accessibilityAction(named: Text("Expand player", bundle: .module)) {
+            playerState.expand()
+        }
+        .accessibilityAction(named: Text("Close", bundle: .module)) {
+            playerState.stop()
+        }
         .accessibilityIdentifier(AccessibilityID.MiniPlayer.bar)
     }
 
@@ -108,6 +180,96 @@ struct MiniPlayerView: View {
         playerState.vm.isPlaying
             ? Text("Pause", bundle: .module)
             : Text("Play", bundle: .module)
+    }
+}
+
+// MARK: - MiniPlayerSwipeModifier
+
+/// Vertical swipe on the mini-player bar (W7): up expands, down closes, below
+/// threshold springs back with no state change. Applied to the bar container —
+/// never to a live layer view (`MiniPlayerLayerView` / `TOSMiniPlayerLayerView`) —
+/// so the offset transform below cannot detach the transplanted player layer
+/// (the AVPlayer host / WKWebView stays in its container; playback is untouched).
+///
+/// `.simultaneousGesture` mirrors the player-overlay precedent
+/// (`PlayerView+Lifecycle`): child buttons (play/pause, close, expand) keep
+/// working, while `MiniPlayerSwipe`'s dominance guard keeps horizontal drags
+/// from ever firing a vertical action. Reduce Motion: the bar does not follow
+/// the finger and the spring-back runs without animation (`DesignTokens.Motion`).
+struct MiniPlayerSwipeModifier: ViewModifier {
+    let onExpand: () -> Void
+    let onClose: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dragOffset: CGFloat = 0
+    @State private var lastTranslationHeight: CGFloat = 0
+    @State private var lastSampleTime: Date?
+    /// Last sampled vertical velocity in pt/s (positive = downward).
+    @State private var dragVelocityY: Double = 0
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: dragOffset)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                    .onChanged(handleChanged)
+                    .onEnded(handleEnded)
+            )
+    }
+
+    private func handleChanged(_ value: DragGesture.Value) {
+        if let lastSampleTime {
+            let deltaTime = value.time.timeIntervalSince(lastSampleTime)
+            if deltaTime > 0.001 {
+                dragVelocityY =
+                    Double(value.translation.height - lastTranslationHeight) / deltaTime
+            }
+        }
+        lastSampleTime = value.time
+        lastTranslationHeight = value.translation.height
+        // Follow the finger only on clear vertical intent; under Reduce Motion
+        // the bar stays put and the swipe is threshold-only.
+        dragOffset =
+            !reduceMotion
+                && MiniPlayerSwipe.isVerticalDominant(
+                    translationWidth: Double(value.translation.width),
+                    translationHeight: Double(value.translation.height))
+            ? value.translation.height : 0
+    }
+
+    private func handleEnded(_ value: DragGesture.Value) {
+        var velocityY = dragVelocityY
+        if let lastSampleTime {
+            let deltaTime = value.time.timeIntervalSince(lastSampleTime)
+            if deltaTime > 0.001 {
+                velocityY =
+                    Double(value.translation.height - lastTranslationHeight) / deltaTime
+            }
+        }
+        let action = MiniPlayerSwipe.action(
+            translationWidth: Double(value.translation.width),
+            translationHeight: Double(value.translation.height),
+            velocityY: velocityY)
+        lastSampleTime = nil
+        lastTranslationHeight = 0
+        dragVelocityY = 0
+        switch action {
+        case .expand:
+            dragOffset = 0
+            onExpand()
+        case .close:
+            dragOffset = 0
+            onClose()
+        case .none:
+            // Spring back below threshold — no state change. The spring is
+            // suppressed (nil animation) under Reduce Motion.
+            DesignTokens.Motion.perform(
+                reduceMotion: reduceMotion,
+                animation: DesignTokens.Motion.spring
+            ) {
+                dragOffset = 0
+            }
+        }
     }
 }
 
