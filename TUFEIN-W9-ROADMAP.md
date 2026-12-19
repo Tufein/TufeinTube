@@ -43,6 +43,6 @@ Bij een geslaagde swipe-down-release (drempel gehaald, W7/W8-semantiek ongewijzi
 
 ## 4. Definition of Done
 
-- [ ] Swipe-down → pop-up/mini én Home-tab geselecteerd, precies één keer, in TOS én AVPlayer.
-- [ ] Herstel vanuit pop-up werkt als voorheen; Shorts ongewijzigd.
-- [ ] Versie 1.2.2 (25) aantoonbaar in gebouwde app; CI + alle builds groen; gepusht; iPhone bijgewerkt.
+- [x] Swipe-down → pop-up/mini én Home-tab geselecteerd, precies één keer, in TOS én AVPlayer.
+- [x] Herstel vanuit pop-up werkt als voorheen (restore-delegates bedraad naar fullscreen); Shorts ongewijzigd.
+- [x] Versie 1.2.2 (25) aantoonbaar in gebouwde app; CI + alle builds groen; gepusht; iPhone bijgewerkt.
