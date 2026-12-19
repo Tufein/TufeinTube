@@ -629,10 +629,19 @@ public struct PlaylistView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Edit Description")
                 .font(DesignTokens.Typography.headline)
+            #if os(tvOS)
+            // TextEditor is unavailable on tvOS; a vertical TextField is the
+            // platform-native multi-line editor there.
+            TextField("Playlist Description", text: $descriptionText, axis: .vertical)
+                .frame(minHeight: 120)
+                .accessibilityLabel(Text("Playlist Description"))
+                .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionField)
+            #else
             TextEditor(text: $descriptionText)
                 .frame(minHeight: 120)
                 .accessibilityLabel(Text("Playlist Description"))
                 .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionField)
+            #endif
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { showEditDescriptionSheet = false }
