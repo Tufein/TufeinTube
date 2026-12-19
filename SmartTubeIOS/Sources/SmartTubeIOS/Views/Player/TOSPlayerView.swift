@@ -564,23 +564,51 @@ public struct TOSPlayerView: View {
                 // WKWebView scrubber (bottom), brightness/volume (outer edges), swipe-nav
                 // (horizontal) and watch-page scrolling (below the player) keep priority.
                 // Sheets opened over the player keep their own drags. Release past
-                // threshold opens the PiP pop-up first (W8,
-                // vm.startPictureInPicturePopup()); only when no pop-up attempt
-                // can start now does it fall back to the same minimize() as the
-                // back button (audio continues), with one [pip] log line.
+                // threshold tries the PiP pop-up first (W8,
+                // vm.startPictureInPicturePopup()); W9 then minimizes (same
+                // minimize() as the back button, audio continues) and navigates
+                // Home exactly once on BOTH the popup and fallback paths, with
+                // one [pip] outcome log line naming the path taken.
                 .swipeDownToMini(
                     enabled: tosState.presentation == .fullScreen
                         && !showCommentsSheet && !showChaptersSheet && !showSpeedEditor && !showPlaybackStats,
                     activationHeight: watchPageLayout ? geo.size.width * 9.0 / 16.0 : nil,
                     edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
                     onMinimize: {
-                        // W8: pop-up first — a started/already-starting PiP must
-                        // not also minimize. Fallback only when no pop-up
-                        // attempt could be made now (one [pip] log line).
-                        if tosState.vm?.startPictureInPicturePopup() == true { return }
-                        tosViewLog.notice(
-                            "[pip] swipe-down pop-up unavailable — falling back to mini-player")
-                        tosState.minimize()
+                        // W9 (order pinned by TOSPopupHomeReducer): this closure
+                        // only fires on a granted release (the modifier springs
+                        // back under threshold without calling it), so dismiss
+                        // intent is true by construction. 1) Try the pop-up.
+                        // 2) Minimize so the underlying tabs are reachable (the
+                        // mini layer already refuses to steal the web view back
+                        // while PiP owns it). 3) Navigate Home exactly once via
+                        // the existing section route — the exact payload
+                        // AppEntry.handleOpenURL `.section` posts ("section":
+                        // SectionType raw value; RootView selects the Home tab,
+                        // HomeView picks its own section). Direct post for now;
+                        // the shared PopupHomeNavigator dedupe is a follow-up.
+                        // Async failedToStart after a synchronous popup success
+                        // does NOT navigate again: the AVKit delegate restores
+                        // the web view inline and clears PiP state, leaving this
+                        // minimize+Home landing (the fallback outcome) in place.
+                        let popupStarted = tosState.vm?.startPictureInPicturePopup() ?? false
+                        let outcome = TOSPopupHomeReducer.outcome(
+                            hasDismissIntent: true, popupStarted: popupStarted)
+                        if let path = outcome.path {
+                            tosViewLog.notice(
+                                "[pip] swipe-down path=\(path.logLabel, privacy: .public) — minimize to mini-player, navigating Home"
+                            )
+                        }
+                        for action in outcome.actions {
+                            switch action {
+                            case .minimize:
+                                tosState.minimize()
+                            case .goHome:
+                                NotificationCenter.default.post(
+                                    name: .smartTubeOpenSection, object: nil,
+                                    userInfo: ["section": BrowseSection.SectionType.home.rawValue])
+                            }
+                        }
                     }
                 )
                 #endif

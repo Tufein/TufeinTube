@@ -1066,9 +1066,11 @@ extension TOSPlayerViewModel {
         requestPictureInPictureEnter(reason: "manual")
     }
 
-    /// Swipe-down pop-up start (W8): the PiP pop-up is the primary outcome of
-    /// a TOS swipe-down release past threshold; `TOSPlayerView` keeps the W7
-    /// mini-player `minimize()` as fallback only when this returns `false`.
+    /// Swipe-down pop-up start (W8, W9 ordering): the PiP pop-up is attempted
+    /// first on a TOS swipe-down release past threshold. Since W9 the caller
+    /// (`TOSPlayerView`) minimizes to the mini-player and navigates Home after
+    /// this call regardless of the result — the return value now only selects
+    /// the logged path (popup vs. fallback), not whether minimize runs.
     ///
     /// Exactly one start attempt (see `TOSSwipeDownPopupReducer`): the AVKit
     /// video-call transplant is started programmatically from the gesture
@@ -1082,10 +1084,10 @@ extension TOSPlayerViewModel {
     /// already active/starting pop-up starts nothing again.
     ///
     /// - Returns: `true` when a pop-up attempt is now in flight (or already
-    ///   was) and the caller must NOT also minimize; `false` when no attempt
-    ///   could be made now (PiP disabled, player not ready, or PiP unsupported
-    ///   on this device — e.g. Simulator, where the caller falls back to the
-    ///   mini-player synchronously).
+    ///   was); `false` when no attempt could be made now (PiP disabled, player
+    ///   not ready, or PiP unsupported on this device — e.g. Simulator). Since
+    ///   W9 both outcomes minimize + navigate Home exactly once in the caller;
+    ///   `false` additionally means the mini-player is the visible outcome.
     @discardableResult
     func startPictureInPicturePopup() -> Bool {
         // Sample availability once, then let the pure reducer pick exactly one
@@ -1123,7 +1125,9 @@ extension TOSPlayerViewModel {
         {
         case .alreadyStarting:
             // Pop-up already active or in flight from another path: not a
-            // second attempt, and the caller must not minimize over it.
+            // second attempt. Returns true (popup path); the W9 caller still
+            // minimizes/goes Home once for this release — minimize() no-ops
+            // unless fullscreen, and navigation posts once per release.
             return true
         case .startAVKitPiP:
             guard let avkitController else { return false }
@@ -1369,5 +1373,65 @@ enum TOSSwipeDownPopupReducer {
         if canStartAVKitNow { return .startAVKitPiP }
         if canEnterJSPiP { return .startJSPiP }
         return .fallBackToMini
+    }
+}
+
+// MARK: - Swipe-down pop-up → mini + Home (pure, cross-platform)
+//
+// W9 ordering for a TOS swipe-down release past threshold: try the pop-up
+// first (`startPictureInPicturePopup()`), then — whether the pop-up started
+// or fell back to the mini-player — minimize so the underlying tabs are
+// reachable, then navigate Home exactly once via the existing
+// `.smartTubeOpenSection` route. A release without dismiss intent
+// (spring-back under threshold) reaches neither action. Kept outside
+// `#if os(iOS)` on purpose (like the reducers above) so the ordering is
+// unit-testable without AVKit, a WKWebView, or iOS.
+
+/// One in-order step the swipe-down closure performs after the pop-up attempt.
+enum TOSPopupHomeAction: Equatable {
+    /// `tosState.minimize()` — collapse fullscreen so the tabs are reachable.
+    case minimize
+    /// Post `.smartTubeOpenSection` for Home — land on the Home tab.
+    case goHome
+}
+
+/// Which path a granted swipe-down took, for the single `[pip]` outcome log.
+enum TOSPopupHomePath: Equatable {
+    /// `startPictureInPicturePopup()` accepted an attempt (AVKit or JS).
+    case popup
+    /// No pop-up attempt could start now; mini-player fallback.
+    case fallback
+
+    /// Token used in the `[pip]` outcome line (`path=popup|fallback`).
+    var logLabel: String {
+        switch self {
+        case .popup: return "popup"
+        case .fallback: return "fallback"
+        }
+    }
+}
+
+/// The ordered actions (and taken path) for one swipe-down release.
+struct TOSPopupHomeOutcome: Equatable {
+    var actions: [TOSPopupHomeAction]
+    var path: TOSPopupHomePath?
+}
+
+enum TOSPopupHomeReducer {
+    /// Maps release intent + pop-up start result onto the W9 actions:
+    /// - `hasDismissIntent == false` (spring-back): no actions, no path —
+    ///   no minimize, no navigation.
+    /// - `hasDismissIntent == true`: always `[.minimize, .goHome]` in that
+    ///   order, exactly once each; `popupStarted` only selects the path.
+    ///
+    /// Async `failedToStart` after a synchronous popup success never
+    /// re-enters this reducer: the AVKit delegate (`handleFailedToStart…`)
+    /// restores the web view inline and clears PiP state, leaving the
+    /// already-minimized Home landing (the fallback outcome) in place —
+    /// navigation therefore happens exactly once per granted release.
+    static func outcome(hasDismissIntent: Bool, popupStarted: Bool) -> TOSPopupHomeOutcome {
+        guard hasDismissIntent else { return TOSPopupHomeOutcome(actions: [], path: nil) }
+        return TOSPopupHomeOutcome(
+            actions: [.minimize, .goHome], path: popupStarted ? .popup : .fallback)
     }
 }
