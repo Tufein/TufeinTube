@@ -138,9 +138,9 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
         case .interface:
             return [
                 "Theme", "App Icon", "Accent Color", "Thumbnails", "Columns (Portrait)", "Columns (Landscape)",
-                "Density", "Show Continue Watching Shelf", "Hide Shorts", "Hide Shorts Row", "Hide Live Shorts",
-                "Hide Video Premieres", "Per-Device Recommendations", "Hide Watched Videos",
-                "Hide Most Relevant section", "Disable Liquid Glass", "Visible Sections",
+                "Density", "Focus Mode", "Show Continue Watching Shelf", "Hide Shorts", "Hide Shorts Row",
+                "Hide Live Shorts", "Hide Video Premieres", "Per-Device Recommendations", "Hide Watched Videos",
+                "Watched threshold", "Hide Most Relevant section", "Disable Liquid Glass", "Visible Sections",
             ]
         case .watchPage:
             return [
@@ -150,6 +150,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
         case .returnYouTubeDislike:
             return [
                 "Return YouTube Dislike", "Show Exact Dislike Counts", "Show Dislike Percentage", "Ratio Style",
+                "Service Health",
             ]
         case .sponsorBlock:
             return [
