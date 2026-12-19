@@ -16,7 +16,7 @@ struct TVPlayerControlNavigatorTests {
 
     private func next(
         _ current: Control,
-        _ direction: MoveCommandDirection,
+        _ direction: TVNavigationDirection,
         hasChapters: Bool = true,
         enabled: Set<Control> = Control.allRendered(hasChapters: true)
     ) -> Control {
@@ -138,7 +138,7 @@ struct TVPlayerControlNavigatorTests {
             var reached: Set<Control> = [.playPause]
             var frontier: [Control] = [.playPause]
             while let current = frontier.popLast() {
-                for direction: MoveCommandDirection in [.up, .down, .left, .right] {
+                for direction: TVNavigationDirection in [.up, .down, .left, .right] {
                     let candidate = next(current, direction, hasChapters: hasChapters, enabled: enabled)
                     if reached.insert(candidate).inserted {
                         frontier.append(candidate)

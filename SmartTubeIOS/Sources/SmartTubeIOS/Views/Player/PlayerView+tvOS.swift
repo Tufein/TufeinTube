@@ -57,13 +57,20 @@ extension PlayerView {
 /// (`isEnabled` mirrors the `tvActivateControl` guards; the overlay renders those
 /// controls disabled). If every step in the pressed direction is disabled, the
 /// current control is returned (highlight stays put) rather than landing on a dead control.
+/// Platform-neutral d-pad direction (SwiftUI's `MoveCommandDirection` is
+/// unavailable on iOS, so the pure navigator speaks this type instead; the
+/// tvOS-only bridge below maps from `MoveCommandDirection`).
+enum TVNavigationDirection {
+    case left, right, up, down
+}
+
 enum TVPlayerControlNavigator {
 
     typealias Control = PlayerView.TVPlayerControl
 
     static func next(
         from current: Control,
-        direction: MoveCommandDirection,
+        direction: TVNavigationDirection,
         hasChapters: Bool,
         isEnabled: (Control) -> Bool
     ) -> Control {
@@ -78,7 +85,7 @@ enum TVPlayerControlNavigator {
 
     static func rawNext(
         from current: Control,
-        direction: MoveCommandDirection,
+        direction: TVNavigationDirection,
         hasChapters: Bool
     ) -> Control {
         switch direction {
@@ -130,6 +137,20 @@ enum TVPlayerControlNavigator {
 }
 
 #if os(tvOS)
+
+extension TVNavigationDirection {
+    /// Maps SwiftUI's tvOS-only `MoveCommandDirection` onto the
+    /// platform-neutral direction the pure navigator uses.
+    init(_ direction: MoveCommandDirection) {
+        switch direction {
+        case .left: self = .left
+        case .right: self = .right
+        case .up: self = .up
+        case .down: self = .down
+        @unknown default: self = .right
+        }
+    }
+}
 
 // MARK: - ConditionalMoveCommand
 
@@ -190,16 +211,26 @@ extension PlayerView {
 
     // MARK: - Controls navigation
 
+    /// Bridge from SwiftUI's tvOS-only `MoveCommandDirection` to the
+    /// platform-neutral `TVNavigationDirection` the pure navigator uses.
+    // (declared here, inside the tvOS guard, because the source type only
+    // exists on tvOS)
+
     /// Returns the next control to highlight when the user presses a d-pad direction.
     /// Routing and disabled-control skipping live in the pure
     /// `TVPlayerControlNavigator` (unit-tested on the macOS host); the
     /// `isEnabled` closure mirrors the `tvActivateControl` no-op guards
     /// and the overlay's disabled state (no channel id, no previous/next
     /// video or chapter), so the highlight never rests on a dead control.
+    // MARK: - Direction bridge (tvOS only type)
+
+    // (see TVNavigationDirection above; the mapping init lives in the
+    // tvOS-only extension below because MoveCommandDirection is tvOS-only)
+
     func tvNextControl(from current: TVPlayerControl, direction: MoveCommandDirection) -> TVPlayerControl {
         TVPlayerControlNavigator.next(
             from: current,
-            direction: direction,
+            direction: TVNavigationDirection(direction),
             hasChapters: !vm.chapters.isEmpty
         ) { control in
             switch control {
