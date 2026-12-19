@@ -553,7 +553,26 @@ public struct TOSPlayerView: View {
                 }
                 .animation(
                     DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.28)),
-                    value: watchPageLayout)
+                    value: watchPageLayout
+                )
+                #if os(iOS)
+                // W7 swipe-down → mini-player: attached to the whole column (player +
+                // watch page) so both layouts follow one transform. The modifier is
+                // simultaneous and claims only clear downward drags starting in the
+                // middle band above the player bottom (activationHeight = player frame
+                // on the watch page; nil = bottom 25% excluded fullscreen), so the
+                // WKWebView scrubber (bottom), brightness/volume (outer edges), swipe-nav
+                // (horizontal) and watch-page scrolling (below the player) keep priority.
+                // Sheets opened over the player keep their own drags. Release past
+                // threshold calls the same minimize() as the back button (audio continues).
+                .swipeDownToMini(
+                    enabled: tosState.presentation == .fullScreen
+                        && !showCommentsSheet && !showChaptersSheet && !showSpeedEditor && !showPlaybackStats,
+                    activationHeight: watchPageLayout ? geo.size.width * 9.0 / 16.0 : nil,
+                    edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
+                    onMinimize: { tosState.minimize() }
+                )
+                #endif
             }
             // Invisible AX label exposing player state for UI tests.
             // Mirrors player.titleLabel / player.probeStreamResult on PlayerView.
