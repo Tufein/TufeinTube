@@ -27,7 +27,7 @@ struct NotificationHistoryView: View {
                     systemImage: AppSymbol.notifications,
                     message: "Upload notifications you receive will appear here.",
                     tone: .neutral,
-                    accessibilityID: "settings.notificationHistory.emptyState"
+                    accessibilityID: AccessibilityID.NotificationHistory.emptyState
                 )
             } else {
                 List {
@@ -39,7 +39,7 @@ struct NotificationHistoryView: View {
                                 row(entry)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityIdentifier("settings.notificationHistory.row.\(entry.videoId)")
+                            .accessibilityIdentifier(AccessibilityID.NotificationHistory.row(entry.videoId))
                             .contextMenu {
                                 Button("Remove from History", role: .destructive) {
                                     remove(entry)
@@ -66,7 +66,7 @@ struct NotificationHistoryView: View {
                     Button("Clear All", role: .destructive) {
                         clearAll()
                     }
-                    .accessibilityIdentifier("settings.notificationHistory.clearAllButton")
+                    .accessibilityIdentifier(AccessibilityID.NotificationHistory.clearAllButton)
                 }
             }
         }

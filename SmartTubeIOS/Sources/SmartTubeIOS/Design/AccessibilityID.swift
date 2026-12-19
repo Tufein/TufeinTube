@@ -54,6 +54,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let notificationPermissionStatus = "settings.notificationPermissionStatus"
         public static let openNotificationSettingsButton = "settings.openNotificationSettingsButton"
         public static let channelNotificationsLink = "settings.channelNotificationsLink"
+        public static let notificationHistoryLink = "settings.notificationHistoryLink"
         public static let addAccountButton = "settings.account.addAccountButton"
         public static let signOutButton = "settings.account.signOutButton"
 
@@ -342,6 +343,15 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     public enum CustomSpeeds {
         public static let addField = "settings.customSpeeds.addField"
         public static let addButton = "settings.customSpeeds.addButton"
+    }
+
+    public enum NotificationHistory {
+        public static let emptyState = "settings.notificationHistory.emptyState"
+        public static let clearAllButton = "settings.notificationHistory.clearAllButton"
+
+        public static func row(_ videoID: String) -> String {
+            "settings.notificationHistory.row.\(videoID)"
+        }
     }
 
     public enum Diagnostics {

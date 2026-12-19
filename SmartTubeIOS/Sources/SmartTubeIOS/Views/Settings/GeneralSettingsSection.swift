@@ -103,8 +103,7 @@ struct GeneralSettingsSection: View {
                 } label: {
                     Label("Notification History", systemImage: AppSymbol.notifications)
                 }
-                // Literal ID — integrator: move to AccessibilityID.Settings.
-                .accessibilityIdentifier("settings.notificationHistoryLink")
+                .accessibilityIdentifier(AccessibilityID.Settings.notificationHistoryLink)
             }
             SettingsResetButton(section: .general, action: onReset)
         } header: {
