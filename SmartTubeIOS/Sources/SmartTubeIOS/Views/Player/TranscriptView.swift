@@ -83,7 +83,7 @@ struct TranscriptView: View {
         }
         .padding()
         .task { await load() }
-        .accessibilityIdentifier("transcript.sheet")
+        .accessibilityIdentifier(AccessibilityID.Transcript.sheet)
     }
 
     private var header: some View {
@@ -102,7 +102,7 @@ struct TranscriptView: View {
                 .font(DesignTokens.Typography.subheadlineSemibold)
                 .frame(minHeight: DesignTokens.Layout.minTapTarget)
                 .accessibilityLabel(Text("Done"))
-                .accessibilityIdentifier("transcript.doneButton")
+                .accessibilityIdentifier(AccessibilityID.Transcript.doneButton)
         }
     }
 
@@ -110,7 +110,7 @@ struct TranscriptView: View {
     private var content: some View {
         switch loadState {
         case .loading:
-            LoadingStateView(title: "Loading transcript…", accessibilityID: "transcript.loading")
+            LoadingStateView(title: "Loading transcript…", accessibilityID: AccessibilityID.Transcript.loading)
         case .failed(let message):
             LoadStateView(
                 title: "Couldn't load transcript",
@@ -118,14 +118,14 @@ struct TranscriptView: View {
                 message: message,
                 tone: .error,
                 onRetry: { Task { await load() } },
-                accessibilityID: "transcript.error")
+                accessibilityID: AccessibilityID.Transcript.error)
         case .empty:
             LoadStateView(
                 title: "No transcript available",
                 systemImage: AppSymbol.questionCircle,
                 message: "This video doesn't have captions that can be shown as a transcript.",
                 tone: .neutral,
-                accessibilityID: "transcript.empty")
+                accessibilityID: AccessibilityID.Transcript.empty)
         case .loaded(let transcript):
             transcriptList(transcript)
         }
@@ -141,7 +141,7 @@ struct TranscriptView: View {
                     .font(DesignTokens.Typography.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .accessibilityIdentifier("transcript.searchEmpty")
+                    .accessibilityIdentifier(AccessibilityID.Transcript.searchEmpty)
             } else {
                 List(filtered) { segment in
                     row(segment, isActive: segment.id == activeId)
@@ -158,7 +158,7 @@ struct TranscriptView: View {
                 .accessibilityHidden(true)
             TextField("Search transcript", text: $searchText)
                 .accessibilityLabel(Text("Search transcript"))
-                .accessibilityIdentifier("transcript.searchField")
+                .accessibilityIdentifier(AccessibilityID.Transcript.searchField)
             if !searchText.isEmpty {
                 Button {
                     searchText = ""
@@ -168,7 +168,7 @@ struct TranscriptView: View {
                 .buttonStyle(.plain)
                 .frame(width: DesignTokens.Layout.minTapTarget, height: DesignTokens.Layout.minTapTarget)
                 .accessibilityLabel(Text("Clear search"))
-                .accessibilityIdentifier("transcript.clearSearchButton")
+                .accessibilityIdentifier(AccessibilityID.Transcript.clearSearchButton)
             }
         }
         .padding(.horizontal, 10)
@@ -207,7 +207,7 @@ struct TranscriptView: View {
         .listRowBackground(isActive ? appTheme.brandAccent.opacity(0.14) : Color.clear)
         .accessibilityLabel(Text("\(Self.timestampText(segment.start)), \(segment.text)"))
         .accessibilityHint(Text("Seek to this point in the video"))
-        .accessibilityIdentifier("transcript.row.\(segment.id)")
+        .accessibilityIdentifier(AccessibilityID.Transcript.row(segment.id))
     }
 
     // MARK: - Loading

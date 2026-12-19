@@ -649,7 +649,7 @@ struct TOSWatchPageView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Transcript"))
         .accessibilityHint(Text("Search the transcript and tap a line to seek"))
-        .accessibilityIdentifier("transcript.button")
+        .accessibilityIdentifier(AccessibilityID.Transcript.button)
     }
 
     // MARK: - Comments

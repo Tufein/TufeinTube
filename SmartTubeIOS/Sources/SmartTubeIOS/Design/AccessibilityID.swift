@@ -371,6 +371,20 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static func removeButton(_ videoId: String) -> String { "queueManagement.remove.\(videoId)" }
     }
 
+    public enum Transcript {
+        public static let sheet = "transcript.sheet"
+        public static let button = "transcript.button"
+        public static let doneButton = "transcript.doneButton"
+        public static let loading = "transcript.loading"
+        public static let error = "transcript.error"
+        public static let empty = "transcript.empty"
+        public static let searchEmpty = "transcript.searchEmpty"
+        public static let searchField = "transcript.searchField"
+        public static let clearSearchButton = "transcript.clearSearchButton"
+
+        public static func row(_ id: Int) -> String { "transcript.row.\(id)" }
+    }
+
     public enum Diagnostics {
         public static let view = "settings.diagnostics.view"
         public static let logsText = "settings.diagnostics.logsText"
