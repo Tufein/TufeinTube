@@ -20,7 +20,10 @@ struct PlayerSettingsSection: View {
         } header: {
             Text(section.title)
         } footer: {
-            Text("Audio-only mode loads just the audio stream and shows the video thumbnail.")
+            Text(
+                "Fill crops the sides so the video fills your screen; Fit shows the whole frame with black bars. "
+                    + "Audio-only mode loads just the audio stream and shows the video thumbnail."
+            )
         }
     }
 
@@ -117,13 +120,18 @@ struct PlayerSettingsSection: View {
                 Text("10s").tag(10)
             }
         }
-        if filter.includes(section, row: "Video Fit") {
-            Picker("Video Fit", selection: $store.settings.videoGravityMode) {
-                Text("Fit (letterbox)").tag(AppSettings.VideoGravityMode.fit)
-                Text("Fill (crop)").tag(AppSettings.VideoGravityMode.fill)
-            }
-        }
         #endif
+        if filter.includes(section, row: "Video Fit") {
+            Picker("Video Fit", selection: $store.settings.videoFitMode) {
+                Text("Fit").tag(AppSettings.VideoFitMode.fit)
+                Text("Fill").tag(AppSettings.VideoFitMode.fill)
+            }
+            // No dedicated AccessibilityID.Settings constant exists for
+            // this picker yet; use the literal in the established
+            // "settings.<name>Picker" form until one is registered.
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("settings.videoFitPicker")
+        }
     }
 
     @ViewBuilder

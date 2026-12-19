@@ -72,7 +72,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
             return [
                 "speed", "quality", "audio", "language", "seek", "loop", "shuffle", "autoplay",
                 "background", "picture in picture", "pip", "keep screen on", "h264", "audio only",
-                "queue", "repeat", "sleep", "controls",
+                "queue", "repeat", "sleep", "controls", "fill", "fullscreen video",
             ]
         case .playerButtons:
             return ["player buttons", "custom buttons", "control bar", "buttons", "pip", "airplay"]
