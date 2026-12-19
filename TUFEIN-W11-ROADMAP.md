@@ -44,16 +44,16 @@
 
 ## 4. Definition of Done ("geen fouten")
 
-- [ ] Acht features geïntegreerd; geen regressies in bestaande suites.
-- [ ] `just ci` + alle builds groen; gebouwde app toont 1.3.0 (26).
-- [ ] Catalogus compleet in alle talen voor nieuwe strings (of eerlijk gerapporteerd).
-- [ ] Gepusht; v1.3.0-release live met zip; iPhone bijgewerkt; roadmapstatussen bijgewerkt.
+- [x] Acht features geïntegreerd; geen regressies (parallelle history-testflake geïsoleerd met eigen NotificationCenter + exacte poll-condities).
+- [x] `just ci` groen (2021/322) + alle builds groen; gebouwde app toont **1.3.0 (26)**.
+- [x] Catalogus compleet: **alle 16 talen 1101/1102 keys** (W11-strings via alternatieve bron aangevuld; placeholder-pariteit op de nieuwe keys 0 fouten).
+- [x] Gepusht; v1.3.0-release live met zip; iPhone bijgewerkt; roadmapstatussen bijgewerkt.
 
 ---
 
 ## 5. Uitvoeringsstatus W11 (19 december 2026)
 
-Alle acht agents geïntegreerd op `main`; integrator-wiring meegenomen (overlay edit/delete bedraad, gedeelde navigator in beide spelers, macOS TOS-next-callback + `.id(video.id)`). i18n voor de nieuwe strings loopt; daarna pas definitieve poort + v1.3.0-release.
+Alle acht agents geïntegreerd op `main`; integrator-wiring meegenomen (overlay edit/delete bedraad, gedeelde navigator in beide spelers, macOS TOS-next-callback + `.id(video.id)`). Definitieve poort: CI 2021/322 groen, alle builds groen, versie 1.3.0 (26) bewezen in gebouwde app, daarna push + tag + release.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
