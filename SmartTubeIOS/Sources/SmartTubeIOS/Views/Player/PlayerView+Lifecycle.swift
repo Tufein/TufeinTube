@@ -861,7 +861,8 @@ extension PlayerView {
         // playing — AVPlayer must have a ready item for isPictureInPicturePossible
         // to ever become true. Creating it at view-appear time (before any item
         // is loaded) means it stays permanently inert.
-        return view
+        return
+            view
             .onChange(of: vm.isPlaying) { _, playing in
                 let pipUITestingOverride = ProcessInfo.processInfo.arguments.contains("--uitesting-enable-pip")
                 guard playing, pipController == nil,
@@ -947,14 +948,16 @@ extension PlayerView {
             ChannelView(channelId: dest.channelId)
         }
         #if !os(tvOS) && ENABLE_DOWNLOADS
-        return withNavigation
+        return
+            withNavigation
             .onChange(of: downloadService.state) { _, newState in
                 switch newState {
                 case .done:
                     let title = vm.playerInfo?.video.title ?? video.title
                     downloadAlertItem = DownloadAlertItem(
                         title: String(localized: "Saved to Gallery", bundle: .module),
-                        message: String(localized: "\"\(title)\" has been saved to your Photos library.", bundle: .module)
+                        message: String(
+                            localized: "\"\(title)\" has been saved to your Photos library.", bundle: .module)
                     )
                     downloadService.reset()
                 case .failed(let reason):

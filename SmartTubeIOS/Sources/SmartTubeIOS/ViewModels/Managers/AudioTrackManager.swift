@@ -295,7 +295,7 @@ final class AudioTrackManager {
 
     /// Runs AVFoundation's nonisolated async load off the main actor and returns the
     /// non-Sendable selection group wrapped in a Sendable box.
-    private nonisolated static func loadAudibleSelectionGroup(
+    nonisolated private static func loadAudibleSelectionGroup(
         from assetBox: UncheckedSendableBox<AVAsset>
     ) async -> UncheckedSendableBox<AVMediaSelectionGroup?> {
         let group = try? await assetBox.value.loadMediaSelectionGroup(for: .audible)
