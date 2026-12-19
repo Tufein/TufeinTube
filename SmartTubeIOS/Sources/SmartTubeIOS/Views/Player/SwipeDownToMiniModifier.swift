@@ -202,7 +202,9 @@ struct SwipeDownToMiniModifier: ViewModifier {
             // transforms above via displayedOffsetY==0) while keeping the
             // wrapped view's identity stable — toggling must never remount
             // an embedded WKWebView underneath.
-            .simultaneousGesture(swipeGesture, including: enabled ? .all : .none)
+            #if !os(tvOS)
+        .simultaneousGesture(swipeGesture, including: enabled ? .all : .none)
+            #endif
             .onChange(of: dragTranslation) { _, newTranslation in
                 // System-cancelled drags never call onEnded; the GestureState
                 // reset is the only signal. A normal release already zeroed
@@ -212,6 +214,7 @@ struct SwipeDownToMiniModifier: ViewModifier {
             }
     }
 
+    #if !os(tvOS)
     private var swipeGesture: some Gesture {
         DragGesture(minimumDistance: SwipeDownToMini.minimumDistance)
             .onChanged { value in
@@ -248,6 +251,7 @@ struct SwipeDownToMiniModifier: ViewModifier {
                 state = value.translation
             }
     }
+    #endif
 
     /// Spring settledOffsetY back to 0 (instant under Reduce Motion via
     /// DesignTokens.Motion.perform). No state changes, no logging.
