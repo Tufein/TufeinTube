@@ -400,6 +400,13 @@ extension PlayerView {
 
     // MARK: - Caption picker overlay
 
+    /// Native tracks plus auto-translated (`tlang`) variants derived from them,
+    /// grouped for presentation. Pure value computation over `availableCaptions`;
+    /// selection still flows through `vm.selectCaption` below, unchanged.
+    private var captionPickerGroups: CaptionPickerGroups {
+        CaptionTranslation.pickerGroups(from: vm.availableCaptions)
+    }
+
     var captionPickerOverlay: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
@@ -446,7 +453,7 @@ extension PlayerView {
                         .prefersDefaultFocus(in: captionPickerNamespace)
                         #endif
                         Divider()
-                        ForEach(vm.availableCaptions) { track in
+                        ForEach(captionPickerGroups.native) { track in
                             Button {
                                 vm.selectCaption(track)
                                 showCaptionPicker = false
@@ -477,6 +484,43 @@ extension PlayerView {
                             )
                             .accessibilityIdentifier(AccessibilityID.Player.captionTrack(track.id))
                             Divider()
+                        }
+                        if !captionPickerGroups.translated.isEmpty {
+                            // This picker is a plain VStack (no List/Section), so the
+                            // translated group is headed by a caption row and every
+                            // variant's name also carries a "(translated)" suffix.
+                            Text("Translated")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal)
+                                .padding(.top, 10)
+                                .padding(.bottom, 2)
+                            ForEach(captionPickerGroups.translated) { track in
+                                Button {
+                                    vm.selectCaption(track)
+                                    showCaptionPicker = false
+                                } label: {
+                                    HStack {
+                                        Text(track.name)
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        if vm.selectedCaption?.id == track.id {
+                                            Image(systemName: AppSymbol.checkmark)
+                                                .foregroundStyle(Color.accentColor)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                    .padding(.horizontal)
+                                    .padding(.vertical, 12)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityValue(
+                                    vm.selectedCaption?.id == track.id ? "Selected" : ""
+                                )
+                                .accessibilityIdentifier(AccessibilityID.Player.captionTrack(track.id))
+                                Divider()
+                            }
                         }
                     }
                 }
