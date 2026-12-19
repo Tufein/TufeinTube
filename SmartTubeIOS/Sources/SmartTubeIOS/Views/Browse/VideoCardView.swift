@@ -15,6 +15,15 @@ extension Notification.Name {
     // hideVideoFromFeed and hideChannelFromFeed are defined in SmartTubeIOSCore/FeedFeedbackNotifications.swift
 }
 
+/// Which field of the local DeArrow editor (below) was invoked from the card
+/// menu — it only seeds initial focus; the sheet edits both fields.
+private enum DeArrowLocalOverrideEditorMode: String, Identifiable {
+    case title
+    case thumbnail
+
+    var id: String { rawValue }
+}
+
 // MARK: - Pointer hover polish (UX-07)
 
 extension View {
@@ -68,6 +77,14 @@ public struct VideoCardView: View {
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
     @State private var localProgress: Double?
+    /// Cached local DeArrow override + its resolved title/thumbnail, refreshed
+    /// in `refreshLocalOverrideCache()` on appear and whenever the observable
+    /// store changes for this video — so card rendering never touches
+    /// UserDefaults and only re-resolves when the override actually changes.
+    @State private var localOverride: DeArrowLocalOverride?
+    @State private var resolvedLocalTitle: String?
+    @State private var resolvedLocalThumbnailURL: URL?
+    @State private var deArrowEditorMode: DeArrowLocalOverrideEditorMode?
     @State private var watchLaterAlert: DownloadAlertItem?
     @State private var playlistPickerMode: PlaylistPickerSheet.Mode?
     /// Index into `video.thumbnailFallbackURLs`. -1 = use primary `thumbnailURL`.
@@ -91,6 +108,27 @@ public struct VideoCardView: View {
     /// Remove/Move-to-Playlist actions work there too, not just from PlaylistView.
     private var effectivePlaylistId: String? {
         currentPlaylistId ?? video.playlistId
+    }
+
+    /// Live store value for this video, read in the view builder so
+    /// `.onChange(of:)` below re-runs the cache refresh when any card (or the
+    /// editor sheet) saves/removes this video's local override.
+    private var liveLocalOverride: DeArrowLocalOverride? {
+        DeArrowLocalOverrideStore.shared.override(for: video.id)
+    }
+
+    /// Re-resolves the cached local title/thumbnail strings from the store via
+    /// the pure `DeArrowPresentation` helpers. `resetThumbnailFallback` rewinds
+    /// the thumbnail fallback chain so a newly saved/removed override URL is
+    /// tried from the primary slot instead of a stale fallback index.
+    private func refreshLocalOverrideCache(resetThumbnailFallback: Bool = false) {
+        let current = DeArrowLocalOverrideStore.shared.override(for: video.id)
+        localOverride = current
+        resolvedLocalTitle = DeArrowPresentation.localTitle(from: current)
+        resolvedLocalThumbnailURL = DeArrowPresentation.thumbnailURL(override: current)
+        if resetThumbnailFallback {
+            thumbnailFallbackIndex = -1
+        }
     }
 
     public init(
@@ -121,6 +159,12 @@ public struct VideoCardView: View {
         }
         .task {
             localProgress = await VideoStateStore.shared.state(for: video.id)?.watchedFraction
+        }
+        .onAppear {
+            refreshLocalOverrideCache()
+        }
+        .onChange(of: liveLocalOverride) { _, _ in
+            refreshLocalOverrideCache(resetThumbnailFallback: true)
         }
         .task(id: video.id) {
             #if os(iOS)
@@ -279,6 +323,13 @@ public struct VideoCardView: View {
                     onFinished: handlePlaylistPickerResult
                 )
             }
+            .sheet(item: $deArrowEditorMode) { mode in
+                DeArrowLocalOverrideEditorView(
+                    video: video, mode: mode, existing: localOverride
+                ) {
+                    refreshLocalOverrideCache(resetThumbnailFallback: true)
+                }
+            }
         #else
         cardContent
             .pointerHoverHighlight()
@@ -290,6 +341,13 @@ public struct VideoCardView: View {
                     mode: mode, video: video, sourcePlaylistId: effectivePlaylistId, api: api,
                     onFinished: handlePlaylistPickerResult
                 )
+            }
+            .sheet(item: $deArrowEditorMode) { mode in
+                DeArrowLocalOverrideEditorView(
+                    video: video, mode: mode, existing: localOverride
+                ) {
+                    refreshLocalOverrideCache(resetThumbnailFallback: true)
+                }
             }
         #endif
     }
@@ -437,6 +495,35 @@ public struct VideoCardView: View {
             }
         } label: {
             Label("Play Next", systemImage: "text.insert")
+        }
+        // Local DeArrow overrides (V2): editing is part of the DeArrow feature
+        // area, so it is gated on the same `deArrowEnabled` setting as the
+        // community branding below. Removal stays available whenever an
+        // override exists — a local override keeps applying (see
+        // `DeArrowPresentation`) even if community DeArrow is later disabled,
+        // and it must remain removable in that state.
+        if store.settings.deArrowEnabled {
+            Button {
+                deArrowEditorMode = .title
+            } label: {
+                Label("Custom Title…", systemImage: "textformat")
+            }
+            .accessibilityIdentifier("video.menu.deArrowCustomTitle")
+            Button {
+                deArrowEditorMode = .thumbnail
+            } label: {
+                Label("Custom Thumbnail…", systemImage: "photo")
+            }
+            .accessibilityIdentifier("video.menu.deArrowCustomThumbnail")
+        }
+        if localOverride != nil {
+            Button(role: .destructive) {
+                DeArrowLocalOverrideStore.shared.remove(for: video.id)
+                refreshLocalOverrideCache(resetThumbnailFallback: true)
+            } label: {
+                Label("Remove customizations", systemImage: "xmark.circle")
+            }
+            .accessibilityIdentifier("video.menu.deArrowRemoveCustomizations")
         }
         #if os(iOS)
         Button {
@@ -731,8 +818,12 @@ public struct VideoCardView: View {
         return URL(string: "https://i.ytimg.com/vi/\(video.id)/\(Int(ts)).jpg")
     }
 
-    /// The title to show — community de-arrow title when enabled, raw title otherwise.
+    /// The title to show — local override first, then the community de-arrow
+    /// title when enabled, then the raw title (or the "Short" placeholder).
+    /// The local value comes from the cached resolved string, which
+    /// `refreshLocalOverrideCache()` derives through `DeArrowPresentation`.
     private var displayTitle: String {
+        if let resolvedLocalTitle { return resolvedLocalTitle }
         if store.settings.deArrowEnabled, let t = video.deArrowTitle, !t.isEmpty { return t }
         if video.title.isEmpty, video.isShort { return "Short" }
         return video.title
@@ -746,7 +837,8 @@ public struct VideoCardView: View {
             systemPlaylistThumbnail
         } else {
             // Walk a fallback chain on each successive failure:
-            //   -1 → deArrowThumbnailURL (community thumbnail), else maxresdefault.jpg when
+            //   -1 → resolvedLocalThumbnailURL (local override), else
+            //        deArrowThumbnailURL (community thumbnail), else maxresdefault.jpg when
             //        High Resolution is on, else thumbnailURL (API-provided)
             //    (High Resolution only: hq720.jpg, then the standard chain below)
             //    0 → sddefault.jpg  (640×480, available for most videos)
@@ -761,7 +853,8 @@ public struct VideoCardView: View {
             let fallbacks = highRes ? video.highResThumbnailFallbackURLs : video.thumbnailFallbackURLs
             let url: URL? =
                 thumbnailFallbackIndex < 0
-                ? (deArrowThumbnailURL ?? (highRes ? video.maxResThumbnailURL : video.thumbnailURL) ?? fallbacks.first)
+                ? (resolvedLocalThumbnailURL ?? deArrowThumbnailURL
+                    ?? (highRes ? video.maxResThumbnailURL : video.thumbnailURL) ?? fallbacks.first)
                 : (thumbnailFallbackIndex < fallbacks.count ? fallbacks[thumbnailFallbackIndex] : nil)
             // GeometryReader gives the actual on-screen thumbnail size so the
             // decode can be bucketed to the display instead of the 1080px cap.
@@ -897,6 +990,148 @@ public struct VideoCardView: View {
             .foregroundStyle(DesignTokens.Brand.accentOnMedia)
             .padding(8)
             .accessibilityLabel(Text("Saved to Watch Later", bundle: .module))
+    }
+}
+
+// MARK: - DeArrowLocalOverrideEditorView (V2)
+//
+// Sheet behind the card menu's "Custom Title…" / "Custom Thumbnail…" items.
+// Edits both fields of the video's local override (seeded from `existing`);
+// the menu mode only picks which field receives initial focus. Saving writes
+// through `DeArrowLocalOverrideStore` (pure normalization there decides the
+// stored value; saving two empty fields clears the override), then `onSave`
+// lets the card refresh its cached display strings. An invalid thumbnail URL
+// keeps the sheet open with an inline error instead of saving nothing silently.
+
+private struct DeArrowLocalOverrideEditorView: View {
+    private enum Field: Hashable {
+        case title
+        case thumbnail
+    }
+
+    let video: Video
+    let mode: DeArrowLocalOverrideEditorMode
+    let existing: DeArrowLocalOverride?
+    var onSave: () -> Void = {}
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var titleText: String
+    @State private var thumbnailURLText: String
+    @State private var showInvalidThumbnailURL = false
+    @FocusState private var focusedField: Field?
+
+    init(
+        video: Video,
+        mode: DeArrowLocalOverrideEditorMode,
+        existing: DeArrowLocalOverride?,
+        onSave: @escaping () -> Void = {}
+    ) {
+        self.video = video
+        self.mode = mode
+        self.existing = existing
+        self.onSave = onSave
+        _titleText = State(initialValue: existing?.title ?? "")
+        _thumbnailURLText = State(initialValue: existing?.thumbnailURL?.absoluteString ?? "")
+    }
+
+    /// A non-empty thumbnail field that does not normalize to an http/https
+    /// URL with a host blocks saving (with an inline error) rather than being
+    /// silently dropped.
+    private var thumbnailURLIsInvalid: Bool {
+        !thumbnailURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && DeArrowLocalOverride.thumbnailURL(fromString: thumbnailURLText) == nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Custom Title") {
+                    TextField("Custom title", text: $titleText)
+                        .focused($focusedField, equals: .title)
+                        .accessibilityLabel(Text("Custom title"))
+                        .accessibilityIdentifier("dearrow.local.titleField")
+                }
+                Section("Custom Thumbnail") {
+                    TextField("Thumbnail URL", text: $thumbnailURLText)
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                        #endif
+                        .focused($focusedField, equals: .thumbnail)
+                        .accessibilityLabel(Text("Thumbnail URL"))
+                        .accessibilityIdentifier("dearrow.local.thumbnailURLField")
+                    if thumbnailURLIsInvalid || showInvalidThumbnailURL {
+                        Text("Enter a valid http or https image URL, or leave this empty.")
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    Text(
+                        "Saved only on this device. Leave both fields empty and save to remove the customizations for this video."
+                    )
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.secondary)
+                }
+                if existing != nil {
+                    Section {
+                        Button(role: .destructive) {
+                            DeArrowLocalOverrideStore.shared.remove(for: video.id)
+                            onSave()
+                            dismiss()
+                        } label: {
+                            Text("Remove customizations")
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                        .accessibilityIdentifier("dearrow.local.removeButton")
+                    }
+                }
+            }
+            .navigationTitle("Custom Title & Thumbnail")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                        .accessibilityIdentifier("dearrow.local.saveButton")
+                }
+            }
+        }
+        .accessibilityIdentifier("dearrow.local.editor")
+        .onAppear {
+            focusedField = mode == .title ? .title : .thumbnail
+        }
+    }
+
+    private func save() {
+        if thumbnailURLIsInvalid {
+            showInvalidThumbnailURL = true
+            focusedField = .thumbnail
+            return
+        }
+        showInvalidThumbnailURL = false
+        // Pure editor→store mapping lives in Core (`make` + `set`): both fields
+        // empty removes any existing override for this video.
+        if let override = DeArrowLocalOverride.make(
+            videoId: video.id, titleText: titleText, thumbnailURLText: thumbnailURLText)
+        {
+            DeArrowLocalOverrideStore.shared.set(
+                videoId: override.videoId, title: override.title,
+                thumbnailURL: override.thumbnailURL, now: override.updatedAt)
+        } else {
+            DeArrowLocalOverrideStore.shared.remove(for: video.id)
+        }
+        onSave()
+        dismiss()
     }
 }
 
