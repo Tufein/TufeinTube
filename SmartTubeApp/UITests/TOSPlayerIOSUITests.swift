@@ -683,11 +683,18 @@ final class TOSPlayerIOSUITests: XCTestCase {
     /// PiP, so the expected outcome here is the mini-player fallback; on a
     /// PiP-capable device the primary outcome is `tosPlayer.pipButton`
     /// reporting accessibility value "Active". EITHER outcome passes.
-    /// Expand-back is intentionally not exercised here: the expand identifier
-    /// (`tosPlayer.miniPlayer.expandButton`) is not used anywhere in this
-    /// file yet; the tap-to-expand round-trip is covered for AVPlayer in
-    /// PlayerAndMiniPlayerUITests, and a PiP-active outcome restores via
-    /// the system PiP window, which the simulator cannot exercise.
+    /// Expand-back runs only in the mini-fallback branch, using this
+    /// file's existing button idiom (`app.buttons[...]`, as for the back
+    /// and close buttons above): tap `tosPlayer.miniPlayer.expandButton`
+    /// back to fullscreen (`tosPlayer.stateLabel`), then minimize again
+    /// via `tosPlayer.backButton`. A PiP-active outcome restores via the
+    /// system PiP window, which the simulator cannot exercise.
+    ///
+    /// W9 (TUFEIN-W9-ROADMAP §1): a successful swipe-down release also
+    /// lands the user on the Home tab — pop-up or mini fallback — so once
+    /// the mini fallback exists this asserts `tab.home` reports selected
+    /// and the Home feed (`home.chipBar`) is visible at the same time,
+    /// before the restore round-trip above.
     func testTOSPlayerSwipeDownMinimizesToMiniPlayer() throws {
         launchApp()
         guard let cards = waitForVideoCards() else {
@@ -717,6 +724,57 @@ final class TOSPlayerIOSUITests: XCTestCase {
             "Neither PiP pop-up active (tosPlayer.pipButton value 'Active') nor mini-player fallback "
                 + "(tosPlayer.miniPlayerBar) appeared after swipe-down — W8 pop-up-first swipe-down did not minimize the TOS player"
         )
+
+        let miniBar = app.descendants(matching: .any)
+            .matching(identifier: "tosPlayer.miniPlayerBar").firstMatch
+        if miniBar.exists {
+            let homeTab = app.descendants(matching: .any)["tab.home"].firstMatch
+            let homeSelected = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "selected == true"), object: homeTab)
+            XCTAssertEqual(
+                XCTWaiter().wait(for: [homeSelected], timeout: 5), .completed,
+                "tab.home must be selected after swipe-down minimized to the mini-player fallback — "
+                    + "W9 requires landing on Home while the pop-up/mini keeps playing")
+            let chipBar = app.scrollViews["home.chipBar"]
+            XCTAssertTrue(
+                chipBar.waitForExistence(timeout: 5),
+                "home.chipBar should be visible on the Home tab while tosPlayer.miniPlayerBar is showing")
+            XCTAssertTrue(
+                miniBar.exists,
+                "tosPlayer.miniPlayerBar must still exist while the Home tab is selected")
+
+            let expandButton = app.buttons["tosPlayer.miniPlayer.expandButton"]
+            XCTAssertTrue(
+                expandButton.waitForExistence(timeout: 5),
+                "tosPlayer.miniPlayer.expandButton not found")
+            expandButton.tap()
+            let stateLabel = app.descendants(matching: .any)
+                .matching(identifier: "tosPlayer.stateLabel").firstMatch
+            XCTAssertTrue(
+                stateLabel.waitForExistence(timeout: 5),
+                "tosPlayer.stateLabel should reappear after tapping expand on the mini-player")
+
+            // Minimize again via the back button (the
+            // testTOSPlayerIOSStopsOnClose idiom). Controls may already be
+            // shown after expand or may have auto-hidden — accept either:
+            // wait hittable first, and only tap the surface to reveal them
+            // (see the tap-to-show-controls test) if they are not.
+            let backButton = app.buttons["tosPlayer.backButton"]
+            var backHittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: backButton)
+            if XCTWaiter().wait(for: [backHittable], timeout: 2) != .completed {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                backHittable = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "hittable == true"), object: backButton)
+                XCTAssertEqual(
+                    XCTWaiter().wait(for: [backHittable], timeout: 5), .completed,
+                    "tosPlayer.backButton must become hittable after tapping the player surface")
+            }
+            backButton.tap()
+            XCTAssertTrue(
+                miniBar.waitForExistence(timeout: 5),
+                "tosPlayer.miniPlayerBar should reappear after minimizing the restored player via the back button")
+        }
     }
 }
 #endif  // os(iOS)

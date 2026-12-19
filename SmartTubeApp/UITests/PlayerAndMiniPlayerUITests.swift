@@ -558,6 +558,17 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
     /// testTappingMiniPlayerExpandsToFullScreen); a PiP-active outcome
     /// restores via the system PiP window, which the simulator cannot
     /// exercise.
+    ///
+    /// W9 (TUFEIN-W9-ROADMAP §1): a successful swipe-down release also
+    /// lands the user on the Home tab — pop-up started or mini fallback,
+    /// the Home tab is selected so the user can immediately pick the next
+    /// video while playback continues. On the simulator the honest path
+    /// is the mini fallback, so once `miniPlayer.bar` exists this asserts
+    /// `tab.home` reports selected and the Home feed (`home.chipBar`,
+    /// already used above) is visible at the same time. Restore then
+    /// follows the existing idioms: tap the mini bar back to fullscreen
+    /// (`player.titleLabel`), then minimize via the back button and
+    /// confirm the mini bar returns.
     func testSwipeDownMinimizesToMiniPlayer() throws {
         try XCTSkipIf(Self.skipAllTests, Self.skipReason)
         try openPlayerFromHome()
@@ -573,10 +584,30 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
                 + "(miniPlayer.bar) appeared after swipe-down — W8 pop-up-first swipe-down did not minimize the AVPlayer"
         )
         if miniPlayerBar.exists {
+            let homeTab = app.descendants(matching: .any)["tab.home"].firstMatch
+            let homeSelected = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "selected == true"), object: homeTab)
+            XCTAssertEqual(
+                XCTWaiter().wait(for: [homeSelected], timeout: 5), .completed,
+                "tab.home must be selected after swipe-down minimized to the mini-player fallback — "
+                    + "W9 requires landing on Home while the pop-up/mini keeps playing")
+            let chipBar = app.scrollViews["home.chipBar"]
+            XCTAssertTrue(
+                chipBar.waitForExistence(timeout: 5),
+                "home.chipBar should be visible on the Home tab while miniPlayer.bar is showing")
+            XCTAssertTrue(
+                miniPlayerBar.exists,
+                "miniPlayer.bar must still exist while the Home tab is selected")
+
             miniPlayerBar.tap()
             XCTAssertTrue(
                 playerTitle.waitForExistence(timeout: 5),
                 "player.titleLabel should reappear after tapping the mini-player bar")
+
+            minimizePlayer()
+            XCTAssertTrue(
+                miniPlayerBar.waitForExistence(timeout: 5),
+                "miniPlayer.bar should reappear after minimizing the restored player via the back button")
         }
     }
 
