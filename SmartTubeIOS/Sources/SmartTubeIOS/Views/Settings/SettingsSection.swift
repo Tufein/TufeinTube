@@ -169,7 +169,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
             return [
                 "Version", "License", "Diagnostics", "Privacy Policy", "Replay Onboarding", "Export Settings",
                 "Import Settings", "Disable Analytics & Crash Reporting", "TufeinTube on GitHub",
-                "SmartTubeIOS (upstream)", "Send Diagnostic Report", "Reset All Settings",
+                "SmartTubeIOS (upstream)", "Send Diagnostic Report", "Check for Updates", "Reset All Settings",
             ]
         }
     }

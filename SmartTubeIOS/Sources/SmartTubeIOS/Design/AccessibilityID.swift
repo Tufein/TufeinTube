@@ -124,6 +124,9 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let disableAnalyticsToggle = "settings.disableAnalyticsToggle"
         public static let sendDiagnosticReportButton = "settings.sendDiagnosticReportButton"
         public static let resetAllButton = "settings.resetAllButton"
+        public static let checkForUpdatesButton = "settings.checkForUpdatesButton"
+        public static let openReleaseButton = "settings.openReleaseButton"
+        public static let retryUpdateCheckButton = "settings.retryUpdateCheckButton"
 
         public static func sponsorBlockCategory(_ rawValue: String) -> String {
             "settings.sponsorBlock.\(rawValue)"

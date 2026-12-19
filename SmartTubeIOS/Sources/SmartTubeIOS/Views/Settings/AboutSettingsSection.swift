@@ -170,7 +170,7 @@ struct AboutSettingsSection: View {
             }
             .disabled(updateChecker.isChecking)
             // Literal flagged for AccessibilityID registration on integration.
-            .accessibilityIdentifier("settings.checkForUpdatesButton")
+            .accessibilityIdentifier(AccessibilityID.Settings.checkForUpdatesButton)
 
             switch updateChecker.state {
             case .idle:
@@ -196,7 +196,7 @@ struct AboutSettingsSection: View {
                     Label("Open Release", systemImage: "arrow.up.forward.square")
                 }
                 // Literal flagged for AccessibilityID registration on integration.
-                .accessibilityIdentifier("settings.openReleaseButton")
+                .accessibilityIdentifier(AccessibilityID.Settings.openReleaseButton)
                 Text("TufeinTube is sideloaded, so the update is installed manually from the release page.")
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
@@ -210,7 +210,7 @@ struct AboutSettingsSection: View {
                     Label("Try Again", systemImage: "arrow.clockwise")
                 }
                 // Literal flagged for AccessibilityID registration on integration.
-                .accessibilityIdentifier("settings.retryUpdateCheckButton")
+                .accessibilityIdentifier(AccessibilityID.Settings.retryUpdateCheckButton)
             }
         }
     }
