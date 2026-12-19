@@ -166,9 +166,11 @@ struct TOSWatchPageView: View {
 
     // Formerly `Color(red: 0.024, green: 0.031, blue: 0.051)` / mint literals —
     // exactly `AppTheme.dark.backgroundHex` (0x06080D) and
-    // `DesignTokens.Brand.accentOnMediaHex` (0x5EEBD4), so dark appearance is
-    // unchanged while light/OLED themes resolve correctly.
-    private let mint = DesignTokens.Brand.accentOnMedia
+    // `DesignTokens.Brand.accentOnMediaHex` (0x5EEBD4). Every mint use here
+    // sits on an app surface (watch-page background / material capsules), so
+    // resolve the theme-aware `AppTheme.brandAccent`: identical mint in
+    // dark/OLED (dark appearance unchanged), darker AA teal in light.
+    private var mint: Color { appTheme.brandAccent }
 
     var body: some View {
         ScrollView {
@@ -349,9 +351,9 @@ struct TOSWatchPageView: View {
         .foregroundStyle(DesignTokens.Overlay.onMediaText)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(Color(red: 0.93, green: 0.08, blue: 0.16), in: Capsule())
+        .background(DesignTokens.Brand.liveBadge, in: Capsule())
         .overlay(Capsule().strokeBorder(DesignTokens.Overlay.onMediaText(opacity: 0.25), lineWidth: 0.8))
-        .shadow(color: Color.red.opacity(0.35), radius: 5, y: 1)
+        .shadow(color: DesignTokens.Brand.liveBadge.opacity(0.35), radius: 5, y: 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Live now")
         .accessibilityIdentifier(AccessibilityID.WatchPage.liveBadge)
@@ -367,11 +369,13 @@ struct TOSWatchPageView: View {
                 .font(DesignTokens.Typography.caption2.weight(.heavy))
                 .tracking(0.5)
         }
-        .foregroundStyle(Color.yellow)
+        // App-surface badge, so the theme-aware warning token (dark gold in
+        // dark/OLED, AA brown in light) instead of raw system yellow.
+        .foregroundStyle(appTheme.warning)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(Color.yellow.opacity(0.14), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.yellow.opacity(0.35), lineWidth: 0.8))
+        .background(appTheme.warning.opacity(0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder(appTheme.warning.opacity(0.35), lineWidth: 0.8))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Upcoming")
         .accessibilityIdentifier(AccessibilityID.WatchPage.upcomingBadge)
@@ -703,7 +707,7 @@ struct TOSWatchPageView: View {
                         HStack(spacing: 8) {
                             Text("Couldn't load more comments.")
                                 .font(DesignTokens.Typography.caption)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(appTheme.error)
                                 .accessibilityIdentifier(AccessibilityID.Comments.watchPageLoadMoreError)
                             Button {
                                 vm.loadMoreComments()
@@ -937,7 +941,7 @@ private extension TOSWatchPageView {
             if let errorMessage, !errorMessage.isEmpty {
                 Text(errorMessage)
                     .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(appTheme.error)
                     .accessibilityIdentifier(errorID)
             }
         }
@@ -1255,7 +1259,7 @@ private extension TOSWatchPageView {
                 .font(DesignTokens.Typography.captionSemibold)
                 .monospacedDigit()
                 .foregroundStyle(.primary)
-            Circle().fill(Color(red: 1.0, green: 0.27, blue: 0.23)).frame(width: 7, height: 7)
+            Circle().fill(DesignTokens.Brand.dislikeAccent).frame(width: 7, height: 7)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
@@ -1276,7 +1280,7 @@ private extension TOSWatchPageView {
                     .fill(mint)
                     .frame(width: geo.size.width * CGFloat(likeFraction))
                 Rectangle()
-                    .fill(Color(red: 1.0, green: 0.27, blue: 0.23))
+                    .fill(DesignTokens.Brand.dislikeAccent)
             }
         }
         .frame(height: 3)

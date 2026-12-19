@@ -235,7 +235,10 @@ struct TOSStatsOverlay: View {
             ForEach(stats.displayRows, id: \.label) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.label)
-                        .foregroundStyle(DesignTokens.Overlay.onMediaText(opacity: 0.55))
+                        // 0.55 secondary-on-media tier (pre-token value, now centralized).
+                        .foregroundStyle(
+                            DesignTokens.Overlay.onMediaText(opacity: DesignTokens.Overlay.iconBadgeOpacity)
+                        )
                         .frame(minWidth: 132, alignment: .leading)
                     Text(row.value)
                         .foregroundStyle(DesignTokens.Overlay.onMediaText)
@@ -247,7 +250,8 @@ struct TOSStatsOverlay: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.72))
+        // 0.72 badge-scrim tier (pre-token value, now centralized).
+        .background(DesignTokens.Overlay.mediaScrim(opacity: DesignTokens.Overlay.badgeOpacity))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding(.leading, 16)
         .padding(.top, topPadding)

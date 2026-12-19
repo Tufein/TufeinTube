@@ -277,8 +277,36 @@ public enum DesignTokens {
         public static var brandBadge: Font { .system(.caption2, design: .rounded).weight(.heavy) }
         /// Channel page title: title2 semibold.
         public static var channelTitle: Font { .title2.weight(.semibold) }
+        /// Plain title2 (22pt at `.large`).
+        public static var title2: Font { .title2 }
+        /// Title2 semibold (22pt at `.large`): the generic role behind
+        /// `channelTitle`, for title2 headings that are not channel names.
+        public static var title2Semibold: Font { .title2.weight(.semibold) }
         /// Media duration badge: caption2 monospaced digits semibold.
         public static var durationBadge: Font { .caption2.monospacedDigit().weight(.semibold) }
+        /// Unscaled caption-cue base size: 17pt at `.large` (36pt on tvOS).
+        /// `CaptionCueView` feeds this through `@ScaledMetric(relativeTo: .body)`
+        /// (unchanged at `.large`) and then the user's caption-size setting.
+        public static let captionCueBaseSize: CGFloat = {
+            #if os(tvOS)
+            36
+            #else
+            17
+            #endif
+        }()
+        /// Top-bar glyph base size (15pt at `.large`, relative to body) for the
+        /// TOS player's `@ScaledMetric` icon buttons.
+        public static let topBarGlyphBasePointSize: CGFloat = 15
+        /// Caption-cue font at an explicit size. Callers pass the
+        /// `@ScaledMetric`-scaled base through `CaptionStylePreference.fontSize(base:)`
+        /// so the user's Small/Medium/Large caption setting still applies.
+        public static func captionCue(size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+            .system(size: size, weight: weight)
+        }
+        /// SF Symbol glyph font at an explicit (typically `@ScaledMetric`) size.
+        public static func glyph(size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+            .system(size: size, weight: weight)
+        }
 
         // MARK: Pure scaling helpers (rendering still uses the fonts above /
         // @ScaledMetric; these exist so token tests can pin the invariants).
@@ -362,8 +390,18 @@ public enum DesignTokens {
         public static let selectedChipTextHex: UInt32 = 0x080D17
         public static let progressGradientStartHex: UInt32 = 0xFF0038
         public static let progressGradientEndHex: UInt32 = 0x5EEBD4
+        /// "Live" badge fill (white text on top). Formerly an inline
+        /// `Color(red: 0.93, green: 0.08, blue: 0.16)` in the TOS watch page;
+        /// snapped to the nearest 8-bit hex so the badge is theme-independent.
+        public static let liveBadgeHex: UInt32 = 0xED1429
+        /// Return YouTube Dislike "dislikes" data color (paired with the mint
+        /// likes segment). Formerly an inline
+        /// `Color(red: 1.0, green: 0.27, blue: 0.23)`; snapped to 8-bit hex.
+        public static let dislikeAccentHex: UInt32 = 0xFF453B
 
         public static var accentOnMedia: Color { Color(hex: accentOnMediaHex) }
+        public static var liveBadge: Color { Color(hex: liveBadgeHex) }
+        public static var dislikeAccent: Color { Color(hex: dislikeAccentHex) }
         public static var playCapsuleGradientStart: Color { Color(hex: playCapsuleGradientStartHex) }
         public static var playCapsuleGradientEnd: Color { Color(hex: playCapsuleGradientEndHex) }
         public static var selectedChipGradientStart: Color { Color(hex: selectedChipGradientStartHex) }
@@ -395,6 +433,10 @@ public enum DesignTokens {
     public enum Overlay {
         public static let onMediaTextHex: UInt32 = 0xFFFFFF
         public static let scrimHex: UInt32 = 0x000000
+        /// Warning glyph color *on media* (system yellow): always light,
+        /// because the backdrop is a dark scrim in every theme — unlike
+        /// `AppTheme.warning`, which is tuned for app surfaces.
+        public static let warningOnMediaHex: UInt32 = 0xFFFF00
         public static let gradientMidOpacity: Double = 0.45
         public static let gradientEndOpacity: Double = 0.88
         public static let secondaryTextOpacity: Double = 0.72
@@ -405,6 +447,7 @@ public enum DesignTokens {
         public static let mediaShadowOpacity: Double = 0.35
 
         public static var onMediaText: Color { Color(hex: onMediaTextHex) }
+        public static var warningOnMedia: Color { Color(hex: warningOnMediaHex) }
         public static var mediaShadow: Color { Color.black.opacity(mediaShadowOpacity) }
         public static var mediaGradientColors: [Color] {
             [Color.clear, mediaScrim(opacity: gradientMidOpacity), mediaScrim(opacity: gradientEndOpacity)]

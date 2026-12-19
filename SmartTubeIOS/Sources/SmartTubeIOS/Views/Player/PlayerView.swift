@@ -24,6 +24,9 @@ public struct PlayerView: View {
     #endif
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.dismiss) var dismiss
+    /// Reduce Motion: overlay animations route through `DesignTokens.Motion`
+    /// with this value (see `overlayStack` in PlayerView+Overlays).
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(SettingsStore.self) var store
     @Environment(AuthService.self) var authService
     #if os(macOS)

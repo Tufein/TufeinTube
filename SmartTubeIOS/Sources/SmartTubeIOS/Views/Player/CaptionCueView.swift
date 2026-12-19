@@ -13,16 +13,15 @@ public struct CaptionCueView: View {
     public let text: String
     public let style: AppSettings.CaptionStylePreference
 
-    private var baseFontSize: Double {
-        #if os(tvOS)
-        36
-        #else
-        17
-        #endif
-    }
+    /// Dynamic Type-scaled caption base (17pt at `.large`, 36pt on tvOS):
+    /// equal to the pre-token fixed base at `.large`, growing at larger
+    /// accessibility sizes. The user's Small/Medium/Large caption setting
+    /// still applies on top via `style.fontSize(base:)`.
+    @ScaledMetric(relativeTo: .body) private var scaledBaseFontSize: CGFloat =
+        DesignTokens.Typography.captionCueBaseSize
 
     private var fontSize: CGFloat {
-        CGFloat(style.fontSize(base: baseFontSize))
+        CGFloat(style.fontSize(base: Double(scaledBaseFontSize)))
     }
 
     private var textHorizontalPadding: CGFloat {
@@ -56,12 +55,14 @@ public struct CaptionCueView: View {
 
     public var body: some View {
         Text(text)
-            // Intentionally not a Typography token: the size is user-configurable
-            // (`style.fontSize(base:)`, scaled from a 17pt/36pt platform base), so
-            // a fixed Dynamic-Type role would break the caption-size setting. A
-            // `DesignTokens.Typography.captionCue(size:weight:)` token is the
-            // follow-up (reported, UX-01). Colors are on-media scrims (UX-01).
-            .font(.system(size: fontSize, weight: style.highContrast ? .bold : .semibold))
+            // `captionCue(size:weight:)` token (UX-01): the size is the
+            // @ScaledMetric base above scaled by the user's caption-size
+            // setting, so a fixed Dynamic-Type role would break that setting.
+            // Colors are on-media scrims (UX-01).
+            .font(
+                DesignTokens.Typography.captionCue(
+                    size: fontSize, weight: style.highContrast ? .bold : .semibold)
+            )
             .foregroundStyle(DesignTokens.Overlay.onMediaText)
             .multilineTextAlignment(.center)
             .padding(.horizontal, textHorizontalPadding)

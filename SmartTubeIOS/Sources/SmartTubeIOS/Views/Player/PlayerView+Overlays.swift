@@ -37,45 +37,63 @@ extension PlayerView {
     /// Consolidating them here caps the 8-branch ModifiedContent type tree in a single
     /// compiled function, reducing __swift5_typeref size in the binary.
     @ViewBuilder var overlayStack: some View {
+        // Reduce Motion collapses the slide-up to a plain opacity fade and
+        // nils the animation (DesignTokens.Motion); identifiers unchanged.
         if showMoreMenu {
             moreMenuOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showMoreMenu)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showMoreMenu)
         }
         if showSpeedPicker {
             speedPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showSpeedPicker)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showSpeedPicker)
         }
         if showQualityPicker {
             qualityPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showQualityPicker)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showQualityPicker)
         }
         if showCaptionPicker {
             captionPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showCaptionPicker)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showCaptionPicker)
         }
         if showAudioTrackPicker {
             audioTrackPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showAudioTrackPicker)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showAudioTrackPicker)
         }
         if showSleepTimerPicker {
             sleepTimerPickerOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showSleepTimerPicker)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showSleepTimerPicker)
         }
         if showDescriptionSheet {
             descriptionOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showDescriptionSheet)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showDescriptionSheet)
         }
         if showCommentsSheet {
             commentsOverlay
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.easeOut(duration: 0.2), value: showCommentsSheet)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .animation(
+                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                    value: showCommentsSheet)
         }
     }
 

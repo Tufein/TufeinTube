@@ -119,7 +119,8 @@ public struct TOSPlayerView: View {
     /// Dynamic Type-adaptive glyph size for the top-bar icon buttons (UX-06).
     /// Equals 15pt at the default (Large) content size; the pill/circle
     /// backgrounds keep their size via the 44pt transparent hit frames.
-    @ScaledMetric(relativeTo: .body) private var topBarGlyphSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .body) private var topBarGlyphSize: CGFloat =
+        DesignTokens.Typography.topBarGlyphBasePointSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -795,7 +796,7 @@ public struct TOSPlayerView: View {
                     tosState.minimize()
                 } label: {
                     Image(systemName: AppSymbol.chevronLeft)
-                        .font(.system(size: topBarGlyphSize, weight: .semibold))
+                        .font(DesignTokens.Typography.glyph(size: topBarGlyphSize, weight: .semibold))
                         .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(8)
                         .background(.ultraThinMaterial, in: Circle())
@@ -824,7 +825,7 @@ public struct TOSPlayerView: View {
                         vm.togglePictureInPicture()
                     } label: {
                         Image(systemName: vm.isPictureInPictureActive ? AppSymbol.pipExit : AppSymbol.pipEnter)
-                            .font(.system(size: topBarGlyphSize, weight: .semibold))
+                            .font(DesignTokens.Typography.glyph(size: topBarGlyphSize, weight: .semibold))
                             .foregroundStyle(DesignTokens.Overlay.onMediaText)
                             .padding(8)
                             .background(.ultraThinMaterial, in: Circle())
@@ -861,7 +862,7 @@ public struct TOSPlayerView: View {
                     isLandscapeLocked.toggle()
                 } label: {
                     Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
-                        .font(.system(size: topBarGlyphSize, weight: .semibold))
+                        .font(DesignTokens.Typography.glyph(size: topBarGlyphSize, weight: .semibold))
                         .foregroundStyle(DesignTokens.Overlay.onMediaText)
                         .padding(8)
                         .background(.ultraThinMaterial, in: Circle())
@@ -935,7 +936,7 @@ public struct TOSPlayerView: View {
             .accessibilityIdentifier(AccessibilityID.TOSPlayer.speedMenuCustomRow)
         } label: {
             Text(speedLabel(for: vm.settings.playbackSpeed))
-                .font(.system(size: topBarGlyphSize, weight: .semibold))
+                .font(DesignTokens.Typography.glyph(size: topBarGlyphSize, weight: .semibold))
                 .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -965,8 +966,10 @@ public struct TOSPlayerView: View {
                 .ignoresSafeArea()
             VStack(spacing: 12) {
                 Image(systemName: AppSymbol.warning)
-                    .font(.title2)
-                    .foregroundStyle(.yellow)
+                    .font(DesignTokens.Typography.title2)
+                    // On-media warning yellow over the dark scrim below, not the
+                    // app-surface `AppTheme.warning` (a dark brown in light theme).
+                    .foregroundStyle(DesignTokens.Overlay.warningOnMedia)
                 Text(message)
                     .font(DesignTokens.Typography.callout)
                     .foregroundStyle(DesignTokens.Overlay.onMediaText)
@@ -1119,7 +1122,7 @@ public struct TOSPlayerView: View {
             .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuPlaybackStatsRow)
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: topBarGlyphSize, weight: .semibold))
+                .font(DesignTokens.Typography.glyph(size: topBarGlyphSize, weight: .semibold))
                 .foregroundStyle(DesignTokens.Overlay.onMediaText)
                 .padding(8)
                 .background(.ultraThinMaterial, in: Circle())
