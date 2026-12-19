@@ -972,7 +972,8 @@ extension PlayerView {
                 pip?.canStartPictureInPictureAutomaticallyFromInline = true
                 let delegate = PiPDelegate(
                     onActiveChange: { active in isPiPActive = active },
-                    onDidStart: { vm.updateNowPlayingInfo() }
+                    onDidStart: { vm.updateNowPlayingInfo() },
+                    onRestore: { playerState.expand() }
                 )
                 pip?.delegate = delegate
                 pipDelegate = delegate

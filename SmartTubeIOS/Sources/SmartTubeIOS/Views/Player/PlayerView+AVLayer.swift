@@ -105,10 +105,15 @@ struct PlayerAVLayerView: UIViewRepresentable {
 final class PiPDelegate: NSObject, AVPictureInPictureControllerDelegate {
     private let onActiveChange: (Bool) -> Void
     private let onDidStart: (() -> Void)?
+    private let onRestore: (() -> Void)?
 
-    init(onActiveChange: @escaping (Bool) -> Void, onDidStart: (() -> Void)? = nil) {
+    init(
+        onActiveChange: @escaping (Bool) -> Void, onDidStart: (() -> Void)? = nil,
+        onRestore: (() -> Void)? = nil
+    ) {
         self.onActiveChange = onActiveChange
         self.onDidStart = onDidStart
+        self.onRestore = onRestore
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
@@ -128,6 +133,10 @@ final class PiPDelegate: NSObject, AVPictureInPictureControllerDelegate {
         _ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
+        // W9: if the pop-up was started from a swipe-down minimize, expand
+        // back to fullscreen first so tap-to-restore lands on the player,
+        // not the mini bar. No-op when already fullscreen.
+        onRestore?()
         // The AVPlayerLayer is always present and visible in PlayerView, so the
         // UI is immediately ready. Calling completionHandler(true) right away
         // lets AVKit animate the video seamlessly back into the layer.

@@ -385,6 +385,10 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         MainActor.assumeIsolated {
             self.restoreWebViewInline()
             self.resumeInlinePlaybackIfNeeded()
+            // W9: after swipe-down minimized the player to start the pop-up,
+            // tap-to-restore must land back on fullscreen (store policy
+            // decides mini→fullScreen; hidden stays hidden).
+            TOSPlayerStateStore.active?.restoreFromPictureInPicture()
         }
         completionHandler(true)
     }

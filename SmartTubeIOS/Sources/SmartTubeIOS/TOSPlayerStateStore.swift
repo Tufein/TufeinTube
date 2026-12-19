@@ -159,6 +159,11 @@ public final class TOSPlayerStateStore {
     /// could exist in theory (tests / multi-window), but in practice the app
     /// has a single one in the environment.
     fileprivate static var activeStore: TOSPlayerStateStore?
+
+    /// The store of the currently playing TOS session (set on `play()`),
+    /// for the PiP restore delegate in `TOSPlayerViewModel+PictureInPicture`
+    /// to call `restoreFromPictureInPicture()` after transplant-back.
+    static var active: TOSPlayerStateStore? { activeStore }
     private func setActive() { Self.activeStore = self }
     private func setInactive() {
         if Self.activeStore === self { Self.activeStore = nil }
