@@ -3,6 +3,11 @@ import OSLog
 import Observation
 import SmartTubeIOSCore
 
+#if !os(tvOS)
+import SwiftUI
+import UniformTypeIdentifiers
+#endif
+
 #if canImport(Darwin)
 import Darwin
 #endif
@@ -49,6 +54,59 @@ public enum DiagnosticsRedactor {
         return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
     }
 }
+
+// MARK: - WatchHistoryExportFormat / WatchHistoryExportDocument (W11)
+//
+// Export-file format for the Diagnostics "Export Watch History" actions.
+// The pure JSON/CSV builders live in Core (`LocalWatchHistoryExporter`,
+// cross-platform incl. tvOS); only the `FileDocument`/`UTType` glue below
+// is unavailable on tvOS, where the export section is hidden.
+
+public enum WatchHistoryExportFormat: Sendable, CaseIterable {
+    case json
+    case csv
+
+    public var defaultFilename: String { "TufeinTube-Watch-History" }
+}
+
+#if !os(tvOS)
+extension UTType {
+    /// `public.comma-separated-values-text` without assuming a predefined constant.
+    static var watchHistoryCSV: UTType { UTType(filenameExtension: "csv") ?? .plainText }
+}
+
+extension WatchHistoryExportFormat {
+    var contentType: UTType {
+        switch self {
+        case .json: return .json
+        case .csv: return .watchHistoryCSV
+        }
+    }
+}
+
+/// Minimal `FileDocument` carrying ready-built export bytes, mirroring
+/// `SettingsExportDocument` in AboutSettingsSection.
+public struct WatchHistoryExportDocument: FileDocument {
+    public static var readableContentTypes: [UTType] { [.json, .watchHistoryCSV] }
+
+    public var data: Data
+
+    public init(data: Data) {
+        self.data = data
+    }
+
+    public init(configuration: ReadConfiguration) throws {
+        guard let contents = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        data = contents
+    }
+
+    public func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+#endif
 
 // MARK: - DiagnosticsCacheSummary
 
@@ -441,6 +499,38 @@ public final class DiagnosticsService {
             performanceBudgetLines: evaluatePerformanceBudgets(cacheSummary: cacheSummary)
                 .map(\.summaryLine))
         return DiagnosticsReportBuilder.build(snapshot: snapshot)
+    }
+
+    /// Builds a watch-history export payload from explicit `entries`.
+    ///
+    /// Privacy (W11): only called from the explicit Diagnostics export tap
+    /// — never automatically, and no analytics event is emitted. The payload
+    /// contains only the allowlisted local-history fields built by the pure
+    /// Core `LocalWatchHistoryExporter`; the signed-in account's server
+    /// history is not included and no network request is made.
+    public func watchHistoryExportData(
+        format: WatchHistoryExportFormat,
+        entries: [LocalWatchHistoryEntry],
+        exportedAt: Date = Date()
+    ) throws -> Data {
+        switch format {
+        case .json:
+            return try LocalWatchHistoryExporter.jsonData(entries: entries, exportedAt: exportedAt)
+        case .csv:
+            return Data(LocalWatchHistoryExporter.csvString(entries: entries).utf8)
+        }
+    }
+
+    /// Builds an export payload from the shared local watch-history store's
+    /// snapshot, taken at call time (i.e. when the user tapped export).
+    public func watchHistoryExportData(
+        format: WatchHistoryExportFormat,
+        exportedAt: Date = Date()
+    ) throws -> Data {
+        try watchHistoryExportData(
+            format: format,
+            entries: LocalWatchHistoryStore.shared.exportSnapshot(),
+            exportedAt: exportedAt)
     }
 
     /// Clears all app caches through their owning APIs (memory + disk) so

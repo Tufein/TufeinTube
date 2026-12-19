@@ -1,12 +1,33 @@
 import SmartTubeIOSCore
 import SwiftUI
 
+#if !os(tvOS)
+import UniformTypeIdentifiers
+#endif
+
 // MARK: - DiagnosticsView
 
 struct DiagnosticsView: View {
     @Environment(SettingsStore.self) private var store
     @Environment(\.appTheme) private var theme
     @State private var service = DiagnosticsService()
+
+    // W11 integrator: AccessibilityID.swift is owned by another wave agent;
+    // move these literals into AccessibilityID.Diagnostics on integration.
+    private static let exportHistoryJSONButtonID = "settings.diagnostics.exportHistoryJSONButton"
+    private static let exportHistoryCSVButtonID = "settings.diagnostics.exportHistoryCSVButton"
+
+    #if !os(tvOS)
+    @State private var showHistoryExporter = false
+    @State private var historyExportDocument: WatchHistoryExportDocument?
+    @State private var historyExportContentType: UTType = .json
+    @State private var historyExportFilename = WatchHistoryExportFormat.json.defaultFilename
+    @State private var historyExportError: String?
+    #endif
+
+    private var historyEntries: [LocalWatchHistoryEntry] {
+        LocalWatchHistoryStore.shared.entries
+    }
 
     private var reportInputKey: String {
         "\(service.reportRevision)|\(store.settings.disableAnalytics)|\(store.settings.themeName.rawValue)|\(store.settings.appLockEnabled)"
@@ -110,6 +131,52 @@ struct DiagnosticsView: View {
             }
             #endif
 
+            #if !os(tvOS)
+            Section {
+                if historyEntries.isEmpty {
+                    Text("No local watch history to export yet.")
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    prepareHistoryExport(format: .json)
+                } label: {
+                    Label("Export Watch History as JSON", systemImage: AppSymbol.download)
+                }
+                .disabled(historyEntries.isEmpty)
+                .accessibilityLabel(
+                    historyEntries.isEmpty
+                        ? "Export Watch History as JSON, unavailable because there is no local watch history"
+                        : "Export Watch History as JSON"
+                )
+                .accessibilityIdentifier(Self.exportHistoryJSONButtonID)
+                Button {
+                    prepareHistoryExport(format: .csv)
+                } label: {
+                    Label("Export Watch History as CSV", systemImage: AppSymbol.download)
+                }
+                .disabled(historyEntries.isEmpty)
+                .accessibilityLabel(
+                    historyEntries.isEmpty
+                        ? "Export Watch History as CSV, unavailable because there is no local watch history"
+                        : "Export Watch History as CSV"
+                )
+                .accessibilityIdentifier(Self.exportHistoryCSVButtonID)
+                if let historyExportError {
+                    Text(historyExportError)
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(theme.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } header: {
+                Text("Export Watch History")
+            } footer: {
+                Text(
+                    "Exports only the watch history stored on this device (titles, channels and watch dates). Your YouTube account/server history is not included. Nothing is exported until you tap a format above."
+                )
+            }
+            #endif
+
             Section {
                 Button("Clear Caches", role: .destructive) {
                     Task { await service.clearCaches() }
@@ -129,6 +196,16 @@ struct DiagnosticsView: View {
             }
         }
         .accessibilityIdentifier(AccessibilityID.Diagnostics.view)
+        #if !os(tvOS)
+        .fileExporter(
+            isPresented: $showHistoryExporter,
+            document: historyExportDocument,
+            contentType: historyExportContentType,
+            defaultFilename: historyExportFilename
+        ) { result in
+            handleHistoryExportResult(result)
+        }
+        #endif
         #if os(macOS)
         .formStyle(.grouped)
         #endif
@@ -146,6 +223,32 @@ struct DiagnosticsView: View {
             await service.prepareReport(settings: store.settings)
         }
     }
+
+    #if !os(tvOS)
+    // Privacy (W11): the export payload is built only here, on the explicit
+    // export-button tap, from the current local-history snapshot. No
+    // analytics event is emitted.
+    private func prepareHistoryExport(format: WatchHistoryExportFormat) {
+        historyExportError = nil
+        do {
+            let data = try service.watchHistoryExportData(format: format)
+            historyExportDocument = WatchHistoryExportDocument(data: data)
+            historyExportContentType = format.contentType
+            historyExportFilename = format.defaultFilename
+            showHistoryExporter = true
+        } catch {
+            historyExportError = error.localizedDescription
+        }
+    }
+
+    private func handleHistoryExportResult(_ result: Result<URL, Error>) {
+        if case .failure(let error) = result,
+            (error as? CocoaError)?.code != .userCancelled
+        {
+            historyExportError = error.localizedDescription
+        }
+    }
+    #endif
 }
 
 // MARK: - PerformanceBudgetRow (ENG-04)
