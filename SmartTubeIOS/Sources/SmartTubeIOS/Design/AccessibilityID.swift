@@ -279,6 +279,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
 
     public enum TOSPlayer {
         public static let airPlayButton = "tosPlayer.airPlayButton"
+        public static let videoFitRow = "tosPlayer.moreMenu.videoFitRow"
         public static let speedMenuCustomRow = "tosPlayer.speedMenu.customRow"
         public static let speedEditor = "tosPlayer.speedEditor"
         public static let speedEditorAddField = "tosPlayer.speedEditor.addField"

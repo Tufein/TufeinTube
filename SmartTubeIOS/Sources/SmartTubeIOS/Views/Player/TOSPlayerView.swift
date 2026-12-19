@@ -1288,8 +1288,7 @@ public struct TOSPlayerView: View {
                 Label("Video Fit: \(store.settings.videoFitMode.fillFitLabel)", systemImage: "aspectratio")
             }
             .accessibilityValue(store.settings.videoFitMode.fillFitLabel)
-            // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("tosPlayer.moreMenu.videoFitRow")
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.videoFitRow)
 
             Button {
                 showPlaybackStats.toggle()
