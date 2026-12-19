@@ -36,3 +36,20 @@
 - [ ] Acht scopes geïntegreerd; `just ci` + alle builds groen.
 - [ ] `origin/main` bevat alle W6-commits; tag `v1.2.1` gepusht; GitHub-release live met zip-asset.
 - [ ] iPhone heeft de nieuwste build; roadmapstatussen bijgewerkt.
+
+---
+
+## 4. Uitvoeringsstatus W6 (19 december 2026)
+
+Alle acht agents zijn geïntegreerd op `main`. Integratievondsten: macOS-Search-menu was een no-op (sidebar miste de `navigateToSearch`-receiver) — direct meegefixt (`b055df5`). De definitieve poort (CI + builds + push + release) volgt na i18n — zie §2.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| decompose-tosvm | VM 1994→1488 regels; JS-generatie (513) en embed-factory (62) nieuw, strings hash-identiek | `ecafe30` |
+| decompose-loading | Loading 1645→1238; observers (167→529) incl. reconnect-sectie, AudioOnly hergebruikt observer | `5de80f6` |
+| decompose-controls | Controls 1206→437 + TopBar 199 + Transport 625; 40 identifiers ongewijzigd | `406b7fd` |
+| comments-actions | Parser+UI-gating voor edit/delete/pin uit server-tokens; **geen send-pad** (geen geverifieerde endpointvorm in de codebase — bewust niets verzonnen) | `e6719ad` |
+| player-polish2 | `title2`/`captionCue`-tokens, Reduce Motion op PlayerView-overlays, TOS-surface tokens | `0e87853` |
+| platform-polish2 | macOS Navigation-menu; tvOS-focusrouting kolom-behoudend herschreven + dode Zoekknoppen gerepareerd | `7aac281` + `b055df5` |
+| perf-embed | `tosEmbedReady`-metric + idle-tick-dedupe (Swift-zijdig); JS-interval blijft 250ms (gedocumenteerd) | `f744841` |
+| qa-ui | 6 hermetische UI-smoketests in bestaande bestanden (focus-picker, actievolgorde, iconen, stats, radio) | `be9d7e1` |

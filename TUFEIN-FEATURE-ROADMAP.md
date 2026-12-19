@@ -411,3 +411,18 @@ Zie [`TUFEIN-W5-ROADMAP.md`](TUFEIN-W5-ROADMAP.md) voor planning en status per a
 - **Dead code:** legacy app-struct, Shorts-spike en onbereikbare standby-promotie verwijderd (ADR-0008 gerespecteerd).
 - **Lint:** niet-lengte-overtredingen in tests/BotGuardClient 128+21 → 5 resterend; baseline vernieuwd bij integratie.
 - **i18n:** EN/NL voor W5 in dezelfde ronde; overige talen via `translate_strings.py` (uitkomst in §5 van de W5-roadmap).
+
+
+---
+
+## 15. W6-uitwerkronde — Compleet & gereleaset (19 december 2026)
+
+Zie [`TUFEIN-W6-ROADMAP.md`](TUFEIN-W6-ROADMAP.md) voor planning, status en releaseprocedure.
+
+- **ENG-06 🟡:** TOS-VM 1994→1488, Loading 1645→1238, Controls 1206→437 regels via mechanische splitsingen met identiteitscontroles.
+- **YT-06 🟡:** comment edit/delete/pin-tokens worden defensief geparst en de UI ge-gate; versturen bewust niet geïmplementeerd (geen geverifieerde endpointvorm — niets verzonnen).
+- **UX-01/UX-06:** ontbrekende typografie-tokens toegevoegd; Reduce Motion nu ook op PlayerView-overlays.
+- **UX-07:** macOS Navigation-menu + tvOS-focusrouting gerepareerd (kolom-behoudend, dode Zoekknoppen werken weer).
+- **ENG-04:** TOS-embedlaadtijd meetbaar (`tosEmbedReady`) + idle-tick-dedupe aan Swift-zijde.
+- **S6:** hermetische UI-smoke voor W2–W5-features in bestaande UITest-bestanden.
+- **Release:** push + tag `v1.2.1` + GitHub-release met reproduceerbare zip (zie W6-roadmap §2); `MARKETING_VERSION` blijft maintainer-bump in Xcode UI.

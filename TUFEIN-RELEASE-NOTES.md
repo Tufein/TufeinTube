@@ -1,5 +1,26 @@
 # TufeinTube — release notes
 
+## W6-ronde — Compleet & gereleaset (19 december 2026)
+
+- **Grotere bestanden opgesplitst** zonder gedragsverandering: TOS-speler-VM
+  (1994→1488), playback-loading (1645→1238) en spelercontrols (1206→437 + twee nieuwe
+  bestanden). JS-strings hash-identiek verplaatst.
+- **Comments:** edit/delete/pin-tokens worden uit serverpayloads geparst en de UI
+  toont acties alleen als een token bestaat; versturen volgt zodra een geverifieerde
+  endpointvorm is vastgelegd (bewust niets verzonnen).
+- **Polish:** ontbrekende typografie-tokens, Reduce Motion op alle PlayerView-overlays,
+  macOS Navigation-menu en gerepareerde tvOS-focusrouting (kolom-behoudend).
+- **Embed-laadtijd** is nu een meetbare metric (`tosEmbedReady`); identieke idle-ticks
+  worden Swift-zijdig gededupeerd.
+- **Tests:** hermetische UI-smoke voor focus-mode, actievolgorde, stats-overlay en radio.
+- **Release:** deze ronde wordt gepubliceerd als v1.2.1 (bron-zip + tag). Let op:
+  `MARKETING_VERSION` in het Xcode-project staat nog op upstream 5.6 — de bump naar
+  1.2.1 doet de maintainer in Xcode UI (agents mogen `project.pbxproj` niet bewerken).
+
+---
+
+# TufeinTube — release notes
+
 ## W5-ronde — Optimaliseer alles (18 december 2026)
 
 - **Start:** alleen kritiek werk vóór de eerste interactie; widget/Spotlight/polling
