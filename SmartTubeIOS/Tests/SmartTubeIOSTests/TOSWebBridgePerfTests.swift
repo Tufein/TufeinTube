@@ -48,8 +48,10 @@ struct TOSTickDedupeTests {
 
     @Test("Identical paused/ended/buffering ticks are skipped")
     func identicalIdleTicksSkip() {
-        // Paused (2) is the idle case: the JS poll keeps posting the same
-        // frozen position at 250 ms cadence.
+        // Paused (2) is the idle case: the JS poll runs at 250 ms
+        // cadence, but since W7 identical paused ticks are suppressed
+        // JS-side — this Swift dedupe remains the backstop for any
+        // repeat that still posts (e.g. visible buffering ticks).
         #expect(TOSTickFingerprint.shouldSkip(previous: tickFingerprint(), current: tickFingerprint()))
         #expect(
             TOSTickFingerprint.shouldSkip(
@@ -96,14 +98,44 @@ struct TOSTickDedupeTests {
         #expect(!TOSTickFingerprint.shouldSkip(previous: tickFingerprint(), current: nanTick))
     }
 
-    @Test("JS poll cadence behind the dedupe is the documented 250 ms")
+    @Test("JS poll cadence behind the dedupe is 250 ms, with W7 idle suppression")
     @MainActor
     func jsCadencePinned() {
-        // Pins the analysis the dedupe header documents: if the JS cadence
-        // changes, the idle-cost follow-up in TOSPlayerViewModel+WebBridge
-        // needs revisiting. String check only — no JS is executed.
-        #expect(TOSPlayerStateDetectionJS.stateDetectionJS.contains("setInterval(pollVideo, 250)"))
-        #expect(TOSPlayerStateDetectionJS.stateDetectionJS.contains("postMsg({type: 'tick'"))
+        // Pins the analysis the dedupe header documents, as updated by
+        // W7: the 250 ms interval is unchanged (the poll's side-effect
+        // blocks are calibrated in polls), but identical ticks are no
+        // longer posted while paused/ended/hidden. String check only —
+        // no JS is executed.
+        let js = TOSPlayerStateDetectionJS.stateDetectionJS
+        #expect(js.contains("setInterval(pollVideo, 250)"))
+        #expect(js.contains("postMsg({type: 'tick'"))
+        #expect(js.contains("var suppressIdleTick"))
+        #expect(js.contains("(s === 2 || video.ended || document.hidden)"))
+        #expect(js.contains("s === _lastPostedTickState"))
+        #expect(js.contains("t === _lastPostedTickT"))
+        #expect(js.contains("tickMedia.duration === _lastPostedTickDuration"))
+        #expect(js.contains("tickMedia.live === _lastPostedTickLive"))
+        #expect(js.contains("tickMedia.seekableStart === _lastPostedTickSeekableStart"))
+        #expect(js.contains("tickMedia.seekableEnd === _lastPostedTickSeekableEnd"))
+    }
+
+    @Test("JS suppression never covers stateChange, and visibility resumes posting")
+    @MainActor
+    func jsSuppressionSafetyPinned() {
+        let js = TOSPlayerStateDetectionJS.stateDetectionJS
+        // The tick post is gated; the stateChange post that drives
+        // end-of-video handling in WebBridge is not.
+        #expect(js.contains("if (!suppressIdleTick) {"))
+        #expect(js.contains("postMsg({type: 'stateChange', state: s})"))
+        // Tick payload fields are unchanged by the suppression.
+        #expect(js.contains("duration: tickMedia.duration"))
+        #expect(js.contains("live: tickMedia.live"))
+        #expect(js.contains("seekableStart: tickMedia.seekableStart"))
+        #expect(js.contains("seekableEnd: tickMedia.seekableEnd"))
+        // Resume reuses the existing visibilitychange→visible handler:
+        // `_hasPostedTick = false` appears at declaration and in that
+        // handler (split count is occurrences + 1).
+        #expect(js.components(separatedBy: "_hasPostedTick = false").count >= 3)
     }
 }
 

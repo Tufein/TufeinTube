@@ -116,8 +116,25 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
         """
 
     /// JavaScript injected at document-end into the YouTube embed page.
-    /// Polls the `<video>` element and relays state via window.__nativeYTCallback
-    /// (saved by webkitHiderJS before window.webkit was hidden).
+    /// Polls the `<video>` element every 250 ms and relays state via
+    /// window.__nativeYTCallback (saved by webkitHiderJS before
+    /// window.webkit was hidden).
+    ///
+    /// W7 idle suppression (JS half of the W6 ENG-04 dedupe in
+    /// `TOSPlayerViewModel+WebBridge`): the 250 ms poll itself keeps
+    /// running — play-retry, auto-unmute, mute tracking and the
+    /// stuck-buffering watchdog are all calibrated in polls — but an
+    /// unchanged tick is no longer posted across the bridge while the
+    /// debounced state is paused (2), the video has ended, or the
+    /// document is hidden. Safe while paused because `currentTime`
+    /// cannot move, so SponsorBlock position reporting loses nothing:
+    /// it only matters once playing resumes, and the next poll then
+    /// posts (playing advances `t`, and the existing
+    /// visibilitychange→visible handler resets the posted-tick
+    /// fingerprint). A state transition, seek, duration arrival or
+    /// live/DVR window change always makes the tick changed, so it
+    /// always posts; `stateChange` — which drives end-of-video
+    /// handling in WebBridge — stays outside the suppression.
     static let stateDetectionJS: String = """
         (function() {
             try {
@@ -151,6 +168,20 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
             var _stuckJogged = false;
             var _stuckReloaded = false;
             var _lastAdvanceT = 0;
+            // W7 idle tick suppression (JS half of the W6 dedupe):
+            // fingerprint of the last tick actually posted. pollVideo
+            // keeps running every 250 ms (the blocks above the tick
+            // post — play-retry, auto-unmute, mute tracking, stuck
+            // watchdog — are calibrated in polls), but an unchanged
+            // tick is not posted across the bridge while paused,
+            // ended or hidden. See the tick site for the safety rules.
+            var _hasPostedTick = false;
+            var _lastPostedTickState = -999;
+            var _lastPostedTickT = -1;
+            var _lastPostedTickDuration = -1;
+            var _lastPostedTickLive = null;
+            var _lastPostedTickSeekableStart = -1;
+            var _lastPostedTickSeekableEnd = -1;
 
             function postMsg(obj) {
                 try {
@@ -271,6 +302,10 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                     // also ensures we don't keep trying to play forever after the page
                     // stabilised in a paused state.
                     _playAttempts = 0;
+                    // W7: resume tick posting immediately on return to
+                    // visible — the next poll posts even if its payload
+                    // still matches the last pre-hide tick.
+                    _hasPostedTick = false;
                     var v = document.querySelector('video');
                     if (v && v.paused) {
                         var p = v.play();
@@ -469,10 +504,41 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 }
 
                 var tickMedia = mediaState(video);
-                postMsg({type: 'tick', t: t, state: s, duration: tickMedia.duration,
-                         live: tickMedia.live,
-                         seekableStart: tickMedia.seekableStart,
-                         seekableEnd: tickMedia.seekableEnd});
+                // W7 idle suppression, after every side-effect block
+                // above (play-retry / auto-unmute / mute / stuck
+                // watchdog all still run each poll): skip posting only
+                // a tick identical to the last posted one while paused
+                // (s === 2, debounced), ended, or hidden. A paused
+                // video's currentTime cannot move, so suppressing its
+                // repeats loses no SponsorBlock position reporting —
+                // that only matters while playing, and playing ticks
+                // are never suppressed here (advancing t makes them
+                // changed; the visibilitychange→visible handler above
+                // also resets _hasPostedTick). A state transition,
+                // seek-while-paused, late duration or sliding live/DVR
+                // window likewise makes the tick changed, so it posts.
+                var tickUnchanged = _hasPostedTick
+                    && s === _lastPostedTickState
+                    && t === _lastPostedTickT
+                    && tickMedia.duration === _lastPostedTickDuration
+                    && tickMedia.live === _lastPostedTickLive
+                    && tickMedia.seekableStart === _lastPostedTickSeekableStart
+                    && tickMedia.seekableEnd === _lastPostedTickSeekableEnd;
+                var suppressIdleTick = tickUnchanged
+                    && (s === 2 || video.ended || document.hidden);
+                if (!suppressIdleTick) {
+                    postMsg({type: 'tick', t: t, state: s, duration: tickMedia.duration,
+                             live: tickMedia.live,
+                             seekableStart: tickMedia.seekableStart,
+                             seekableEnd: tickMedia.seekableEnd});
+                    _hasPostedTick = true;
+                    _lastPostedTickState = s;
+                    _lastPostedTickT = t;
+                    _lastPostedTickDuration = tickMedia.duration;
+                    _lastPostedTickLive = tickMedia.live;
+                    _lastPostedTickSeekableStart = tickMedia.seekableStart;
+                    _lastPostedTickSeekableEnd = tickMedia.seekableEnd;
+                }
 
                 if (s !== _prevState) {
                     _prevState = s;
