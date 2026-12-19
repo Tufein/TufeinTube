@@ -1213,7 +1213,9 @@ public struct TOSPlayerView: View {
             comments: vm.comments.comments,
             isLoading: vm.comments.isLoading,
             onDismiss: { showCommentsSheet = false },
-            accessibilityId: AccessibilityID.TOSPlayer.commentsOverlay
+            accessibilityId: AccessibilityID.TOSPlayer.commentsOverlay,
+            commentsController: vm.comments,
+            videoId: vm.videoId
         )
     }
 

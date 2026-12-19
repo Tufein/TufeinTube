@@ -342,7 +342,9 @@ extension PlayerView {
             onDismiss: { showCommentsSheet = false },
             focusNamespace: commentsOverlayNamespace,
             loadFailed: vm.comments.loadFailed,
-            onRetry: { loadComments() }
+            onRetry: { loadComments() },
+            commentsController: vm.comments,
+            videoId: (vm.playerInfo?.video ?? video).id
         )
         #else
         CommentsOverlayView(
@@ -350,7 +352,9 @@ extension PlayerView {
             isLoading: vm.comments.isLoading,
             onDismiss: { showCommentsSheet = false },
             loadFailed: vm.comments.loadFailed,
-            onRetry: { loadComments() }
+            onRetry: { loadComments() },
+            commentsController: vm.comments,
+            videoId: (vm.playerInfo?.video ?? video).id
         )
         #endif
     }
