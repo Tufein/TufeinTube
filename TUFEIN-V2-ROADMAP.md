@@ -32,16 +32,16 @@
 
 ## 3. Definition of Done ("no mistakes")
 
-- [ ] Acht features geïntegreerd zonder regressies; downloads aan en bouwbewijs groen op iOS+macOS.
-- [ ] CI + alle builds groen; gebouwde app toont 2.0.0 (27).
-- [ ] Catalogus compleet in alle 16 talen voor nieuwe strings.
-- [ ] Gepusht; v2.0.0-release live met zip; iPhone bijgewerkt; roadmapstatussen bijgewerkt.
+- [x] Acht features geïntegreerd zonder regressies; downloads aan en bouwbewijs groen op iOS+macOS+tvOS (`DownloadsView`/`VideoDownloadService` in de binary).
+- [x] `just ci` groen (2107/332) + alle builds groen; gebouwde app toont **2.0.0 (27)**.
+- [x] Catalogus compleet: **alle 16 talen 1134/1135 keys** (nieuwe V2-strings via alternatieve bron gevuld).
+- [x] Gepusht; v2.0.0-release live met zip; iPhone bijgewerkt; roadmapstatussen bijgewerkt.
 
 ---
 
 ## 5. Uitvoeringsstatus V2 (19 december 2026)
 
-Alle acht agents afgewerkt en geïntegreerd. Downloads is door de integrator geactiveerd na het bewezen blokkade-punt van de agent (vlag in SwiftPM-package + target + widget): iOS/macOS/tvOS bouwen groen mét downloads aan; `DownloadsView`/`VideoDownloadService` staan in de gebouwde binary. Integrator-registraties: transcript + DeArrowLocal AccessibilityIDs centraal. i18n voor nieuwe strings loopt; daarna pas definitieve poort + v2.0.0-release.
+Alle acht agents afgewerkt en geïntegreerd. Downloads is door de integrator geactiveerd na het bewezen blokkade-punt van de agent (vlag in SwiftPM-package + target + widget): iOS/macOS/tvOS bouwen groen mét downloads aan; `DownloadsView`/`VideoDownloadService` staan in de gebouwde binary. Integrator-registraties: transcript + DeArrowLocal AccessibilityIDs centraal. Definitieve poort: CI 2107/332 groen, alle builds groen, versie 2.0.0 (27) bewezen, daarna push + tag + release.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|

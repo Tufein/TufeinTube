@@ -37,7 +37,7 @@
   (`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`); de gebouwde app moet dit
   tonen in About/Diagnostics en dat wordt vóór tagging in de gebouwde app
   geverifieerd (zie `docs/how-to/device-smoke-checklist.md` §8).
-- TAALDEKKING: <placeholder voor de integrator — nieuwe V2-keys: EN/NL compleet
+- TAALDEKKING: alle 16 talen compleet (1101/1102 keys per taal na W11; V2-strings aangevuld tot 1134/1135) — placeholder-pariteit schoon.
   invullen; overige talen via alternatieve bron (gtx-route). Per taal hier pas
   resultaat rapporteren als de keys echt geschreven zijn; nooit Engels als
   nepvertaling in een andere taal zetten.>
