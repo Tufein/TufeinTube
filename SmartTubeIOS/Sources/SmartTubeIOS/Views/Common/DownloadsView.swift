@@ -7,14 +7,24 @@ import SwiftUI
 
 /// Shows videos that have been downloaded to the device via VideoDownloadService.
 /// Each row displays the thumbnail, title, channel, duration, file size, and
-/// download date. Tapping a row plays the video from the local file (no network
-/// required). Swipe-to-delete removes both the MP4 and the DownloadStore record.
+/// download date, plus an audio-only badge, a subtitle badge (when a `.vtt`
+/// sidecar was saved) and the source playlist name when applicable. While a
+/// download is active, a section at the top shows its progress — for a
+/// playlist download, the aggregate group header with per-video cancel and
+/// cancel-all. Tapping a row plays the video from the local file (no network
+/// required). Swipe-to-delete removes the media file, its subtitle sidecar,
+/// and the DownloadStore record.
+///
+/// Accessibility identifiers in this file are string literals on purpose:
+/// they are flagged for centralisation in `AccessibilityID` by the integrator
+/// (that file was outside this change's exclusive file set).
 
 struct DownloadsView: View {
     // Large decorative glyph: no Typography role above title2, so it stays
     // @ScaledMetric (Dynamic Type-scaled, look unchanged).
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 52
     @Environment(DownloadStore.self) private var downloadStore
+    @Environment(VideoDownloadService.self) private var downloadService
 
     #if os(iOS)
     @Environment(PlayerStateStore.self) private var playerState
@@ -43,10 +53,17 @@ struct DownloadsView: View {
             .padding(.horizontal)
             .padding(.vertical, 12)
 
-            if downloadStore.entries.isEmpty {
+            // An active download keeps the list visible even before the
+            // first item lands in the store, so its progress/cancel
+            // controls are reachable during a playlist download.
+            if downloadStore.entries.isEmpty && !downloadService.state.isActive
+                && downloadService.activePlaylistJob == nil
+            {
                 emptyState
             } else {
                 List {
+                    activeDownloadSection
+
                     ForEach(downloadStore.entries.sorted { $0.downloadedAt > $1.downloadedAt }) { entry in
                         DownloadedVideoRow(entry: entry)
                             .contentShape(Rectangle())
@@ -83,6 +100,84 @@ struct DownloadsView: View {
             }
         } message: {
             Text("This video will be removed from your device. You can re-download it from the player.")
+        }
+    }
+
+    /// Live download progress at the top of the list: aggregate playlist
+    /// group header (count, overall progress, cancel current video,
+    /// cancel whole playlist) during a playlist download, or a single
+    /// active download with its own cancel. Renders nothing when idle.
+    @ViewBuilder
+    private var activeDownloadSection: some View {
+        if let job = downloadService.activePlaylistJob {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(job.title ?? "Playlist", systemImage: AppSymbol.stackLayers)
+                        .font(DesignTokens.Typography.subheadline)
+                        .lineLimit(1)
+                    Text("\(job.finishedCount) of \(job.totalCount) downloaded")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(.secondary)
+                    ProgressView(value: downloadService.playlistOverallProgress)
+                        .accessibilityIdentifier("downloads.playlist.progress")
+                    if !job.pendingVideoIds.isEmpty {
+                        HStack {
+                            Text(
+                                downloadService.currentVideoTitle.map { "Downloading: \($0)" }
+                                    ?? "Downloading…"
+                            )
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            Spacer()
+                            Button("Cancel video", role: .destructive) {
+                                downloadService.cancelCurrentVideo()
+                            }
+                            .font(DesignTokens.Typography.caption)
+                            .accessibilityIdentifier("downloads.playlist.cancelCurrent")
+                        }
+                        Button("Cancel playlist", role: .destructive) {
+                            downloadService.cancelActivePlaylist()
+                        }
+                        .font(DesignTokens.Typography.caption)
+                        .accessibilityIdentifier("downloads.playlist.cancelAll")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("downloads.playlistHeader")
+            } header: {
+                Text("Downloading playlist")
+            }
+        } else if downloadService.state.isActive {
+            Section {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(downloadService.currentVideoTitle ?? "Downloading…")
+                            .font(DesignTokens.Typography.subheadline)
+                            .lineLimit(1)
+                        Text(activePhaseDescription)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Cancel", role: .destructive) {
+                        downloadService.cancelCurrentVideo()
+                    }
+                    .accessibilityIdentifier("downloads.cancelCurrent")
+                }
+                .accessibilityIdentifier("downloads.activeDownload")
+            } header: {
+                Text("Downloading")
+            }
+        }
+    }
+
+    private var activePhaseDescription: String {
+        switch downloadService.state {
+        case .fetching: return "Fetching stream…"
+        case .downloading(let progress): return "Downloading… \(Int(progress * 100))%"
+        case .saving: return "Saving…"
+        case .idle, .done, .failed: return ""
         }
     }
     #else
@@ -134,6 +229,11 @@ private struct DownloadedVideoRow: View {
         return String(format: "%.0f MB", mb)
     }
 
+    private var subtitleBadgeText: String {
+        guard let code = entry.subtitleLanguageCode, !code.isEmpty else { return "Subtitles" }
+        return "Subtitles · \(code.uppercased())"
+    }
+
     private var durationDescription: String {
         guard entry.duration > 0 else { return "" }
         let mins = Int(entry.duration) / 60
@@ -175,6 +275,26 @@ private struct DownloadedVideoRow: View {
                     Text(Self.dateFormatter.string(from: entry.downloadedAt))
                         .font(DesignTokens.Typography.caption2)
                         .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    if entry.mode == .audioOnly {
+                        Label(entry.mode.label, systemImage: AppSymbol.audioOnly)
+                            .font(DesignTokens.Typography.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("downloads.audioBadge.\(entry.videoId)")
+                    }
+                    if entry.hasSubtitles {
+                        Text(subtitleBadgeText)
+                            .font(DesignTokens.Typography.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("downloads.subtitleBadge.\(entry.videoId)")
+                    }
+                    if let playlistTitle = entry.playlistTitle, !playlistTitle.isEmpty {
+                        Text(playlistTitle)
+                            .font(DesignTokens.Typography.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
             Spacer()
