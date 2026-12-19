@@ -226,7 +226,7 @@ struct TOSLiveSeekWiringTests {
 
     @Test("stateDetectionJS sanitises duration and reports live + seekable fields")
     func jsReportsSafeLiveState() {
-        let js = TOSPlayerViewModel.stateDetectionJS
+        let js = TOSPlayerStateDetectionJS.stateDetectionJS
         #expect(js.contains("function mediaState(video)"))
         #expect(js.contains("isFinite(rawDuration)"))
         #expect(js.contains("rawDuration === Infinity"))
