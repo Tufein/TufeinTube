@@ -785,14 +785,16 @@ private struct LibraryBookmarksContent: View {
 
             HStack(spacing: DesignTokens.Spacing.sm) {
                 TextField("Playlist URL or ID", text: $bookmarkInput)
-                    .textFieldStyle(.roundedBorder)
+                    #if !os(tvOS)
+                .textFieldStyle(.roundedBorder)
+                    #endif
                     #if os(iOS)
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
-                    #endif
-                    .onSubmit { addBookmarkFromInput() }
-                    .accessibilityLabel(Text("Playlist URL or ID", bundle: .module))
-                    .accessibilityIdentifier("library.bookmarks.addField")
+                #endif
+                .onSubmit { addBookmarkFromInput() }
+                .accessibilityLabel(Text("Playlist URL or ID", bundle: .module))
+                .accessibilityIdentifier("library.bookmarks.addField")
                 Button("Add") { addBookmarkFromInput() }
                     .buttonStyle(.borderedProminent)
                     .disabled(isBlank(bookmarkInput))
@@ -915,7 +917,9 @@ private struct LibraryBookmarksContent: View {
 
             HStack(spacing: DesignTokens.Spacing.sm) {
                 TextField("New local playlist name", text: $newLocalPlaylistTitle)
-                    .textFieldStyle(.roundedBorder)
+                    #if !os(tvOS)
+                .textFieldStyle(.roundedBorder)
+                    #endif
                     .onSubmit { createLocalPlaylistFromInput() }
                     .accessibilityLabel(Text("New local playlist name", bundle: .module))
                     .accessibilityIdentifier("library.localPlaylists.createField")
@@ -1165,14 +1169,16 @@ private struct LocalPlaylistDetailView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 TextField("Video URL or ID", text: $newVideoInput)
-                    .textFieldStyle(.roundedBorder)
+                    #if !os(tvOS)
+                .textFieldStyle(.roundedBorder)
+                    #endif
                     #if os(iOS)
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
-                    #endif
-                    .onSubmit { addVideoFromInput() }
-                    .accessibilityLabel(Text("Video URL or ID", bundle: .module))
-                    .accessibilityIdentifier("library.localPlaylist.addField")
+                #endif
+                .onSubmit { addVideoFromInput() }
+                .accessibilityLabel(Text("Video URL or ID", bundle: .module))
+                .accessibilityIdentifier("library.localPlaylist.addField")
                 Button("Add") { addVideoFromInput() }
                     .buttonStyle(.borderedProminent)
                     .disabled(newVideoInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
