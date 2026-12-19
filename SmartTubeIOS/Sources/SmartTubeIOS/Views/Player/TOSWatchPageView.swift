@@ -314,6 +314,7 @@ struct TOSWatchPageView: View {
             controller: liveChat,
             mint: mint,
             onRefresh: { refreshLiveChat() },
+            api: api,
             onAppear: { startLiveChatPolling() },
             onDisappear: { liveChat.stopPolling() }
         )

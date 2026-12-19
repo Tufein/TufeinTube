@@ -39,7 +39,7 @@ struct GeneralSettingsSection: View {
                 // wave); use the literal in the established
                 // "settings.<name>Picker" form until one is registered.
                 // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("settings.searchRegionPicker")
+                .accessibilityIdentifier(AccessibilityID.Settings.searchRegionPicker)
                 .accessibilityLabel("Search Region & Language")
                 .onChange(of: store.settings.searchRegion) { _, newValue in
                     // SettingsStore has already persisted the new value

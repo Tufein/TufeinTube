@@ -132,6 +132,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
             return [
                 "Watch History", "Clear Watch History on This Device", "Clear Search History", "Sync to iCloud",
                 "Notify About New Uploads", "Notification Permission", "Channel Notifications",
+                "Search Region & Language",
             ]
         case .privacy:
             return ["Incognito Mode", "Content Filters", "Blocked Keywords"]

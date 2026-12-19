@@ -55,6 +55,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let openNotificationSettingsButton = "settings.openNotificationSettingsButton"
         public static let channelNotificationsLink = "settings.channelNotificationsLink"
         public static let notificationHistoryLink = "settings.notificationHistoryLink"
+        public static let searchRegionPicker = "settings.searchRegionPicker"
         public static let addAccountButton = "settings.account.addAccountButton"
         public static let signOutButton = "settings.account.signOutButton"
 

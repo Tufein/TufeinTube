@@ -13,13 +13,18 @@ struct TOSLiveChatSection: View {
     let controller: LiveChatController
     let mint: Color
     let onRefresh: () -> Void
+    /// API used by the composer to send (W12, verified endpoint shapes).
+    let api: InnerTubeAPI
     var onAppear: () -> Void = {}
     var onDisappear: () -> Void = {}
+
+    @State private var draft = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             content
+            composer
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,6 +37,51 @@ struct TOSLiveChatSection: View {
         .accessibilityIdentifier(AccessibilityID.WatchPage.liveChatSection)
         .onAppear { onAppear() }
         .onDisappear { onDisappear() }
+    }
+
+    /// Message composer (W12): sends through the controller's verified
+    /// send path; disabled while sending or when the draft is empty.
+    /// Failures keep the draft and surface `sendErrorMessage`.
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField("Message", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(controller.isSendingMessage)
+                    .accessibilityLabel(Text("Live chat message"))
+                    .accessibilityIdentifier("tosWatchPage.liveChatComposerField")
+                    .onSubmit { sendDraft() }
+                Button(action: sendDraft) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(mint)
+                .disabled(controller.isSendingMessage || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel(Text("Send message"))
+                .accessibilityIdentifier("tosWatchPage.liveChatSendButton")
+            }
+            if let error = controller.sendErrorMessage {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("tosWatchPage.liveChatSendError")
+            }
+        }
+    }
+
+    private func sendDraft() {
+        let text = draft
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !controller.isSendingMessage else {
+            return
+        }
+        Task {
+            if await controller.send(text: text, api: api) {
+                draft = ""
+            }
+        }
     }
 
     private var header: some View {
