@@ -15,6 +15,33 @@ import UIKit
 // accessibility identifier changed; `body` in PlayerView+ControlElements.swift
 // now references `topBar` where this row was inlined.
 
+// MARK: - AVPlayer PiP pop-up decision (W8)
+//
+// Pure availability decision for swipe-down's primary outcome (W8 §1):
+// start the system PiP pop-up when AVKit can, otherwise fall back to the
+// in-app mini-player. Mirrors the preconditions the PiP button and its
+// controller-creation path already use (the `isPlaying` observer in
+// `PlayerView+Lifecycle.swift`, and the button in `topBar` below): PiP
+// enabled in settings, supported on this device, a player attached to the
+// layer, and not already active/starting.
+enum AVPlayerPiPPopupDecision: Equatable, Sendable {
+    case startPiP
+    case fallBackToMini
+
+    static func decide(
+        pipEnabled: Bool,
+        isSupported: Bool,
+        hasPlayer: Bool,
+        isActive: Bool,
+        isControllerActive: Bool
+    ) -> AVPlayerPiPPopupDecision {
+        guard pipEnabled, isSupported, hasPlayer, !isActive, !isControllerActive else {
+            return .fallBackToMini
+        }
+        return .startPiP
+    }
+}
+
 extension PlayerControlsOverlay {
 
     var topBar: some View {
@@ -197,3 +224,50 @@ extension PlayerControlsOverlay {
         #endif
     }
 }
+
+#if os(iOS)
+extension PlayerView {
+
+    /// W8: tries to open the PiP pop-up as swipe-down's primary outcome.
+    ///
+    /// Ensures the AVKit controller exists — creating it exactly like the
+    /// `isPlaying` observer in `PlayerView+Lifecycle.swift` does (same
+    /// `canStartPictureInPictureAutomaticallyFromInline` arming and the same
+    /// `PiPDelegate` wiring) when the swipe lands before that observer
+    /// fired — then starts it exactly once, like the PiP button above.
+    /// Returns true when the start was issued; false means PiP cannot start
+    /// here and the caller falls back to the mini-player.
+    /// `startPictureInPicture()` is fire-and-forget in AVKit, so true means
+    /// "attempt issued under valid preconditions", matching the PiP button.
+    /// Nothing is stored when creation fails, so a failed attempt leaves no
+    /// controller behind; a created controller is torn down by the existing
+    /// rules (`isPiPActive` onChange / `onDisappear` in the Lifecycle file).
+    func startPiPPopupIfPossible() -> Bool {
+        let decision = AVPlayerPiPPopupDecision.decide(
+            pipEnabled: store.settings.pipEnabled,
+            isSupported: AVPictureInPictureController.isPictureInPictureSupported(),
+            hasPlayer: playerLayer.player != nil,
+            isActive: isPiPActive,
+            isControllerActive: pipController?.isPictureInPictureActive ?? false
+        )
+        guard decision == .startPiP else { return false }
+        let pip: AVPictureInPictureController
+        if let existing = pipController {
+            pip = existing
+        } else {
+            guard let created = AVPictureInPictureController(playerLayer: playerLayer) else { return false }
+            created.canStartPictureInPictureAutomaticallyFromInline = true
+            let delegate = PiPDelegate(
+                onActiveChange: { active in isPiPActive = active },
+                onDidStart: { vm.updateNowPlayingInfo() }
+            )
+            created.delegate = delegate
+            pipDelegate = delegate
+            pipController = created
+            pip = created
+        }
+        pip.startPictureInPicture()
+        return true
+    }
+}
+#endif

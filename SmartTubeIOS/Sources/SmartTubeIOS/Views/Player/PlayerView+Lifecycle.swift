@@ -624,7 +624,7 @@ extension PlayerView {
         )
     }
 
-    // MARK: - Interactive swipe-down to mini-player (W7)
+    // MARK: - Interactive swipe-down: PiP pop-up primary, mini-player fallback (W7/W8)
     //
     // Attached around `lifecycleBaseContent` (still inside every lifecycle
     // modifier) so the whole player — video layer, controls overlay and the
@@ -664,10 +664,17 @@ extension PlayerView {
             guard playerState.presentation == .fullScreen, !vm.isScrubbing, !isTransitioning,
                 !vm.isHoldingToSpeed
             else { return }
-            // Hide controls via the existing toggle so the mini-player
+            // Hide controls via the existing toggle so the pop-up/mini-player
             // (and a later re-expand) starts clean; the auto-hide timer
             // is cancelled by toggleControls() when hiding.
             if vm.controlsVisible { vm.toggleControls() }
+            // W8 §1: the PiP pop-up is the primary outcome of swipe-down on
+            // AVPlayer; the mini-player is only the fallback when PiP cannot
+            // start (disabled/unsupported/no player/already active). On
+            // success playback continues in the system PiP window and we
+            // must NOT also minimize.
+            if startPiPPopupIfPossible() { return }
+            swipeLog.notice("[PlayerView] swipe-down: PiP pop-up unavailable — falling back to mini-player")
             playerState.minimize()
         }
         #else
