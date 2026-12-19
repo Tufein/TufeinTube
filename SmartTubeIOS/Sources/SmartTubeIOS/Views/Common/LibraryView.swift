@@ -794,11 +794,11 @@ private struct LibraryBookmarksContent: View {
                 #endif
                 .onSubmit { addBookmarkFromInput() }
                 .accessibilityLabel(Text("Playlist URL or ID", bundle: .module))
-                .accessibilityIdentifier("library.bookmarks.addField")
+                .accessibilityIdentifier(AccessibilityID.Library.bookmarksAddField)
                 Button("Add") { addBookmarkFromInput() }
                     .buttonStyle(.borderedProminent)
                     .disabled(isBlank(bookmarkInput))
-                    .accessibilityIdentifier("library.bookmarks.addButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.bookmarksAddButton)
             }
             if let bookmarkInputError {
                 Text(bookmarkInputError)
@@ -1178,11 +1178,11 @@ private struct LocalPlaylistDetailView: View {
                 #endif
                 .onSubmit { addVideoFromInput() }
                 .accessibilityLabel(Text("Video URL or ID", bundle: .module))
-                .accessibilityIdentifier("library.localPlaylist.addField")
+                .accessibilityIdentifier(AccessibilityID.Library.localPlaylistAddField)
                 Button("Add") { addVideoFromInput() }
                     .buttonStyle(.borderedProminent)
                     .disabled(newVideoInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("library.localPlaylist.addButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.localPlaylistAddButton)
             }
             if let addVideoError {
                 Text(addVideoError)

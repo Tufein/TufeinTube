@@ -553,6 +553,10 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let emptyState = "library.emptyState"
         public static let signedOutSubscriptionsPrompt = "library.signedOutSubscriptionsPrompt"
         public static let tvChipBar = "library.chipBar"
+        public static let bookmarksAddField = "library.bookmarks.addField"
+        public static let bookmarksAddButton = "library.bookmarks.addButton"
+        public static let localPlaylistAddField = "library.localPlaylist.addField"
+        public static let localPlaylistAddButton = "library.localPlaylist.addButton"
 
         public static func chip(_ sectionRawValue: String) -> String {
             "library.chip.\(sectionRawValue.lowercased())"
