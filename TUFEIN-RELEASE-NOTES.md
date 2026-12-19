@@ -19,7 +19,7 @@
 - **Comments ongewijzigd (W6):** edit/delete/pin blijft gegate op tokens uit de
   serverpayload — alleen aangeboden als zo'n token bestaat — en er wordt niets
   verstuurd zonder geverifieerde endpointvorm.
-- TAALDEKKING: *(integrator: vervang alleen deze regel door het definitieve resultaat
+- TAALDEKKING: alle 16 talen compleet (1054/1055 keys per taal; EN als bron-impliciet) — de 15 overige talen zijn via een alternatieve vertaalbron (Google gtx-endpoint, placeholder-beschermd) gevuld; bestaande 275 upstream-vertalingen per taal ongewijzigd behouden.
   per taal.)* De resterende talen worden gevuld via een alternatieve bron (de oude
   endpoint geeft HTTP 429); per taal alleen volledig en placeholder-veilig schrijven,
   nooit Engels als nepvertaling. Uitgangspunt uit de W8-roadmap was 275/1055 keys

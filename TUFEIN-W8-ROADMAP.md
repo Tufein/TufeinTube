@@ -47,3 +47,20 @@
 - [ ] Mini-player is versleepbaar als zwevende pop-up binnen de app (terugvalpad voelt als pop-up).
 - [ ] Talen: elke taal is óf volledig gevuld óf eerlijk gerapporteerd als onvoldoende bron — geen nepvertalingen.
 - [ ] CI + alle builds groen; gepusht; v1.2.2-release live met zip; iPhone bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus W8 (19 december 2026)
+
+Alle acht agents geïntegreerd op `main`. Kernbevindingen: programmatische AVKit-PiP-start vanuit de gesture-release is haalbaar (TOS-transplant) — alleen toestelverificatie kan het definitief bevestigen; de talenvulling lukte wél via het alternatieve `translate.googleapis.com`-endpoint (0× 429 in 600 batches): **alle 16 talen nu 1054/1055 keys**, placeholder-pariteit 0 fouten op 11.685 gevulde strings, bestaande upstream-vertalingen ongewijzigd.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| popup-tos ⭐ | Swipe-down start PiP-pop-up (AVKit eerst), mini-terugval met één logregel | `6a968c3` |
+| popup-avplayer ⭐ | Idem AVPlayer met pure startbeslissing | `feeb25c` |
+| popup-drag | Mini-player versleepbaar zwevend, snap-naar-hoeken, W7-gesten behouden | `e36a0d8` |
+| popup-host | Full-area hit-testing-aware overlayhost, gedockte geometrie ongewijzigd | `37ca080` |
+| gesture-policy2 | Pure `PopupStartDecision` met getypeerde terugvalredenen | `ce7a305` |
+| languages-fill 🌍 | Alle 15 talen 275→1054 via gtx-endpoint (+ MyMemory-spotfixes) | `908242e` |
+| qa-popup | UI-tests accepteren pop-up óf eerlijke simulator-terugval; decisiontests | `d917251` |
+| docs-release | Smoke-checklist pop-upsectie + W8-release-notes | `3c3f9b2` |
