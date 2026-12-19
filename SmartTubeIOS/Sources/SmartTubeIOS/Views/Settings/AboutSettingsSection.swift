@@ -35,6 +35,7 @@ struct AboutSettingsSection: View {
     #if !os(tvOS)
     @State private var showExporter = false
     @State private var showImporter = false
+    @State private var showHistoryImporter = false
     @State private var exportDocument: SettingsExportDocument?
     #endif
 
@@ -86,6 +87,12 @@ struct AboutSettingsSection: View {
             allowedContentTypes: [.json]
         ) { result in
             handleImportResult(result)
+        }
+        .fileImporter(
+            isPresented: $showHistoryImporter,
+            allowedContentTypes: [.json]
+        ) { result in
+            handleHistoryImportResult(result)
         }
         #endif
     }
@@ -147,6 +154,12 @@ struct AboutSettingsSection: View {
         if filter.includes(section, row: "Import Settings") {
             Button("Import Settings...") { showImporter = true }
                 .accessibilityIdentifier(AccessibilityID.Settings.importSettingsButton)
+        }
+        if filter.includes(section, row: "Import Watch History") {
+            Button("Import Watch History...") { showHistoryImporter = true }
+                // Literal flagged for AccessibilityID registration on integration
+                // (mirrors the W11 DiagnosticsView export literals).
+                .accessibilityIdentifier("settings.importWatchHistoryButton")
         }
         #endif
     }
@@ -267,6 +280,53 @@ struct AboutSettingsSection: View {
             if (error as? CocoaError)?.code == .userCancelled { return }
             activeAlert = .transfer(title: "Import Failed", message: error.localizedDescription)
         }
+    }
+
+    /// Imports a Google Takeout `watch-history.json` into the local watch
+    /// history via the DiagnosticsService bridge (parse-fully-before-mutate,
+    /// so a bad file leaves history unchanged). Runs even while history
+    /// recording is suppressed — the result message says so.
+    private func handleHistoryImportResult(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            let didStart = url.startAccessingSecurityScopedResource()
+            defer {
+                if didStart { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                let importResult = try DiagnosticsService()
+                    .importWatchHistory(data: data, settings: store.settings)
+                activeAlert = .transfer(
+                    title: "Watch History Imported",
+                    message: historyImportMessage(importResult))
+            } catch {
+                activeAlert = .transfer(title: "Import Failed", message: error.localizedDescription)
+            }
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled { return }
+            activeAlert = .transfer(title: "Import Failed", message: error.localizedDescription)
+        }
+    }
+
+    private func historyImportMessage(_ result: LocalWatchHistoryStore.ImportResult) -> String {
+        func counted(_ count: Int, _ singular: String, _ plural: String) -> String {
+            "\(count) \(count == 1 ? singular : plural)"
+        }
+        var message =
+            "Imported \(counted(result.imported, "video", "videos")) into your local watch history."
+        if result.skippedDuplicates > 0 {
+            message +=
+                " Skipped \(counted(result.skippedDuplicates, "duplicate", "duplicates"))."
+        }
+        if result.skippedInvalid > 0 {
+            message += " Skipped \(counted(result.skippedInvalid, "invalid entry", "invalid entries"))."
+        }
+        if result.historyRecordingSuppressed {
+            message +=
+                " History recording is currently paused or disabled, but this explicit import was still added."
+        }
+        return message
     }
     #endif
 }

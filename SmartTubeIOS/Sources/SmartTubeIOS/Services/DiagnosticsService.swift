@@ -533,6 +533,41 @@ public final class DiagnosticsService {
             exportedAt: exportedAt)
     }
 
+    /// Imports a Google Takeout `watch-history.json` document into the
+    /// shared local watch-history store.
+    ///
+    /// Explicit-user-action only (the About "Import Watch History…"
+    /// button): the file is parsed fully before the store mutates, so a
+    /// malformed file throws and leaves history unchanged. Import runs
+    /// even while history recording is suppressed (incognito on / history
+    /// disabled) — the result's `historyRecordingSuppressed` flag
+    /// surfaces that context to the caller. No network access and no
+    /// titles/ids are logged; only the resulting counts.
+    public func importWatchHistory(
+        data: Data,
+        settings: AppSettings
+    ) throws -> LocalWatchHistoryStore.ImportResult {
+        try importWatchHistory(
+            data: data,
+            into: LocalWatchHistoryStore.shared,
+            historyRecordingSuppressed: settings.isHistoryRecordingSuppressed)
+    }
+
+    /// Injectable-store overload of `importWatchHistory(data:settings:)`
+    /// (tests pass an isolated store instead of `.shared`).
+    public func importWatchHistory(
+        data: Data,
+        into historyStore: LocalWatchHistoryStore,
+        historyRecordingSuppressed: Bool
+    ) throws -> LocalWatchHistoryStore.ImportResult {
+        let result = try historyStore.importTakeoutData(
+            data, historyRecordingSuppressed: historyRecordingSuppressed)
+        diagnosticsLog.notice(
+            "Watch history imported (imported=\(result.imported, privacy: .public) skippedDuplicates=\(result.skippedDuplicates, privacy: .public) skippedInvalid=\(result.skippedInvalid, privacy: .public) historyRecordingSuppressed=\(result.historyRecordingSuppressed, privacy: .public))"
+        )
+        return result
+    }
+
     /// Clears all app caches through their owning APIs (memory + disk) so
     /// cache queues/estimates stay consistent. No direct file deletion here.
     public func clearCaches() async {

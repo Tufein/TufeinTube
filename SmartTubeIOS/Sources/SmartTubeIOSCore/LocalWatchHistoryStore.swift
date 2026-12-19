@@ -167,12 +167,270 @@ public enum LocalWatchHistoryExporter {
     }
 }
 
+// MARK: - GoogleTakeoutWatchHistoryParser (V2 history-import)
+//
+// Pure, Foundation-only parser for a Google Takeout `watch-history.json`
+// export. Takeout yields a JSON array of activity objects, e.g.:
+//
+//     {
+//       "header": "YouTube",
+//       "title": "Watched Some Video Title",
+//       "titleUrl": "https://www.youtube.com/watch?v=<video-id>",
+//       "subtitles": [{ "name": "Channel Name",
+//                       "url": "https://www.youtube.com/channel/UC..." }],
+//       "time": "2024-01-15T12:34:56.000Z",
+//       "products": ["YouTube"],
+//       "activityControls": ["YouTube watch history"]
+//     }
+//
+// The parser is deliberately tolerant because real exports also contain
+// search/activity rows and deleted-video rows: any element that is not an
+// object with a parseable video URL, a non-empty title and a parseable
+// ISO-8601 `time` is skipped (counted in `skippedInvalid`) instead of
+// failing the whole file. Only a malformed-JSON document or a non-array
+// top level throws — callers parse fully before mutating any store, so a
+// throw leaves existing history untouched.
+
+public enum GoogleTakeoutWatchHistoryParser {
+
+    /// One normalized watch-history record, ready to merge into
+    /// `LocalWatchHistoryStore`.
+    public struct Record: Equatable, Sendable {
+        public let videoId: String
+        /// Title with a leading `"Watched "` prefix removed (only when that
+        /// exact prefix is present, and only once).
+        public let title: String
+        /// `subtitles[0].name`, or `""` when subtitles are absent/empty.
+        public let channelTitle: String
+        /// Channel id segment of `subtitles[0].url` when it is a
+        /// `/channel/<id>` URL; `nil` for `@handle`/`/c/`/`/user/` URLs or
+        /// when subtitles are absent.
+        public let channelId: String?
+        public let watchedAt: Date
+        /// `true` when `titleUrl` was a `/shorts/<id>` URL.
+        public let isShort: Bool
+
+        public init(
+            videoId: String,
+            title: String,
+            channelTitle: String,
+            channelId: String? = nil,
+            watchedAt: Date,
+            isShort: Bool = false
+        ) {
+            self.videoId = videoId
+            self.title = title
+            self.channelTitle = channelTitle
+            self.channelId = channelId
+            self.watchedAt = watchedAt
+            self.isShort = isShort
+        }
+    }
+
+    public struct ParseResult: Equatable, Sendable {
+        /// Valid records in the order they appear in the file.
+        public let records: [Record]
+        /// Elements skipped because they were not usable watch entries
+        /// (non-object, no video id in `titleUrl`, missing/blank title, or
+        /// missing/unparseable `time`).
+        public let skippedInvalid: Int
+
+        public init(records: [Record], skippedInvalid: Int) {
+            self.records = records
+            self.skippedInvalid = skippedInvalid
+        }
+    }
+
+    public enum ParseError: Error, Equatable, Sendable {
+        case malformedJSON
+        case topLevelNotArray
+    }
+
+    /// Parses Takeout `watch-history.json` bytes. Throws only when the
+    /// document is not a JSON array at all; per-entry problems are counted
+    /// in `ParseResult.skippedInvalid`.
+    public static func parse(data: Data) throws -> ParseResult {
+        let object: Any
+        do {
+            object = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw ParseError.malformedJSON
+        }
+        guard let array = object as? [Any] else {
+            throw ParseError.topLevelNotArray
+        }
+        var records: [Record] = []
+        records.reserveCapacity(array.count)
+        var skippedInvalid = 0
+        for element in array {
+            guard let dictionary = element as? [String: Any],
+                let record = record(from: dictionary)
+            else {
+                skippedInvalid += 1
+                continue
+            }
+            records.append(record)
+        }
+        return ParseResult(records: records, skippedInvalid: skippedInvalid)
+    }
+
+    private static func record(from dictionary: [String: Any]) -> Record? {
+        guard let titleURLString = dictionary["titleUrl"] as? String,
+            let videoID = videoID(fromTitleURL: titleURLString),
+            let rawTitle = dictionary["title"] as? String,
+            let timeString = dictionary["time"] as? String,
+            let watchedAt = parsedDate(timeString)
+        else { return nil }
+
+        let title = cleanedTitle(rawTitle)
+        guard !title.isEmpty else { return nil }
+
+        var channelTitle = ""
+        var channelId: String?
+        if let subtitles = dictionary["subtitles"] as? [Any],
+            let first = subtitles.first as? [String: Any]
+        {
+            if let name = first["name"] as? String {
+                channelTitle = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let urlString = first["url"] as? String {
+                channelId = channelID(fromSubtitlesURL: urlString)
+            }
+        }
+
+        return Record(
+            videoId: videoID,
+            title: title,
+            channelTitle: channelTitle,
+            channelId: channelId,
+            watchedAt: watchedAt,
+            isShort: isShortsURL(titleURLString))
+    }
+
+    /// Strips a single leading `"Watched "` prefix (exact, case-sensitive)
+    /// from a Takeout title; any other title is returned trimmed but
+    /// otherwise unchanged.
+    static func cleanedTitle(_ rawTitle: String) -> String {
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let withoutPrefix =
+            trimmed.hasPrefix("Watched ")
+            ? String(trimmed.dropFirst("Watched ".count))
+            : trimmed
+        return withoutPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Extracts the video id from a Takeout `titleUrl`. Supports
+    /// `watch?v=<id>` (any YouTube host), `/shorts/<id>` and `youtu.be/<id>`;
+    /// every other URL (search, channel, feed, …) yields `nil`.
+    static func videoID(fromTitleURL urlString: String) -> String? {
+        guard let url = URL(string: urlString) else { return nil }
+        let components = url.pathComponents
+        if url.host == "youtu.be", components.count > 1 {
+            let id = components[1]
+            return id.isEmpty ? nil : id
+        }
+        if let shortsIndex = components.firstIndex(of: "shorts"),
+            shortsIndex + 1 < components.count
+        {
+            let id = components[shortsIndex + 1]
+            return id.isEmpty ? nil : id
+        }
+        guard let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        else { return nil }
+        for item in queryItems where item.name == "v" {
+            let value = (item.value ?? "").trimmingCharacters(in: .whitespaces)
+            if !value.isEmpty { return value }
+        }
+        return nil
+    }
+
+    static func isShortsURL(_ urlString: String) -> Bool {
+        guard let url = URL(string: urlString) else { return false }
+        return url.pathComponents.contains("shorts")
+    }
+
+    /// Extracts the channel id from a `subtitles[0].url` only when it is a
+    /// canonical `/channel/<id>` URL; `@handle`, `/c/…` and `/user/…` URLs
+    /// carry no channel id and yield `nil`.
+    static func channelID(fromSubtitlesURL urlString: String) -> String? {
+        guard let url = URL(string: urlString),
+            let channelIndex = url.pathComponents.firstIndex(of: "channel"),
+            channelIndex + 1 < url.pathComponents.count
+        else { return nil }
+        let id = url.pathComponents[channelIndex + 1]
+        return id.isEmpty ? nil : id
+    }
+
+    /// Parses ISO-8601 dates with or without fractional seconds
+    /// (Takeout emits e.g. `2024-01-15T12:34:56.000Z`).
+    static func parsedDate(_ string: String) -> Date? {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: trimmed) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: trimmed)
+    }
+}
+
+extension GoogleTakeoutWatchHistoryParser.ParseError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .malformedJSON:
+            return "This file is not valid JSON. Choose a Google Takeout watch-history.json file."
+        case .topLevelNotArray:
+            return
+                "This file is not a Google Takeout watch history. Choose the watch-history.json file from your Takeout export."
+        }
+    }
+}
+
+/// Outcome of merging Takeout records into `LocalWatchHistoryStore`.
+public struct LocalWatchHistoryImportResult: Equatable, Sendable {
+    /// Records inserted as new entries, plus records that replaced an
+    /// older stored entry for the same video (newer watch won).
+    public let imported: Int
+    /// Records dropped as duplicates: same video id kept already (within
+    /// the batch keeping the newest, or against the store when the stored
+    /// watch is newer / within the timestamp tolerance).
+    public let skippedDuplicates: Int
+    /// Records dropped as invalid (no video id / blank title), including
+    /// entries the parser already counted while reading the file.
+    public let skippedInvalid: Int
+    /// `true` when history recording was paused/disabled (incognito on or
+    /// history disabled) at import time. Import is an explicit user
+    /// action, so it still runs; the flag surfaces that context to the
+    /// caller/alert instead of silently changing behaviour.
+    public let historyRecordingSuppressed: Bool
+
+    public init(
+        imported: Int,
+        skippedDuplicates: Int,
+        skippedInvalid: Int,
+        historyRecordingSuppressed: Bool = false
+    ) {
+        self.imported = imported
+        self.skippedDuplicates = skippedDuplicates
+        self.skippedInvalid = skippedInvalid
+        self.historyRecordingSuppressed = historyRecordingSuppressed
+    }
+}
+
 @Observable
 @MainActor
 public final class LocalWatchHistoryStore {
     public static let shared = LocalWatchHistoryStore()
 
+    public typealias ImportResult = LocalWatchHistoryImportResult
+
     public static let maxEntries = 300
+    /// Two watches of the same video this close in time are treated as the
+    /// same watch during import (a local record and its Takeout twin can
+    /// differ by a few seconds); a strictly newer watch beyond this
+    /// tolerance replaces the stored entry.
+    public static let duplicateTimestampTolerance: TimeInterval = 60
     private static let defaultsKey = "com.smarttube.localWatchHistory"
 
     /// Most recent first, unique by video id.
@@ -265,5 +523,152 @@ extension LocalWatchHistoryStore {
     /// CSV (RFC-4180) export of `exportSnapshot()`; see `LocalWatchHistoryExporter`.
     public func exportCSV() -> String {
         LocalWatchHistoryExporter.csvString(entries: entries)
+    }
+}
+
+// MARK: - LocalWatchHistoryStore Takeout import (V2 history-import)
+
+extension LocalWatchHistoryStore {
+
+    /// Merges normalized Takeout `records` into the local history.
+    ///
+    /// Dedupe (store invariant: unique by video id):
+    /// - Within the batch, records sharing a video id keep only the newest
+    ///   watch; the rest count as `skippedDuplicates`.
+    /// - Against the store, a record whose video is already stored is a
+    ///   duplicate — unless it is a strictly newer watch beyond
+    ///   `duplicateTimestampTolerance`, in which case it replaces the
+    ///   stored entry (keeping the newest watch) and counts as imported.
+    ///
+    /// Records with a blank video id or title count as `skippedInvalid`
+    /// (in addition to any `skippedInvalid` the parser already counted).
+    /// The merged entries are re-sorted newest-first and capped at
+    /// `maxEntries`, then persisted once. When nothing is imported the
+    /// store is left completely untouched (no persist, no notification).
+    ///
+    /// Import is an explicit user action: it runs even when history
+    /// recording is currently suppressed (incognito on / history
+    /// disabled); pass `historyRecordingSuppressed` so the caller can
+    /// surface that in its result/alert. The store itself never reads
+    /// `AppSettings`.
+    public func `import`(
+        entries records: [GoogleTakeoutWatchHistoryParser.Record],
+        skippedInvalid: Int = 0,
+        historyRecordingSuppressed: Bool = false
+    ) -> ImportResult {
+        var imported = 0
+        var skippedDuplicates = 0
+        var invalid = max(0, skippedInvalid)
+
+        // Batch dedupe by video id, keeping the newest watch.
+        var newestByID: [String: GoogleTakeoutWatchHistoryParser.Record] = [:]
+        for record in records {
+            guard !record.videoId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                !record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else {
+                invalid += 1
+                continue
+            }
+            if let current = newestByID[record.videoId] {
+                skippedDuplicates += 1
+                if record.watchedAt > current.watchedAt {
+                    newestByID[record.videoId] = record
+                }
+            } else {
+                newestByID[record.videoId] = record
+            }
+        }
+
+        // Merge into the stored entries (unique by video id).
+        var byID: [String: LocalWatchHistoryEntry] = [:]
+        byID.reserveCapacity(entries.count + newestByID.count)
+        for entry in entries where byID[entry.video.id] == nil {
+            byID[entry.video.id] = entry
+        }
+        for record in newestByID.values {
+            if let existing = byID[record.videoId] {
+                let newestAllowed = existing.watchedAt
+                    .addingTimeInterval(Self.duplicateTimestampTolerance)
+                guard record.watchedAt > newestAllowed else {
+                    skippedDuplicates += 1
+                    continue
+                }
+                byID[record.videoId] = Self.importedEntry(from: record, preserving: existing.video)
+                imported += 1
+            } else {
+                byID[record.videoId] = Self.importedEntry(from: record, preserving: nil)
+                imported += 1
+            }
+        }
+
+        let result = ImportResult(
+            imported: imported,
+            skippedDuplicates: skippedDuplicates,
+            skippedInvalid: invalid,
+            historyRecordingSuppressed: historyRecordingSuppressed)
+        guard imported > 0 else { return result }
+
+        var merged = Array(byID.values)
+        merged.sort { lhs, rhs in
+            if lhs.watchedAt != rhs.watchedAt { return lhs.watchedAt > rhs.watchedAt }
+            return lhs.video.id < rhs.video.id
+        }
+        if merged.count > Self.maxEntries {
+            merged.removeLast(merged.count - Self.maxEntries)
+        }
+        entries = merged
+        persist()
+        postChange(action: "import")
+        return result
+    }
+
+    /// Positional alias for `import(entries:skippedInvalid:historyRecordingSuppressed:)`.
+    public func importEntries(
+        _ records: [GoogleTakeoutWatchHistoryParser.Record],
+        skippedInvalid: Int = 0,
+        historyRecordingSuppressed: Bool = false
+    ) -> ImportResult {
+        self.`import`(
+            entries: records,
+            skippedInvalid: skippedInvalid,
+            historyRecordingSuppressed: historyRecordingSuppressed)
+    }
+
+    /// Parses a Google Takeout `watch-history.json` document fully and
+    /// only then merges it. A parse error throws before any mutation, so
+    /// the stored history is left unchanged on failure.
+    public func importTakeoutData(
+        _ data: Data,
+        historyRecordingSuppressed: Bool = false
+    ) throws -> ImportResult {
+        let parsed = try GoogleTakeoutWatchHistoryParser.parse(data: data)
+        return self.`import`(
+            entries: parsed.records,
+            skippedInvalid: parsed.skippedInvalid,
+            historyRecordingSuppressed: historyRecordingSuppressed)
+    }
+
+    /// Builds the slim stored entry for an imported record, preserving
+    /// richer display metadata of the entry it replaces (Takeout carries
+    /// no thumbnail/duration). New entries get the standard CDN thumbnail
+    /// derived from the video id so history cards render immediately.
+    private static func importedEntry(
+        from record: GoogleTakeoutWatchHistoryParser.Record,
+        preserving existing: Video?
+    ) -> LocalWatchHistoryEntry {
+        var video = Video(
+            id: record.videoId,
+            title: record.title.isEmpty ? (existing?.title ?? "") : record.title,
+            channelTitle: record.channelTitle.isEmpty
+                ? (existing?.channelTitle ?? "") : record.channelTitle,
+            channelId: record.channelId ?? existing?.channelId,
+            thumbnailURL: existing?.thumbnailURL,
+            duration: existing?.duration,
+            isLive: existing?.isLive ?? false,
+            isShort: record.isShort || (existing?.isShort ?? false))
+        if video.thumbnailURL == nil {
+            video.thumbnailURL = video.highQualityThumbnailURL
+        }
+        return LocalWatchHistoryEntry(video: video, watchedAt: record.watchedAt)
     }
 }
