@@ -26,11 +26,7 @@ import AppKit
 // host view (its own backdrop logic is unchanged per the W13 roadmap).
 // The mapping is unconditional: iOS, macOS and tvOS all share it through
 // the same `playerContentView` call sites.
-extension AppSettings.VideoFitMode {
-    var avGravity: AVLayerVideoGravity {
-        self == .fill ? .resizeAspectFill : .resizeAspect
-    }
-}
+// `avGravity` mapping lives in PlayerView+AuxViews.swift (single definition).
 
 // MARK: - FullScreenPlayerLayerView (iOS)
 
