@@ -20,15 +20,33 @@ private extension View {
     /// small floating frame on rotation. Follows PlayerView+Lifecycle's
     /// full-bleed GeometryReader/ZStack pattern instead.
     @ViewBuilder
-    func playerSizing(watchPage: Bool) -> some View {
+    func playerSizing(watchPage: Bool, watchPageWidth: CGFloat) -> some View {
         if watchPage {
             self
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .frame(maxWidth: .infinity)
+                .frame(width: watchPageWidth, height: watchPageWidth * 9.0 / 16.0)
         } else {
             self
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// W14: expand the TOS player's root GeometryReader to the full physical
+    /// screen on iOS (including the notch/Dynamic Island side insets and the
+    /// home-indicator bottom inset). Before this the safe-area-sized
+    /// GeometryReader clipped the fullscreen WKWebView at the bottom safe-area
+    /// boundary, cutting off the bottom ~20pt of the video (subtitles) and
+    /// leaving black safe-area strips around the player. The watch-page layout
+    /// re-applies safe-area padding explicitly so portrait/non-immersive
+    /// layouts keep their existing placement; controls get explicit safe-area
+    /// offsets in immersive fullscreen. macOS is unchanged (its GeometryReader
+    /// safe-area top inset drives titlebar-chrome clearance).
+    @ViewBuilder
+    func tosRootGeometry() -> some View {
+        #if os(iOS)
+        self.ignoresSafeArea()
+        #else
+        self
+        #endif
     }
 }
 
@@ -287,18 +305,63 @@ public struct TOSPlayerView: View {
         // before presenting this view. Nothing to do here.
     }
 
+    /// W14 layout metrics computed once per GeometryReader pass so the body
+    /// expression stays small enough for the SwiftUI type-checker.
+    private struct TOSLayoutMetrics {
+        let contentPadding: EdgeInsets
+        let overlayInsets: EdgeInsets
+        let watchPageWidth: CGFloat
+        let watchPageActivationHeight: CGFloat?
+    }
+
+    #if os(iOS)
+    /// Real device safe-area insets from the key window. The root
+    /// GeometryReader ignores safe areas (full-bleed video) so its own
+    /// `safeAreaInsets` are zero; the window is the single source for
+    /// watch-page padding and immersive control/toast placement.
+    private var windowSafeInsets: EdgeInsets {
+        let insets =
+            UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }?
+            .keyWindow?
+            .safeAreaInsets ?? .zero
+        return EdgeInsets(
+            top: insets.top, leading: insets.left, bottom: insets.bottom, trailing: insets.right)
+    }
+    #endif
+
+    private func makeLayoutMetrics(geo: GeometryProxy, watchPageLayout: Bool) -> TOSLayoutMetrics {
+        #if os(iOS)
+        let safeInsets = windowSafeInsets
+        let contentPadding: EdgeInsets = watchPageLayout ? safeInsets : EdgeInsets()
+        let overlayInsets: EdgeInsets = watchPageLayout ? EdgeInsets() : safeInsets
+        let watchPageWidth = geo.size.width - safeInsets.leading - safeInsets.trailing
+        let activation: CGFloat? =
+            watchPageLayout ? safeInsets.top + watchPageWidth * 9.0 / 16.0 : nil
+        #else
+        let safeInsets = geo.safeAreaInsets
+        let contentPadding = EdgeInsets()
+        let overlayInsets = EdgeInsets()
+        let watchPageWidth = geo.size.width
+        let activation: CGFloat? = nil
+        #endif
+        let metrics = TOSLayoutMetrics(
+            contentPadding: contentPadding, overlayInsets: overlayInsets,
+            watchPageWidth: watchPageWidth, watchPageActivationHeight: activation)
+        return metrics
+    }
+
     public var body: some View {
-        // IMPORTANT: `.ignoresSafeArea()` must NOT be applied to this GeometryReader
-        // (or anywhere in its modifier chain) — doing so makes `geo.safeAreaInsets`
-        // report all-zero insets, which previously caused tosPlayer.backButton to
-        // render under the status bar / Dynamic Island where XCUITest taps (and
-        // real touches) never reach the SwiftUI view hierarchy. Instead, the
-        // full-bleed black background and the WKWebView layer each call
-        // `.ignoresSafeArea()` on themselves individually inside the ZStack below.
-        // This keeps `geo.safeAreaInsets` reporting the real device insets — same
-        // pattern as PlayerView+Lifecycle.swift's playerContentView and
-        // PlayerControlsOverlay's `.padding(.top, max(safeAreaInsets.top, 20))`
-        // (PlayerView+ControlElements).
+        // W14: on iOS the root GeometryReader now ignores safe areas (via
+        // `tosRootGeometry()`) so the full-screen TOS player/WKWebView covers
+        // the entire physical screen — including the notch side insets and the
+        // home-indicator bottom inset that previously clipped the bottom of the
+        // video (subtitles) and left black safe-area strips. Real safe-area
+        // insets are read from the key window in `makeLayoutMetrics`: watch-page
+        // layout re-pads the column explicitly, and immersive fullscreen offsets
+        // controls/toasts/stats by those insets. macOS keeps its GeometryReader
+        // safe-area top inset for titlebar-chrome clearance.
         //
         // Why this matters here specifically: TOSPlayerView is presented as a
         // full-window ZStack overlay *inside* RootView's content view (see
@@ -345,6 +408,10 @@ public struct TOSPlayerView: View {
                     #endif
                 }()
                 let gesturePolicy = GesturePolicy(settings: store.settings)
+                let metrics = makeLayoutMetrics(geo: geo, watchPageLayout: watchPageLayout)
+                let contentPadding = metrics.contentPadding
+                let overlayInsets = metrics.overlayInsets
+                let watchPageActivationHeight = metrics.watchPageActivationHeight
                 VStack(spacing: 0) {
                     ZStack(alignment: .topLeading) {
                         // Full-bleed black background. `.ignoresSafeArea()` is applied to
@@ -391,7 +458,7 @@ public struct TOSPlayerView: View {
                                 vm?.startIfNeededWhenWindowReady()
                             }
                         )
-                        .ignoresSafeArea()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         #else
                         YouTubeWebPlayerView(
                             webView: vm.webView,
@@ -459,9 +526,7 @@ public struct TOSPlayerView: View {
                             longPressEnabled: gesturePolicy.holdForSpeedEnabled,
                             edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
                             swipeThreshold: CGFloat(gesturePolicy.swipeThreshold),
-                            verticalActivationHeight: watchPageLayout
-                                ? geo.safeAreaInsets.top + geo.size.width * 9.0 / 16.0
-                                : nil
+                            verticalActivationHeight: watchPageActivationHeight
                         )
                         .ignoresSafeArea()
                         .accessibilityHidden(true)
@@ -487,6 +552,9 @@ public struct TOSPlayerView: View {
                         // NOT be added here too.
                         if InterfaceClutterPolicy.showsPlayerTopControls(settings: store.settings) {
                             backButton(vm: vm)
+                                .padding(.top, overlayInsets.top)
+                                .padding(.leading, overlayInsets.leading)
+                                .padding(.trailing, overlayInsets.trailing)
                                 .opacity(controlsVisible ? 1 : 0)
                                 .allowsHitTesting(controlsVisible)
                         }
@@ -497,6 +565,8 @@ public struct TOSPlayerView: View {
                             let seg = vm.currentToastSegment
                         {
                             sponsorToast(for: seg, vm: vm)
+                                .padding(.leading, overlayInsets.leading)
+                                .padding(.bottom, overlayInsets.bottom)
                         }
 
                         // MARK: SponsorBlock undo-auto-skip toast (#20)
@@ -504,6 +574,8 @@ public struct TOSPlayerView: View {
                             let seg = vm.recentAutoSkip
                         {
                             undoAutoSkipToast(for: seg, vm: vm)
+                                .padding(.leading, overlayInsets.leading)
+                                .padding(.bottom, overlayInsets.bottom)
                         }
 
                         // MARK: End-screen cards (YT-04) — dismissible native overlay
@@ -545,6 +617,8 @@ public struct TOSPlayerView: View {
                         // MARK: Playback stats overlay (S4, toggled from more menu)
                         if showPlaybackStats {
                             TOSStatsOverlay(vm: vm)
+                                .padding(.leading, overlayInsets.leading)
+                                .padding(.top, overlayInsets.top)
                                 .transition(.opacity)
                                 .animation(
                                     DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
@@ -556,7 +630,15 @@ public struct TOSPlayerView: View {
                             fatalErrorBanner(message: message)
                         }
                     }
-                    .playerSizing(watchPage: watchPageLayout)
+                    .playerSizing(watchPage: watchPageLayout, watchPageWidth: metrics.watchPageWidth)
+                    // W14: the root GeometryReader ignores safe areas; without an
+                    // identity change on rotation SwiftUI keeps the UIKit representable
+                    // host laid out at the old portrait/safe-area size (observed on
+                    // simulator: 402x226 host inside an 874x402 window). Keying the
+                    // player subtree to the layout kind forces a fresh full-bleed host
+                    // on portrait ↔ landscape transitions; the WKWebView itself is
+                    // owned by the view model and is re-attached by updateUIView.
+                    .id(watchPageLayout)
                     #if os(iOS)
                     if watchPageLayout {
                         TOSWatchPageView(video: currentVideo)
@@ -565,6 +647,7 @@ public struct TOSPlayerView: View {
                     }
                     #endif
                 }
+                .padding(contentPadding)
                 .animation(
                     DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.28)),
                     value: watchPageLayout
@@ -586,7 +669,7 @@ public struct TOSPlayerView: View {
                 .swipeDownToMini(
                     enabled: tosState.presentation == .fullScreen
                         && !showCommentsSheet && !showChaptersSheet && !showSpeedEditor && !showPlaybackStats,
-                    activationHeight: watchPageLayout ? geo.size.width * 9.0 / 16.0 : nil,
+                    activationHeight: watchPageActivationHeight,
                     edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
                     onMinimize: {
                         // W9 (order pinned by TOSPopupHomeReducer): this closure
@@ -628,6 +711,7 @@ public struct TOSPlayerView: View {
                 )
                 #endif
             }
+            .tosRootGeometry()
             // Invisible AX label exposing player state for UI tests.
             // Mirrors player.titleLabel / player.probeStreamResult on PlayerView.
             // foregroundColor(.clear) keeps the text in the AX tree with a readable
@@ -1055,23 +1139,25 @@ public struct TOSPlayerView: View {
     }
     #endif
 
-    // MARK: - Video Fit (W13)
+    // MARK: - Video Fit (W13/W14, never crops)
     //
-    // Pushes the persisted mode into the embed page (`setVideoFitJS`); the
-    // page-side poll/resize handler in `stateDetectionJS` then keeps the
-    // `.html5-video-container` transform in sync with surface size and the
-    // video's intrinsic aspect. Composition with `swipeDownToMini`: that
-    // modifier's offset/scale/clip are SwiftUI transforms on this outer
-    // column, while the fill transform is CSS on an inner web element —
-    // they multiply visually and share no element or property, so neither
-    // fights the other (and a SwiftUI render transform doesn't change the
-    // webview's layout size, so the JS aspect math is unaffected by a
-    // swipe in flight). Instant switch, no animation — Reduce Motion does
-    // not apply. Re-push triggers: onAppear, menu toggle, setting change,
-    // and `isReady` (the first moment `vm.eval` targets the embed iframe).
+    // Pushes the persisted mode into the embed page (`setVideoFitJS`). W14:
+    // both modes keep the entire video frame visible at its intrinsic aspect
+    // ratio (no CSS scaling/cropping). Fit keeps the player's black
+    // letterbox; Fill injects a full-bleed blurred thumbnail backdrop inside
+    // the embed page and makes the player containers transparent so that
+    // backdrop fills the letterbox area instead of black bars. Re-push
+    // triggers: onAppear, menu toggle, setting change, and `isReady` (the
+    // first moment `vm.eval` targets the embed iframe). Instant switch, no
+    // animation — Reduce Motion does not apply.
     private func applyVideoFit(vm: TOSPlayerViewModel) {
         let mode = store.settings.videoFitMode
-        vm.eval("setVideoFit(\(mode.rawValue))", TOSPlayerStateDetectionJS.setVideoFitJS(mode))
+        let backdropURL =
+            (vm.displayThumbnailURL
+            ?? URL(string: "https://i.ytimg.com/vi/\(vm.videoId)/hqdefault.jpg"))?.absoluteString ?? ""
+        vm.eval(
+            "setVideoFit(\(mode.rawValue))",
+            TOSPlayerStateDetectionJS.setVideoFitJS(mode, backdropURL: backdropURL))
     }
 
     /// Transferred from PlayerView+PickerOverlays.speedPickerOverlay — same source of

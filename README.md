@@ -44,10 +44,11 @@ not on the App Store or TestFlight.
   HLS/DASH streaming with a manual quality picker remains on the tvOS / macOS AVPlayer
   path. See **Known limitations** below for YouTube embed limits.
 - Video Fit toggle in the player menu (and Player settings): **Fit** is the default
-  and letterboxes the whole frame; **Fill** fills the player surface preserving the
-  aspect ratio and crops the overflow (the sides for a 16:9 video in portrait). It
-  applies live in both the TOS embed and AVPlayer paths, persists across video
-  changes and relaunch, and is shown in the stats overlay
+  and shows the whole frame with black letterbox bars; **Fill** also keeps the whole
+  frame visible (never crops) and fills the space around it with a blurred backdrop.
+  The full-screen player surface is edge-to-edge on iOS, applying live in both the
+  TOS embed and AVPlayer paths, persisting across video changes and relaunch, and
+  shown in the stats overlay
 - Audio-only mode (AVPlayer), Picture-in-Picture (including background/auto-PiP on
   supported devices), mini-player with background audio, adjustable and custom speeds
   (including per-channel speed memory), seek intervals, sleep timer with fade-out, and

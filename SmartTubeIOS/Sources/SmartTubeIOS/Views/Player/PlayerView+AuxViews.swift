@@ -410,8 +410,11 @@ struct EndCardButton: View {
 // MARK: - AppSettings.VideoGravityMode → AVLayerVideoGravity mapping
 
 extension AppSettings.VideoGravityMode {
+    /// W14: both Fit and Fill always show the entire video frame. AVPlayer
+    /// uses aspect-fit (letterbox) in both modes; the TOS embed's Fill mode
+    /// fills the letterbox area with the ambient backdrop instead of cropping.
     var avGravity: AVLayerVideoGravity {
-        self == .fill ? .resizeAspectFill : .resizeAspect
+        .resizeAspect
     }
 }
 

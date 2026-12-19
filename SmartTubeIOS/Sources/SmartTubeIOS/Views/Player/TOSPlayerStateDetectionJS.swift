@@ -13,61 +13,36 @@ import SmartTubeIOSCore
 /// previously built inline.
 enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
 
-    // MARK: - W13 Video Fit (fill) scale computation
+    // MARK: - W13/W14 Video Fit (Fit/Fill, no-crop)
     //
-    // The embed letterboxes because the video element fits its container.
-    // Fill scales the container (`.html5-video-container`, centre origin) by
-    // the ratio between surface aspect and video aspect, cropping the
-    // overflow symmetrically; aspect is preserved. The live transform is
-    // applied inside `stateDetectionJS` (see `applyVideoFit` there) because
-    // only the page knows the real surface size (`window.innerWidth/Height`)
-    // and the real video aspect (`videoWidth/videoHeight`) — and the poll
-    // loop already re-visits the `<video>` element every tick plus on
-    // resize, so rotation / aspect changes re-fit with no Swift round-trip.
-    // These pure Swift twins exist so the computation is unit-testable and
-    // give the JS mirror below a single documented formula to follow.
+    // W14: both modes always show the whole video frame. YouTube's player
+    // sizes its <video> element to the intrinsic aspect ratio; we never
+    // scale the container (the W13 cover transform cropped subtitles/edges,
+    // which the user rejected). Fit keeps the page's opaque black
+    // letterbox; Fill makes the player page transparent and injects a
+    // full-bleed blurred thumbnail backdrop inside the embed document so the
+    // letterbox area is ambient color instead of black bars. The style is
+    // applied page-side by `applyVideoFit` from
+    // `window.__tufeinVideoFitMode`/`window.__tufeinVideoFitBackdropURL`
+    // (pushed via `setVideoFitJS`). CSS strings are mirrored literally in
+    // `stateDetectionJS`; `TOSVideoFitScaleTests` pins both sides.
 
-    /// Sane upper bound for the fill scale: portrait surfaces holding a
-    /// landscape video would otherwise need >3× (a heavily cropped, soft
-    /// upscale). The JS in `stateDetectionJS` mirrors this literal (`2`);
-    /// `TOSVideoFitScaleTests` pins both sides.
-    static let maximumVideoFitScale: Double = 2
+    /// Keep video content contained (never cropped) and transparent; CPUs
+    /// render letterbox areas as the element/page background instead of a
+    /// video content crop.
+    static let videoContainCSS =
+        "video{object-fit:contain!important;background:transparent!important;}"
 
-    /// Pure fill scale for a surface/video pair: `1` means "already fills"
-    /// (aspects match — the no-op case). Invalid (non-positive or
-    /// non-finite) dimensions yield `1` (fit, today's behaviour).
-    ///
-    /// Formula: `max(surfaceAspect/videoAspect, videoAspect/surfaceAspect)`,
-    /// clamped to `maximumVideoFitScale`. The max of a ratio and its inverse
-    /// is always ≥ 1, so one axis always lands exactly flush while the other
-    /// overflows symmetrically around the centre origin.
-    static func fillScale(
-        surfaceWidth: Double, surfaceHeight: Double,
-        videoWidth: Double, videoHeight: Double,
-        maximumScale: Double = maximumVideoFitScale
-    ) -> Double {
-        guard surfaceWidth > 0, surfaceHeight > 0, videoWidth > 0, videoHeight > 0,
-            surfaceWidth.isFinite, surfaceHeight.isFinite, videoWidth.isFinite, videoHeight.isFinite
-        else { return 1 }
-        let surfaceAspect = surfaceWidth / surfaceHeight
-        let videoAspect = videoWidth / videoHeight
-        let scale = max(surfaceAspect / videoAspect, videoAspect / surfaceAspect)
-        guard scale.isFinite, scale > 1 else { return 1 }
-        return min(scale, max(1, maximumScale))
-    }
+    /// Fill-only background overrides: make the YouTube page/player
+    /// containers transparent so the injected in-page blurred backdrop shows
+    /// through the letterbox bars around the fully visible video.
+    static let fillTransparentBackgroundCSS =
+        "html,body,#movie_player,.html5-video-player{background:transparent!important;}"
 
-    /// Mode-aware scale: `.fit` is always `1` (no transform, current
-    /// behaviour byte-for-byte); `.fill` delegates to `fillScale`.
-    static func videoFitScale(
-        mode: AppSettings.VideoFitMode,
-        surfaceWidth: Double, surfaceHeight: Double,
-        videoWidth: Double, videoHeight: Double
-    ) -> Double {
-        mode == .fill
-            ? fillScale(
-                surfaceWidth: surfaceWidth, surfaceHeight: surfaceHeight,
-                videoWidth: videoWidth, videoHeight: videoHeight)
-            : 1
+    /// CSS applied for the mode. Both modes include `videoContainCSS`; only
+    /// `.fill` adds the transparent-background rules.
+    static func videoFitCSS(_ mode: AppSettings.VideoFitMode) -> String {
+        mode == .fill ? videoContainCSS + fillTransparentBackgroundCSS : videoContainCSS
     }
 
     /// Swift → page push for the persisted Video Fit mode. Sets the global
@@ -77,8 +52,18 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
     /// `embedFrameInfo`; before the first "ready" it no-ops in the wrapper
     /// frame and TOSPlayerView re-pushes on `isReady`). Instant switch, no
     /// CSS transition — Reduce Motion is therefore irrelevant here.
-    static func setVideoFitJS(_ mode: AppSettings.VideoFitMode) -> String {
-        "(function(){window.__tufeinVideoFitMode='\(mode.rawValue)';"
+    static func setVideoFitJS(_ mode: AppSettings.VideoFitMode, backdropURL: String? = nil) -> String {
+        let encodedBackdrop: String
+        if let backdropURL,
+            let data = try? JSONEncoder().encode(backdropURL),
+            let json = String(data: data, encoding: .utf8)
+        {
+            encodedBackdrop = json
+        } else {
+            encodedBackdrop = "''"
+        }
+        return "(function(){window.__tufeinVideoFitMode='\(mode.rawValue)';"
+            + "window.__tufeinVideoFitBackdropURL=" + encodedBackdrop + ";"
             + "if(typeof window.__tufeinApplyVideoFit==='function'){window.__tufeinApplyVideoFit();}"
             + "return {videoFitMode: window.__tufeinVideoFitMode};})();"
     }
@@ -233,16 +218,16 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
     /// buffering is never slowed, so its 24/48-poll ≈6s/12s timing is
     /// unchanged.
     ///
-    /// W13 Video Fit: `mediaState` additionally reports `videoWidth` /
-    /// `videoHeight` (additive, backward-compatible — existing Swift handlers
-    /// ignore unknown fields) and the tick fingerprint includes them so an
-    /// aspect change while paused still posts. When Swift sets
+    /// W13/W14 Video Fit: `mediaState` reports `videoWidth` / `videoHeight`
+    /// additively (backward-compatible — existing Swift handlers ignore
+    /// unknown fields) and the tick fingerprint includes them so an aspect
+    /// change while paused still posts. When Swift sets
     /// `window.__tufeinVideoFitMode === 'fill'` (see `setVideoFitJS`),
-    /// `applyVideoFit` scales `.html5-video-container` about its centre by
-    /// `max(surfaceAspect/videoAspect, videoAspect/surfaceAspect)` clamped
-    /// to ≤2 — mirroring `TOSPlayerStateDetectionJS.fillScale` — so the
-    /// video fills the surface with symmetric crop instead of letterboxing.
-    /// Unset/other values leave the historical fit layout untouched.
+    /// `applyVideoFit` makes the embed page background transparent (via an
+    /// injected style, mirroring `TOSPlayerStateDetectionJS.fillTransparentBackgroundCSS`)
+    /// and injects an in-page blurred thumbnail backdrop so the letterbox area
+    /// is filled with ambient color; it never scales or crops the video.
+    /// Unset/other values keep the Fit black letterbox.
     static let stateDetectionJS: String = """
         (function() {
             try {
@@ -366,60 +351,67 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 };
             }
 
-            // W13 Video Fit (fill) — see the stateDetectionJS doc comment.
-            // Swift pushes the mode via setVideoFitJS into
-            // window.__tufeinVideoFitMode; undefined means 'fit' (historical
-            // letterbox, no transform ever written). Scaling only
-            // .html5-video-container — not the whole #movie_player — keeps
-            // YouTube's own chrome (scrubber, buttons, title) at native size
-            // and on screen, while the video raster scales to fill. The
-            // container is centred in the player, so a centre transform
-            // origin crops symmetrically. In document-level Picture in
-            // Picture the system presents the <video> element itself, so the
-            // page transform is cleared (and simply reapplies on exit via
-            // the next poll); the WKWebView-transplant PiP path keeps its
-            // fill because the poll recomputes from the PiP surface size.
-            var _fitAppliedElement = null;
-            var _fitAppliedScale = 0;
-            function clearVideoFitTransform() {
-                if (_fitAppliedElement) {
-                    try {
-                        _fitAppliedElement.style.transform = '';
-                        _fitAppliedElement.style.transformOrigin = '';
-                    } catch (e) {}
-                }
-                _fitAppliedElement = null;
-                _fitAppliedScale = 0;
-            }
+            // W13/W14 Video Fit (Fit/Fill, no-crop) — see the stateDetectionJS
+            // doc comment. Swift pushes the mode via setVideoFitJS into
+            // window.__tufeinVideoFitMode; undefined means 'fit'. Both modes
+            // keep the whole video visible: we always use object-fit:contain
+            // and clear any legacy scaling transform. Fill additionally makes
+            // the YouTube page/player containers transparent and injects an
+            // in-page blurred thumbnail backdrop that fills the letterbox area.
+            var _videoFitContainCSS =
+                'video{object-fit:contain!important;background:transparent!important;}';
+            var _videoFitFillCSS =
+                'html,body,#movie_player,.html5-video-player{background:transparent!important;}';
             function applyVideoFit(video) {
                 try {
-                    if (window.__tufeinVideoFitMode !== 'fill'
-                        || document.pictureInPictureElement === video) {
-                        if (_fitAppliedElement) clearVideoFitTransform();
+                    var target = document.querySelector('.html5-video-container');
+                    if (target) {
+                        target.style.transform = '';
+                        target.style.transformOrigin = '';
+                    }
+                    var style = document.getElementById('tufein-video-fit-style');
+                    if (!style) {
+                        style = document.createElement('style');
+                        style.id = 'tufein-video-fit-style';
+                        (document.head || document.documentElement).appendChild(style);
+                    }
+                    var isFill = window.__tufeinVideoFitMode === 'fill';
+                    var css = isFill
+                        ? _videoFitContainCSS + _videoFitFillCSS
+                        : _videoFitContainCSS;
+                    if (style.textContent !== css) style.textContent = css;
+                    applyFillBackdrop(isFill);
+                } catch (e) {}
+            }
+            // W14 Fill-only in-page backdrop: a blurred, oversaturated cover
+            // image of the video thumbnail fills the player page behind the
+            // fully visible (contained) video, so the letterbox area is ambient
+            // color instead of black bars. Kept inside the embed document so it
+            // does not depend on cross-origin iframe/WKWebView transparency.
+            function applyFillBackdrop(isFill) {
+                try {
+                    var existing = document.getElementById('tufein-fill-backdrop');
+                    if (!isFill) {
+                        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
                         return;
                     }
-                    var target = document.querySelector('.html5-video-container');
-                    if (!target) {
-                        target = (video.parentElement && video.parentElement !== document.body)
-                            ? video.parentElement : video;
+                    if (!document.body) return;
+                    if (!existing) {
+                        existing = document.createElement('div');
+                        existing.id = 'tufein-fill-backdrop';
+                        existing.style.cssText =
+                            'position:fixed;left:-40px;top:-40px;right:-40px;bottom:-40px;'
+                            + 'z-index:0;pointer-events:none;background-size:cover;'
+                            + 'background-position:center;filter:blur(40px) saturate(1.35);'
+                            + 'opacity:0.85;';
+                        document.body.insertBefore(existing, document.body.firstChild);
                     }
-                    var vw = video.videoWidth;
-                    var vh = video.videoHeight;
-                    var sw = window.innerWidth;
-                    var sh = window.innerHeight;
-                    if (!(vw > 0) || !(vh > 0) || !(sw > 0) || !(sh > 0)) return;
-                    var surfaceAspect = sw / sh;
-                    var videoAspect = vw / vh;
-                    var scale = Math.max(surfaceAspect / videoAspect, videoAspect / surfaceAspect);
-                    if (!isFinite(scale) || scale < 1) scale = 1;
-                    scale = Math.min(scale, 2);
-                    if (target === _fitAppliedElement
-                        && Math.abs(scale - _fitAppliedScale) < 0.001) return;
-                    if (_fitAppliedElement && _fitAppliedElement !== target) clearVideoFitTransform();
-                    target.style.transformOrigin = 'center center';
-                    target.style.transform = scale > 1.001 ? 'scale(' + scale + ')' : '';
-                    _fitAppliedElement = target;
-                    _fitAppliedScale = scale;
+                    var url = window.__tufeinVideoFitBackdropURL || '';
+                    if (url && existing.getAttribute('data-url') !== url) {
+                        existing.style.backgroundImage =
+                            'url("' + String(url).replace(/"/g, '%22') + '")';
+                        existing.setAttribute('data-url', url);
+                    }
                 } catch (e) {}
             }
             // Swift entry point (setVideoFitJS): apply a just-pushed mode
@@ -444,10 +436,10 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 try { target.addEventListener(type, fn, options); } catch (e) {}
             }
 
-            // W13: rotation / surface resize re-fits immediately instead of
-            // waiting for the next poll (which backs off to 1000 ms while
-            // paused). Registered via the saved native listener like the
-            // visibilitychange handler below.
+            // W13/W14: rotation / surface resize re-applies the fit style
+            // immediately instead of waiting for the next poll (which backs
+            // off to 1000 ms while paused). Registered via the saved native
+            // listener like the visibilitychange handler below.
             addNativeEventListener(window, 'resize', function() {
                 var v = document.querySelector('video');
                 if (v) applyVideoFit(v);
@@ -587,12 +579,10 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 var video = document.querySelector('video');
                 if (!video) return;
 
-                // W13: (re)apply/clear the fill transform every poll — cheap
-                // no-op when nothing changed (scale + element are cached),
-                // and it is what makes aspect/surface changes self-fitting
-                // even with no Swift round-trip. Runs before any tick
-                // suppression below: suppression gates bridge posts, not
-                // page-local layout.
+                // W13/W14: (re)apply the no-crop + Fill background style every
+                // poll — cheap no-op when the CSS text is unchanged. Runs before
+                // any tick suppression below: suppression gates bridge posts,
+                // not page-local layout.
                 applyVideoFit(video);
 
                 // video.paused can flicker true→false within a single poll interval right

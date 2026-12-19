@@ -21,7 +21,7 @@ struct PlayerSettingsSection: View {
             Text(section.title)
         } footer: {
             Text(
-                "Fill crops the sides so the video fills your screen; Fit shows the whole frame with black bars. "
+                "Both Fit and Fill keep the whole video visible. Fit shows black bars when the video doesn't match your screen; Fill fills the area around the video with a blurred backdrop. "
                     + "Audio-only mode loads just the audio stream and shows the video thumbnail."
             )
         }

@@ -5,118 +5,49 @@ import Testing
 @testable import SmartTubeIOS
 @testable import SmartTubeIOSCore
 
-// W13: TOS Video Fit (Fit/Fill). Pure scale computation (no WKWebView), the
-// persisted `VideoFitMode` setting (alias over `videoGravityMode` storage),
-// and source pins tying the Swift formula to the JS mirror in
-// `stateDetectionJS`. JS strings are asserted as text only — never executed.
+// W13/W14: TOS Video Fit (Fit/Fill). W14 removed the cover-scale transform
+// (it cropped subtitles/edges); both modes always show the whole video frame.
+// Fill makes the player page transparent and injects an in-page blurred
+// thumbnail backdrop so the letterbox area is ambient color, not black bars.
+// JS strings are asserted as text only — never executed.
 
-private func approx(_ lhs: Double, _ rhs: Double, _ tolerance: Double = 0.0001) -> Bool {
-    abs(lhs - rhs) < tolerance
-}
+// MARK: - No-crop CSS contract
 
-// MARK: - Pure fill scale
-
-@Suite("TOS Video Fit fill scale (W13)")
+@Suite("TOS Video Fit no-crop layout (W14)")
 struct TOSVideoFitScaleTests {
 
-    @Test("Matching aspects are a no-op (scale 1)")
-    func matchingAspectsNoOp() {
-        // 16:9 video already filling a 16:9 surface.
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 1920, surfaceHeight: 1080, videoWidth: 1920, videoHeight: 1080), 1))
-        // Vertical 9:16 video in a matching portrait surface.
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 540, surfaceHeight: 960, videoWidth: 1080, videoHeight: 1920), 1))
+    @Test("Contain baseline never crops regardless of surface/video aspect")
+    func containBaselineNeverCrops() {
+        let css = TOSPlayerStateDetectionJS.videoContainCSS
+        #expect(css.contains("object-fit:contain!important"))
+        #expect(css.contains("background:transparent!important"))
+        #expect(!css.contains("scale("))
+        #expect(!css.contains("cover"))
     }
 
-    @Test("16:9 in a wider landscape surface scales by the aspect ratio")
-    func landscapeVideoWiderSurface() {
-        // 19.5:9 surface (2340x1080): (2340/1080) / (16/9) = 1.21875.
+    @Test("Fit uses only the contain baseline; Fill adds transparent backgrounds")
+    func modeCSS() {
+        #expect(TOSPlayerStateDetectionJS.videoFitCSS(.fit) == TOSPlayerStateDetectionJS.videoContainCSS)
+        let fill = TOSPlayerStateDetectionJS.videoFitCSS(.fill)
         #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 2340, surfaceHeight: 1080, videoWidth: 1920, videoHeight: 1080), 1.21875))
+            fill == TOSPlayerStateDetectionJS.videoContainCSS + TOSPlayerStateDetectionJS.fillTransparentBackgroundCSS)
+        #expect(fill.contains("html,body"))
+        #expect(fill.contains("#movie_player"))
+        #expect(fill.contains(".html5-video-player"))
+        // Fill adds background transparency only — never a scale/crop rule.
+        #expect(!fill.contains("scale("))
+        #expect(!fill.contains("resizeAspectFill"))
     }
 
-    @Test("16:9 in a portrait surface clamps to the 2x maximum")
-    func landscapeVideoPortraitSurfaceClamps() {
-        // Raw ratio would be ~3.847; the sane clamp caps it at 2.
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 390, surfaceHeight: 844, videoWidth: 1920, videoHeight: 1080), 2))
-        #expect(approx(TOSPlayerStateDetectionJS.maximumVideoFitScale, 2))
-    }
-
-    @Test("4:3 in a 16:9 surface scales to fill the width")
-    func fourThreeInSixteenNine() {
-        // (16/9) / (4/3) = 1.333...
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 1920, surfaceHeight: 1080, videoWidth: 1440, videoHeight: 1080),
-                1.3333333))
-    }
-
-    @Test("Vertical video: landscape surface clamps, portrait surface fills exactly")
-    func verticalVideo() {
-        // 9:16 in 16:9: raw ~3.16, clamped to 2.
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 1920, surfaceHeight: 1080, videoWidth: 1080, videoHeight: 1920), 2))
-        // 9:16 in a taller portrait phone surface: 0.5625 / (390/844) = 1.2173...
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 390, surfaceHeight: 844, videoWidth: 1080, videoHeight: 1920),
-                1.2173077))
-    }
-
-    @Test("Invalid dimensions fall back to fit (scale 1)")
-    func invalidDimensionsFit() {
-        #expect(
-            TOSPlayerStateDetectionJS.fillScale(
-                surfaceWidth: 0, surfaceHeight: 1080, videoWidth: 1920, videoHeight: 1080) == 1)
-        #expect(
-            TOSPlayerStateDetectionJS.fillScale(
-                surfaceWidth: 1920, surfaceHeight: 1080, videoWidth: 0, videoHeight: 1080) == 1)
-        #expect(
-            TOSPlayerStateDetectionJS.fillScale(
-                surfaceWidth: .nan, surfaceHeight: 1080, videoWidth: 1920, videoHeight: 1080) == 1)
-        #expect(
-            TOSPlayerStateDetectionJS.fillScale(
-                surfaceWidth: 1920, surfaceHeight: -1, videoWidth: 1920, videoHeight: 1080) == 1)
-    }
-
-    @Test("Fit mode is always scale 1; fill mode applies the formula")
-    func modeAwareScale() {
-        #expect(
-            TOSPlayerStateDetectionJS.videoFitScale(
-                mode: .fit, surfaceWidth: 390, surfaceHeight: 844, videoWidth: 1920, videoHeight: 1080) == 1)
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.videoFitScale(
-                    mode: .fill, surfaceWidth: 390, surfaceHeight: 844, videoWidth: 1920, videoHeight: 1080), 2))
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.videoFitScale(
-                    mode: .fill, surfaceWidth: 2340, surfaceHeight: 1080, videoWidth: 1920, videoHeight: 1080),
-                1.21875))
-    }
-
-    @Test("A custom maximum raises the clamp")
-    func customMaximum() {
-        #expect(
-            approx(
-                TOSPlayerStateDetectionJS.fillScale(
-                    surfaceWidth: 390, surfaceHeight: 844, videoWidth: 1920, videoHeight: 1080,
-                    maximumScale: 3),
-                3))
+    @Test("Transparent fill rules target the player containers, not video content")
+    func transparentFillTargetsContainers() {
+        let css = TOSPlayerStateDetectionJS.fillTransparentBackgroundCSS
+        #expect(css.contains("background:transparent!important"))
+        #expect(css.contains("#movie_player"))
+        #expect(css.contains(".html5-video-player"))
+        // The video element itself keeps contain + transparent background from
+        // the baseline; no object-fit cover rule exists anywhere.
+        #expect(!css.contains("object-fit:cover"))
     }
 }
 
@@ -212,34 +143,51 @@ struct VideoFitModeSettingTests {
 
 // MARK: - JS mirror pins
 
-@Suite("TOS Video Fit JS wiring (W13)")
+@Suite("TOS Video Fit JS wiring (W13/W14)")
 struct TOSVideoFitJSWiringTests {
 
-    @Test("setVideoFitJS pushes the mode global and applies immediately")
-    func setVideoFitJSContents() {
+    @Test("setVideoFitJS pushes the mode global, backdrop URL, and applies immediately")
+    func setVideoFitJSContents() throws {
         let fill = TOSPlayerStateDetectionJS.setVideoFitJS(.fill)
         #expect(fill.contains("window.__tufeinVideoFitMode='fill'"))
         #expect(fill.contains("window.__tufeinApplyVideoFit"))
+        #expect(fill.contains("window.__tufeinVideoFitBackdropURL=\'\'"))
         let fit = TOSPlayerStateDetectionJS.setVideoFitJS(.fit)
         #expect(fit.contains("window.__tufeinVideoFitMode='fit'"))
+        let url = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        let withURL = TOSPlayerStateDetectionJS.setVideoFitJS(.fill, backdropURL: url)
+        // JSON-encoded JS string literal carries the URL safely (JSONEncoder
+        // may escape '/', which is equivalent in a JS string literal).
+        let marker = "window.__tufeinVideoFitBackdropURL="
+        let start = try #require(withURL.range(of: marker)?.upperBound)
+        let end = try #require(withURL.range(of: ";if(typeof", range: start..<withURL.endIndex)?.lowerBound)
+        let literal = String(withURL[start..<end])
+        let decoded = try JSONDecoder().decode(String.self, from: Data(literal.utf8))
+        #expect(decoded == url)
     }
 
-    @Test("stateDetectionJS applies the clamped centre-origin fill transform")
-    func stateDetectionJSFillTransform() {
+    @Test("stateDetectionJS mirrors the no-crop CSS and never scales the video")
+    func stateDetectionJSCSSMirror() {
         let js = TOSPlayerStateDetectionJS.stateDetectionJS
         #expect(js.contains("function applyVideoFit(video)"))
-        #expect(js.contains("window.__tufeinVideoFitMode !== 'fill'"))
+        #expect(js.contains("window.__tufeinVideoFitMode === 'fill'"))
         #expect(js.contains("document.querySelector('.html5-video-container')"))
-        #expect(js.contains("Math.max(surfaceAspect / videoAspect, videoAspect / surfaceAspect)"))
-        #expect(js.contains("Math.min(scale, 2)"))
-        #expect(js.contains("transformOrigin = 'center center'"))
-        #expect(js.contains("'scale(' + scale + ')'"))
+        #expect(js.contains(TOSPlayerStateDetectionJS.videoContainCSS))
+        #expect(js.contains(TOSPlayerStateDetectionJS.fillTransparentBackgroundCSS))
+        #expect(js.contains("target.style.transform = ''"))
+        // Legacy W13 cover-scaling math must be gone.
+        #expect(!js.contains("transformOrigin = 'center center'"))
+        #expect(!js.contains("'scale(' + scale + ')'"))
+        #expect(!js.contains("Math.min(scale, 2)"))
+        #expect(!js.contains("surfaceAspect / videoAspect"))
         #expect(js.contains("window.__tufeinApplyVideoFit = function()"))
-        // Re-fit hooks: every poll plus window resize.
+        #expect(js.contains("function applyFillBackdrop(isFill)"))
+        #expect(js.contains("tufein-fill-backdrop"))
+        #expect(js.contains("window.__tufeinVideoFitBackdropURL"))
+        #expect(js.contains("filter:blur(40px) saturate(1.35)"))
+        // Re-apply hooks: every poll plus window resize.
         #expect(js.contains("applyVideoFit(video);"))
         #expect(js.contains("addNativeEventListener(window, 'resize'"))
-        // Document PiP clears the page transform (system presents <video>).
-        #expect(js.contains("document.pictureInPictureElement === video"))
     }
 
     @Test("stateDetectionJS reports videoWidth/videoHeight additively")

@@ -135391,109 +135391,109 @@
         }
       }
     },
-    "Fill crops the sides so the video fills your screen; Fit shows the whole frame with black bars. Audio-only mode loads just the audio stream and shows the video thumbnail.": {
+    "Both Fit and Fill keep the whole video visible. Fit shows black bars when the video doesn't match your screen; Fill fills the area around the video with a blurred backdrop. Audio-only mode loads just the audio stream and shows the video thumbnail.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fill crops the sides so the video fills your screen; Fit shows the whole frame with black bars. Audio-only mode loads just the audio stream and shows the video thumbnail."
+            "value": "Both Fit and Fill keep the whole video visible. Fit shows black bars when the video doesn't match your screen; Fill fills the area around the video with a blurred backdrop. Audio-only mode loads just the audio stream and shows the video thumbnail."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vullen snijdt de zijkanten bij zodat de video je scherm vult; Passend toont het hele kader met zwarte balken. De modus Alleen audio laadt alleen de audiostream en toont de videominiatuur."
+            "value": "Zowel Passend als Vullen tonen de hele video. Passend toont zwarte balken wanneer de video niet op je scherm past; Vullen vult de ruimte rond de video met een wazige achtergrond. De modus Alleen audio laadt alleen de audiostream en toont de videominiatuur."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يقوم الحشو بقص الجوانب بحيث يملأ الفيديو شاشتك؛ يُظهر الملاءمة الإطار بالكامل بأشرطة سوداء. يقوم وضع الصوت فقط بتحميل دفق الصوت فقط ويعرض الصورة المصغرة للفيديو."
+            "value": "يحافظ كل من صالح وملء على إبقاء الفيديو بأكمله مرئيًا. صالح يظهر أشرطة سوداء عندما لا يتطابق الفيديو مع شاشتك؛ ملء يملأ المنطقة المحيطة بالفيديو بخلفية غير واضحة. يقوم وضع الصوت فقط بتحميل دفق الصوت فقط ويعرض الصورة المصغرة للفيديو."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit „Ausfüllen“ werden die Seiten beschnitten, sodass das Video Ihren Bildschirm ausfüllt. Fit zeigt den gesamten Rahmen mit schwarzen Balken. Der Nur-Audio-Modus lädt nur den Audiostream und zeigt die Miniaturansicht des Videos an."
+            "value": "Sowohl Passt als auch Füllen sorgen dafür, dass das gesamte Video sichtbar ist. Passt zeigt schwarze Balken an, wenn das Video nicht mit Ihrem Bildschirm übereinstimmt; Füllen füllt den Bereich um das Video mit einem unscharfen Hintergrund. Der Nur-Audio-Modus lädt nur den Audiostream und zeigt die Miniaturansicht des Videos an."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rellena los lados para que el vídeo llene tu pantalla; Fit muestra todo el marco con barras negras. El modo de solo audio carga solo la transmisión de audio y muestra la miniatura del video."
+            "value": "Tanto Encajar como Rellenar mantienen visible todo el vídeo. Encajar muestra barras negras cuando el vídeo no coincide con tu pantalla; Rellenar rellena el área alrededor del vídeo con un fondo borroso. El modo de solo audio carga solo la transmisión de audio y muestra la miniatura del video."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remplissez les côtés pour que la vidéo remplisse votre écran ; Fit montre l'ensemble du cadre avec des barres noires. Le mode audio uniquement charge uniquement le flux audio et affiche la vignette vidéo."
+            "value": "Ajustement et Remplir gardent toute la vidéo visible. Ajustement affiche des barres noires lorsque la vidéo ne correspond pas à votre écran ; Remplir remplit la zone autour de la vidéo avec un arrière-plan flou. Le mode audio uniquement charge uniquement le flux audio et affiche la vignette vidéo."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "किनारों को क्रॉप करें ताकि वीडियो आपकी स्क्रीन पर भर जाए; फ़िट पूरे फ़्रेम को काली पट्टियों के साथ दिखाता है। केवल-ऑडियो मोड केवल ऑडियो स्ट्रीम लोड करता है और वीडियो थंबनेल दिखाता है।"
+            "value": "फ़िट और भरें दोनों पूरे वीडियो को दृश्यमान रखते हैं। फ़िट जब वीडियो आपकी स्क्रीन से मेल नहीं खाता तो काली पट्टियाँ दिखाता है; भरें वीडियो के आसपास के क्षेत्र को धुंधली पृष्ठभूमि से भर देता है। केवल-ऑडियो मोड केवल ऑडियो स्ट्रीम लोड करता है और वीडियो थंबनेल दिखाता है।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fill izrezuje strane kako bi video ispunio vaš zaslon; Fit prikazuje cijeli okvir s crnim trakama. Način rada samo za zvuk učitava samo audio stream i prikazuje sličicu videozapisa."
+            "value": "I Prilagodi i Ispunite čine cijeli video vidljivim. Prilagodi prikazuje crne trake kada video ne odgovara vašem zaslonu; Ispunite ispunjava područje oko videozapisa zamućenom pozadinom. Način rada samo za zvuk učitava samo audio stream i prikazuje sličicu videozapisa."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Isi pangkas bagian samping sehingga video memenuhi layar Anda; Fit menampilkan seluruh bingkai dengan bilah hitam. Mode audio saja hanya memuat aliran audio dan menampilkan thumbnail video."
+            "value": "Baik Cocok maupun Isi membuat keseluruhan video tetap terlihat. Cocok menampilkan bilah hitam ketika video tidak cocok dengan layar Anda; Isi mengisi area sekitar video dengan latar belakang buram. Mode audio saja hanya memuat aliran audio dan menampilkan thumbnail video."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Riempi ritaglia i lati in modo che il video riempia lo schermo; Fit mostra l'intero fotogramma con barre nere. La modalità solo audio carica solo il flusso audio e mostra la miniatura del video."
+            "value": "Sia Adatta che Riempi mantengono visibile l'intero video. Adatta mostra barre nere quando il video non corrisponde allo schermo; Riempi riempie l'area intorno al video con uno sfondo sfocato. La modalità solo audio carica solo il flusso audio e mostra la miniatura del video."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "채우기는 비디오가 화면을 가득 채울 수 있도록 측면을 자릅니다. Fit은 전체 프레임을 검은색 막대로 표시합니다. 오디오 전용 모드는 오디오 스트림만 로드하고 비디오 썸네일을 표시합니다."
+            "value": "핏 및 채우기 모두 전체 동영상을 표시합니다. 핏 동영상이 화면과 일치하지 않으면 검은색 막대가 표시됩니다. 채우기 동영상 주변 영역을 흐린 배경으로 채웁니다. 오디오 전용 모드는 오디오 스트림만 로드하고 비디오 썸네일을 표시합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preencha os lados para que o vídeo preencha sua tela; O ajuste mostra todo o quadro com barras pretas. O modo somente áudio carrega apenas o fluxo de áudio e mostra a miniatura do vídeo."
+            "value": "Tanto Ajustar quanto Preencher mantêm todo o vídeo visível. Ajustar mostra barras pretas quando o vídeo não corresponde à sua tela; Preencher preenche a área ao redor do vídeo com um fundo desfocado. O modo somente áudio carrega apenas o fluxo de áudio e mostra a miniatura do vídeo."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Заливка обрезает края, чтобы видео заполнило весь экран; Fit показывает весь кадр с черными полосами. В режиме «Только аудио» загружается только аудиопоток и отображается миниатюра видео."
+            "value": "И Подходит, и Заполнить сохраняют видимость всего видео. Подходит показывает черные полосы, когда видео не соответствует вашему экрану; Заполнить заполняет область вокруг видео размытым фоном. В режиме «Только аудио» загружается только аудиопоток и отображается миниатюра видео."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Филл обрезује стране тако да видео испуњава ваш екран; Уклопи приказује цео оквир са црним тракама. Режим само за аудио учитава само аудио ток и приказује сличицу видеа."
+            "value": "И Фит и Филл чине цео видео видљивим. Фит приказује црне траке када видео не одговара вашем екрану; Филл испуњава област око видеа замућеном позадином. Режим само за аудио учитава само аудио ток и приказује сличицу видеа."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Doldur, videonun ekranınızı doldurması için kenarları kırpar; Fit, çerçevenin tamamını siyah çubuklarla gösterir. Yalnızca ses modu yalnızca ses akışını yükler ve videonun küçük resmini gösterir."
+            "value": "Hem Uygun hem de Doldur tüm videonun görünür olmasını sağlar. Uygun video ekranınızla eşleşmediğinde siyah çubuklar gösterir; Doldur videonun etrafındaki alanı bulanık bir arka planla doldurur. Yalnızca ses modu yalnızca ses akışını yükler ve videonun küçük resmini gösterir."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "填充会裁剪两侧，使视频填满屏幕；拟合显示带有黑条的整个框架。仅音频模式仅加载音频流并显示视频缩略图。"
+            "value": "适合 和 填充 都保持整个视频可见。 适合 当视频与屏幕不匹配时显示黑条； 填充 用模糊的背景填充视频周围的区域。仅音频模式仅加载音频流并显示视频缩略图。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fill はビデオが画面いっぱいになるように側面をトリミングします。フィットでは、フレーム全体が黒いバーで表示されます。音声のみモードでは、音声ストリームのみがロードされ、ビデオのサムネイルが表示されます。"
+            "value": "フィット と 埋める はどちらもビデオ全体を表示したままにします。 フィット ビデオが画面と一致しない場合は黒いバーが表示されます。 埋める は、ビデオの周囲の領域をぼかした背景で塗りつぶします。音声のみモードでは、音声ストリームのみがロードされ、ビデオのサムネイルが表示されます。"
           }
         }
       }

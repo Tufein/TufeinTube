@@ -1,5 +1,36 @@
 # TufeinTube — release notes
 
+## W14-fix — Video volledig zichtbaar + schermvullend (20 december 2026, na v2.2.0)
+
+- **Niets meer afgekapt: de hele video is altijd zichtbaar.** De W13
+  Fill-modus schaalde de video op (cover) om het scherm te vullen, waardoor
+  boven-/onderkant en ondertitels werden afgesneden; daarnaast bleef de
+  speler op iOS binnen de safe-area begrensd (zwarte stroken links/rechts/
+  onder en een afgekapte onderrand). W14 verwijdert de cover-schaling volledig:
+  zowel **Fit** als **Fill** tonen het volledige videokader op de intrinsieke
+  aspectverhouding, zonder crop. **Fill** maakt de player-achtergrond
+  transparant en toont een wazige, verzadigde thumbnail-backdrop in de
+  letterbox-ruimte rond de video in plaats van zwarte balken; **Fit** houdt de
+  zwarte balken. De video-instellingen-footer en de AVPlayer-mapping zijn
+  aangepast (AVPlayer gebruikt altijd aspect-fit, nooit `resizeAspectFill`).
+- **Volledige schermvulling op iOS (safe areas inbegrepen).** De TOS-speler
+  root is nu edge-to-edge: de WKWebView/het speler-oppervlak vult het hele
+  fysieke scherm (inclusief notch-zij-insets en de home-indicator-rand) en de
+  webviewport krijgt de volledige hoogte (`contentInsetAdjustmentBehavior =
+  .never`), zodat de onderste ~20pt van de video/ondertitels niet meer wordt
+  afgekapt. Portret-watchpage behoudt zijn bestaande veilige plaatsing;
+  landschap-controls/toasts/stats krijgen expliciete safe-area-offsets. Bij
+  portret↔landschap-rotatie wordt de representable-host opnieuw opgebouwd
+  (`.id(watchPageLayout)`) zodat de volledige schermafmetingen worden gebruikt.
+- **Getest in simulator (iPhone 17, iOS 27.2):** Fit- en Fill-modus in
+  landschap gecontroleerd op 874×402: `window.innerWidth/innerHeight` =
+  874×402, videokader 715×402 (16:9) volledig zichtbaar, geen transform, geen
+  afgekapte onderrand; Fill toont de geblurde backdrop tot aan de schermranden.
+  Op toestel nog te bevestigen met `docs/how-to/device-smoke-checklist.md` §9
+  (a2). Projectversie **2.2.1 (build 30)**.
+
+---
+
 ## W13-ronde — Video Fit en service-404-fix (19 december 2026, na v2.1.0)
 
 - **Video Fit — Fill-modus in TOS én AVPlayer (standaard Fit):** nieuwe

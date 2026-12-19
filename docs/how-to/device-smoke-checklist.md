@@ -522,52 +522,65 @@ Translated captions:
 - Pass when: a translated track can be picked, renders in that language, and
   switching back/off behaves as described.
 
-## 9. W13 additions — Video Fit + service no-data — on device only
+## 9. W13/W14 additions — Video Fit (no-crop, full-bleed) + service no-data — on device only
 
-Run this section only on a build that claims to include W13. If a capability
+Run this section only on a build that claims to include W13/W14. If a capability
 below is absent on this build (no Video Fit toggle, no Video Fit stats row, and
 so on), mark that sub-item N-A with "not in this build" and note where you
-looked — absence on an older build is not a failure, but absence on the W13
+looked — absence on an older build is not a failure, but absence on the W13/W14
 candidate build is.
 
-Video Fit — TOS embed:
+Video Fit — TOS embed (portrait + landscape):
 
-- [ ] **(a) TOS Video Fit — Fit default, Fill crops, mode persists:** open a
-      16:9 video in portrait (phone upright, not landscape fullscreen; note
-      the video id). On a build/install where Video Fit has never been
-      toggled, the default mode is **Fit**: the video is letterboxed (black
-      bars top and bottom) with the whole frame visible. If this install
-      was already toggled to Fill in an earlier test, set **Fit** first and
-      note that — the untouched-default check only applies before any toggle
-      (or on a fresh install). Toggle **Fill** in the player menu (the
+- [ ] **(a) TOS Video Fit — whole video always visible, Full-bleed landscape,
+      mode persists:** open a 16:9 video in portrait (phone upright, not
+      landscape fullscreen; note the video id). On a build/install where Video
+      Fit has never been toggled, the default mode is **Fit**: the video is
+      letterboxed (black bars where needed) with the whole frame visible. If
+      this install was already toggled to Fill in an earlier test, set **Fit**
+      first and note that — the untouched-default check only applies before any
+      toggle (or on a fresh install). Toggle **Fill** in the player menu (the
       player's more-menu; note the exact label/place where you found it).
-      Expected: the video immediately fills the player surface, aspect ratio
-      preserved (not stretched), with the sides cropped in portrait and no
-      letterbox bars. Toggle back to **Fit** in the same menu: the letterbox
-      returns immediately, the full frame is visible again, and playback
-      continues uninterrupted. Persistence: set **Fill** again, force-quit
-      and relaunch the app, then open a 16:9 video in portrait — it should
-      still be in Fill (fills/crops) without re-toggling. Finally set Fit
-      again for the rest of the run and note the final mode you left. Where
-      this build offers a Video Fit picker in Player settings, it should
-      show the same mode as the player menu after toggling.
-- Pass when: default/current Fit letterboxes in portrait, Fill fills the
-  surface with sides cropped (aspect preserved), toggling back restores the
-  letterbox, and the chosen mode survives a force-quit/relaunch.
+      Expected: the video stays the same fully-visible size (aspect preserved,
+      nothing cropped) and the letterbox area fills with a blurred thumbnail
+      backdrop instead of black bars. Toggle back to **Fit** in the same menu:
+      the black bars return, the full frame remains visible, and playback
+      continues uninterrupted. Persistence: set **Fill** again, force-quit and
+      relaunch the app, then open a 16:9 video — it should still be in Fill
+      without re-toggling. Finally set Fit again for the rest of the run and
+      note the final mode you left. Where this build offers a Video Fit picker
+      in Player settings, it should show the same mode as the player menu after
+      toggling.
+- [ ] **(a2) TOS landscape full-bleed + no cut-off:** rotate a playing video to
+      landscape fullscreen (in both Fit and Fill, or at least the mode you use).
+      Expected: the player/video surface covers the full physical screen edge-
+      to-edge — no black safe-area strips at the left/right notch side or the
+      bottom home-indicator edge — and the **entire video frame, including
+      bottom subtitles/credits, is visible** (never cut off at the bottom or
+      cropped at the sides). In Fill, the area around the video shows the
+      blurred backdrop all the way to the screen edges; in Fit the bars are
+      black. Rotate back to portrait: the watch page returns normally and
+      playback continues. This is the regression the W14 fix addresses — note
+      explicit Pass/Fail with a video id that has bottom subtitles if possible.
+- Pass when: default/current Fit letterboxes, Fill fills the surrounding area
+  with a blurred backdrop while keeping the whole frame visible (aspect
+  preserved, no crop), toggling back restores the letterbox, the chosen mode
+  survives a force-quit/relaunch, and landscape fullscreen shows the entire
+  video with subtitles visible and no safe-area black strips.
 
 Video Fit — AVPlayer path:
 
-- [ ] **(b) AVPlayer Video Fit — same toggle, applied live:** if this
+- [ ] **(b) AVPlayer Video Fit — same toggle, always no-crop:** if this
       build/device reaches the AVPlayer player (fallback or manual path —
       note how you got there, plus video id and account state), repeat (a)
-      on that path: current mode Fit letterboxes a 16:9 video in portrait,
-      toggle **Fill** in the player menu → the video fills the screen with
-      sides cropped and aspect preserved, toggle back to **Fit** → letterbox
-      returns, and the mode persists across a force-quit/relaunch (set Fill,
-      relaunch, still Fill). If AVPlayer is not reachable on this build,
-      mark N-A with that reason instead of forcing a fallback mid-test.
-- Pass when: the same Fit/Fill behaviour, live toggle and persistence hold
-  on the AVPlayer path; note the path used, or the N-A reason.
+      on that path: toggle **Fill** in the player menu → the whole video
+      frame stays visible at aspect-fit (no sides cropped, no cut-off
+      subtitles), toggle back to **Fit** → same full frame, and the mode
+      persists across a force-quit/relaunch (set Fill, relaunch, still Fill).
+      If AVPlayer is not reachable on this build, mark N-A with that reason
+      instead of forcing a fallback mid-test.
+- Pass when: the whole video frame stays visible in both modes on the AVPlayer
+  path, live toggle/persistence hold, and note the path used or the N-A reason.
 
 Service Health — no-data is not a failure:
 
@@ -640,8 +653,8 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 8i. Takeout import (tiny sample)          | Pass/Fail/N-A    | net +1 entry? no duplicates? malformed rejected? |
 | 8j. DeArrow local override                | Pass/Fail/N-A    | applied/removed, persisted, single video only? |
 | 8k. Translated captions                   | Pass/Fail/N-A    | original → translated track picked, renders? |
-| 9a. Video Fit TOS (W13)                   | Pass/Fail/N-A    | video id, default Fit letterbox?, Fill cropped?, back to Fit?, persisted after relaunch? |
-| 9b. Video Fit AVPlayer (W13)              | Pass/Fail/N-A    | how AVPlayer reached, Fit/Fill + relaunch persistence? or N-A reason |
+| 9a. Video Fit TOS (W13/W14)               | Pass/Fail/N-A    | video id, default Fit letterbox?, Fill keeps whole frame + blurred backdrop?, landscape full-bleed + subtitles fully visible (a2)? back to Fit?, persisted after relaunch? |
+| 9b. Video Fit AVPlayer (W13/W14)          | Pass/Fail/N-A    | how AVPlayer reached, whole frame visible in Fit/Fill + relaunch persistence? or N-A reason |
 | 9c. Service Health no-data (W13)          | Pass/Fail/N-A    | no-segments video id → SponsorBlock no-data (not failure/404)? no-branding video id → DeArrow healthy? |
 | 9d. Stats Video Fit row (W13)             | Pass/Fail/N-A    | TOS/AVPlayer? row matched Fit/Fill before and after toggle? |
 

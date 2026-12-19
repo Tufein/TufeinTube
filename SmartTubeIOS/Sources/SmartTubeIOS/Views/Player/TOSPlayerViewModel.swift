@@ -628,6 +628,11 @@ final class TOSPlayerViewModel: NSObject {
         // WKWebView's default white rendering doesn't flash through before the
         // YouTube embed's content paints during the fullscreen transition.
         self.webView.isOpaque = true
+        // W14: keep the web viewport equal to the full physical surface instead
+        // of subtracting the bottom home-indicator safe area. Without this the
+        // page laid out to 382pt inside the 402pt full-bleed web view, leaving
+        // a 20pt black strip that cut off the bottom of the video/subtitles.
+        self.webView.scrollView.contentInsetAdjustmentBehavior = .never
         // #144 (unverified attempt): the player surface is always black, but YouTube's own
         // in-player settings sheet rendered white in system Dark Mode. Force the web
         // view's appearance dark so its prefers-color-scheme matches the black surface.

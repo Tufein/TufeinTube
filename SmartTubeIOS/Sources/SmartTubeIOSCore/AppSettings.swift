@@ -29,10 +29,12 @@ public struct AppSettings: Codable {
     /// Mirrors Android's `PlayerData.controlsHideTimeoutMs`. Default: 4.
     public var controlsHideTimeout: Int
 
-    /// Whether the video should fill the screen (cropping sides) or fit within bounds.
+    /// Video presentation mode: Fit keeps the black letterbox, Fill fills the
+    /// screen area around the completely visible video with the ambient
+    /// backdrop. Never crops the video frame (W14).
     public enum VideoGravityMode: String, Codable, CaseIterable, Sendable {
-        case fit = "fit"  // resizeAspect — letterbox/pillarbox
-        case fill = "fill"  // resizeAspectFill — crops to fill
+        case fit  // letterbox/pillarbox, black background
+        case fill  // whole frame visible, ambient backdrop fills the rest
 
         /// "Fit" / "Fill" for "Video Fit: …" labels (W13 menu row, settings, stats).
         public var fillFitLabel: String {

@@ -5,33 +5,30 @@ import Testing
 @testable import SmartTubeIOS
 @testable import SmartTubeIOSCore
 
-// MARK: - PlayerVideoFitGravityTests (W13, AVPlayer half)
+// MARK: - PlayerVideoFitGravityTests (W13/W14, AVPlayer half)
 //
 // Pure mapping behind `PlayerView+Lifecycle.playerContentView`: the
-// persisted `VideoFitMode` (SmartTubeIOSCore `AppSettings`, owned by the
-// fill-tos change) drives the AVPlayer layer's `videoGravity` — `.fill`
-// crops to fill the surface, `.fit` (default) letterboxes exactly as
-// before. The live `onChange` application itself needs a mounted
-// AVPlayerLayer, so it is covered by the layer representables'
-// make/update paths rather than here.
+// persisted `VideoFitMode` drives the AVPlayer layer's `videoGravity`. W14:
+// both modes map to aspect-fit (resizeAspect) so the video frame is never
+// cropped (Fill's letterbox-ambient presentation is TOS-only); Fit and Fill
+// stay distinct persistence/label values.
 
-@Suite("PlayerVideoFitGravity (W13)")
+@Suite("PlayerVideoFitGravity (W13/W14)")
 struct PlayerVideoFitGravityTests {
 
-    @Test("Fill mode maps to resizeAspectFill")
-    func fillMapsToResizeAspectFill() {
-        #expect(AppSettings.VideoFitMode.fill.avGravity == .resizeAspectFill)
-        #expect(AppSettings.VideoFitMode.fill.avGravity.rawValue == "AVLayerVideoGravityResizeAspectFill")
+    @Test("Both modes show the full frame via resizeAspect (never crop)")
+    func bothModesMapToResizeAspect() {
+        for mode in AppSettings.VideoFitMode.allCases {
+            #expect(mode.avGravity == .resizeAspect)
+            #expect(mode.avGravity.rawValue == "AVLayerVideoGravityResizeAspect")
+        }
+        #expect(AppSettings.VideoFitMode.fill.avGravity != .resizeAspectFill)
     }
 
-    @Test("Fit mode maps to resizeAspect")
-    func fitMapsToResizeAspect() {
-        #expect(AppSettings.VideoFitMode.fit.avGravity == .resizeAspect)
-        #expect(AppSettings.VideoFitMode.fit.avGravity.rawValue == "AVLayerVideoGravityResizeAspect")
-    }
-
-    @Test("Fill and fit map to distinct gravities")
-    func modesMapToDistinctGravities() {
-        #expect(AppSettings.VideoFitMode.fill.avGravity != AppSettings.VideoFitMode.fit.avGravity)
+    @Test("Fit and Fill remain distinct persisted modes")
+    func modesRemainDistinctValues() {
+        #expect(AppSettings.VideoFitMode.fit != AppSettings.VideoFitMode.fill)
+        #expect(AppSettings.VideoFitMode.fit.rawValue == "fit")
+        #expect(AppSettings.VideoFitMode.fill.rawValue == "fill")
     }
 }
