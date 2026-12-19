@@ -68,6 +68,10 @@
 	<string>TufeinTube gebruikt Face ID om de app en instellingen te vergrendelen.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SmartTube uses your local network to find AirPlay-compatible devices for casting videos to your TV.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>TufeinTube uses the microphone so you can dictate a search query instead of typing.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>TufeinTube uses speech recognition to turn your voice into a search query. Where supported, recognition happens on your device.</string>
 	<!-- Downloading is compiled out (App Store guideline 5.2.3). When building with
 	     ENABLE_DOWNLOADS, restore these keys:
 	<key>NSPhotoLibraryAddUsageDescription</key>

@@ -43,6 +43,10 @@ public struct SearchView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.isLandscapeLayout) private var isLandscapeLayout
     @Environment(\.appTheme) private var appTheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @State private var voiceController = VoiceSearchController()
+    @State private var micPulse = false
     @State private var selectedVideo: Video?
     @State private var selectedPlaylist: PlaylistInfo?
     @State private var channelDestination: ChannelDestination?
@@ -120,32 +124,35 @@ public struct SearchView: View {
         .onChange(of: vm.query) { _, _ in
             if vm.error != nil { vm.error = nil }
         }
+        .onChange(of: voiceController.isListening) { _, listening in
+            micPulse = listening
+        }
+        .alert("Voice Search Unavailable", isPresented: voiceErrorBinding) {
+            #if os(iOS)
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                }
+            }
+            #endif
+            Button("Cancel", role: .cancel) {
+                voiceController.dismissError()
+            }
+        } message: {
+            Text(voiceErrorMessage, bundle: .module)
+        }
         .onAppear {
             networkMonitor.start()
         }
         .onDisappear {
             networkMonitor.stop()
+            // Never leave the microphone running after leaving Search.
+            voiceController.stop()
         }
         .onChange(of: networkMonitor.isOnline) { wasOnline, isOnline in
             guard !wasOnline, isOnline else { return }
             retrySearchAfterReconnect()
         }
-    }
-
-    /// Auto-retry the current search exactly once per offline → online
-    /// transition, and only when there is a query whose last attempt errored
-    /// (and no search is already in flight). Successful results are never
-    /// re-run just because connectivity flapped.
-    private func retrySearchAfterReconnect() {
-        let hasQuery = !vm.query.trimmingCharacters(in: .whitespaces).isEmpty
-        let canRetry = hasQuery && vm.error != nil && !vm.isLoading
-        guard
-            reconnectRetryPolicy.consume(
-                transitionID: networkMonitor.onlineTransitionCount,
-                canRetry: canRetry
-            )
-        else { return }
-        vm.retry()
     }
 
     // MARK: - Search bar
@@ -167,6 +174,9 @@ public struct SearchView: View {
                     vm.search()
                     isSearchFocused = false
                 }
+            #if os(iOS)
+            micButton
+            #endif
             if !vm.query.isEmpty {
                 Button {
                     vm.query = ""
@@ -212,49 +222,6 @@ public struct SearchView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
-    }
-
-    // MARK: - Active filter chips
-
-    @ViewBuilder
-    private var filterChipsRow: some View {
-        if !vm.filter.isDefault {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if vm.filter.sortOrder != .relevance {
-                        FilterChip(label: LocalizedStringKey(vm.filter.sortOrder.label)) {
-                            var updatedFilter = vm.filter
-                            updatedFilter.sortOrder = .relevance
-                            vm.applyFilter(updatedFilter)
-                        }
-                    }
-                    if vm.filter.uploadDate != .anytime {
-                        FilterChip(label: LocalizedStringKey(vm.filter.uploadDate.label)) {
-                            var updatedFilter = vm.filter
-                            updatedFilter.uploadDate = .anytime
-                            vm.applyFilter(updatedFilter)
-                        }
-                    }
-                    if vm.filter.type != .any {
-                        FilterChip(label: LocalizedStringKey(vm.filter.type.label)) {
-                            var updatedFilter = vm.filter
-                            updatedFilter.type = .any
-                            vm.applyFilter(updatedFilter)
-                        }
-                    }
-                    if vm.filter.duration != .any {
-                        FilterChip(label: LocalizedStringKey(vm.filter.duration.label)) {
-                            var updatedFilter = vm.filter
-                            updatedFilter.duration = .any
-                            vm.applyFilter(updatedFilter)
-                        }
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 6)
-            }
-            Divider()
-        }
     }
 
     // MARK: - Results
@@ -563,4 +530,173 @@ extension SearchView {
         .onTapGesture { isSearchFocused = false }
         #endif
     }
+    /// Auto-retry the current search exactly once per offline → online
+    /// transition, and only when there is a query whose last attempt errored
+    /// (and no search is already in flight). Successful results are never
+    /// re-run just because connectivity flapped.
+    private func retrySearchAfterReconnect() {
+        let hasQuery = !vm.query.trimmingCharacters(in: .whitespaces).isEmpty
+        let canRetry = hasQuery && vm.error != nil && !vm.isLoading
+        guard
+            reconnectRetryPolicy.consume(
+                transitionID: networkMonitor.onlineTransitionCount,
+                canRetry: canRetry
+            )
+        else { return }
+        vm.retry()
+    }
+
+    // MARK: - Active filter chips
+
+    @ViewBuilder
+    private var filterChipsRow: some View {
+        if !vm.filter.isDefault {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if vm.filter.sortOrder != .relevance {
+                        FilterChip(label: LocalizedStringKey(vm.filter.sortOrder.label)) {
+                            var updatedFilter = vm.filter
+                            updatedFilter.sortOrder = .relevance
+                            vm.applyFilter(updatedFilter)
+                        }
+                    }
+                    if vm.filter.uploadDate != .anytime {
+                        FilterChip(label: LocalizedStringKey(vm.filter.uploadDate.label)) {
+                            var updatedFilter = vm.filter
+                            updatedFilter.uploadDate = .anytime
+                            vm.applyFilter(updatedFilter)
+                        }
+                    }
+                    if vm.filter.type != .any {
+                        FilterChip(label: LocalizedStringKey(vm.filter.type.label)) {
+                            var updatedFilter = vm.filter
+                            updatedFilter.type = .any
+                            vm.applyFilter(updatedFilter)
+                        }
+                    }
+                    if vm.filter.duration != .any {
+                        FilterChip(label: LocalizedStringKey(vm.filter.duration.label)) {
+                            var updatedFilter = vm.filter
+                            updatedFilter.duration = .any
+                            vm.applyFilter(updatedFilter)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+            }
+            Divider()
+        }
+    }
+
+    // MARK: - Voice search (W11)
+
+    /// Alert presentation for voice-search errors, following the
+    /// `DownloadsView` binding pattern: shown while the controller carries
+    /// an error, dismissed back to `.idle` on Cancel.
+    private var voiceErrorBinding: Binding<Bool> {
+        Binding(
+            get: { voiceController.currentError != nil },
+            set: { if !$0 { voiceController.dismissError() } }
+        )
+    }
+
+    /// Per-error guidance copy. Permission cases point at Settings; every
+    /// other case honestly falls back to typing.
+    private var voiceErrorMessage: LocalizedStringKey {
+        switch voiceController.currentError {
+        case .speechRecognitionDenied:
+            return
+                "Speech recognition is turned off for TufeinTube. Enable it in Settings to dictate your search, or type it instead."
+        case .microphoneDenied:
+            return
+                "Microphone access is turned off for TufeinTube. Enable it in Settings to dictate your search, or type it instead."
+        case .permissionRestricted:
+            return "Voice search is restricted on this device. Type your search instead."
+        case .unsupportedPlatform:
+            return "Voice search isn't available on this device. Type your search instead."
+        case .recognizerUnavailable:
+            return "Speech recognition is currently unavailable. Type your search instead."
+        case .recognitionFailed, .audioSessionFailed:
+            return
+                "Voice search didn't work. Check that nothing else is using the microphone, or type your search instead."
+        case nil:
+            return ""
+        }
+    }
+
+    /// Toggles dictation from the mic button.
+    ///
+    /// Transcript flow mirrors typed input exactly: interim results stream
+    /// into `vm.query`, which drives the existing debounced suggestions
+    /// (`.task(id: vm.query)`) — but no full search runs while dictating.
+    /// The search runs once, on stop or on the final transcript, mirroring
+    /// `TextField.onSubmit`. This avoids a search-per-interim-result storm
+    /// and never double-searches. Dictation replaces any existing query
+    /// text (the transcript *is* the new query).
+    private func toggleVoiceDictation() {
+        if voiceController.isListening {
+            voiceController.stop()
+            commitDictatedSearch()
+        } else {
+            wireTranscriptCallback()
+            Task { await voiceController.start() }
+        }
+    }
+
+    private func wireTranscriptCallback() {
+        let vm = vm
+        let focus = $isSearchFocused
+        voiceController.onTranscript = { text, isFinal in
+            vm.query = text
+            if isFinal {
+                commitDictatedSearch(vm: vm, focus: focus)
+            }
+        }
+    }
+
+    private func commitDictatedSearch() {
+        commitDictatedSearch(vm: vm, focus: $isSearchFocused)
+    }
+
+    private func commitDictatedSearch(vm: SearchViewModel, focus: FocusState<Bool>.Binding) {
+        guard !vm.query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        vm.search()
+        focus.wrappedValue = false
+    }
+
+    #if os(iOS)
+    /// Microphone toggle in the search bar, between the text field and the
+    /// clear/filter buttons. While listening the glyph turns red and pulses;
+    /// the pulse is fully disabled under Reduce Motion (static red glyph).
+    private var micButton: some View {
+        let listening = voiceController.isListening
+        return Button {
+            toggleVoiceDictation()
+        } label: {
+            Image(systemName: listening ? "mic.fill" : "mic")
+                .foregroundStyle(listening ? Color.red : Color.secondary)
+                .frame(
+                    width: DesignTokens.Layout.minTapTarget,
+                    height: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
+                .scaleEffect(listening && micPulse && !reduceMotion ? 1.22 : 1.0)
+                .animation(
+                    listening && !reduceMotion
+                        ? .easeInOut(duration: 0.55).repeatForever(autoreverses: true) : nil,
+                    value: micPulse
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(listening ? "Stop voice search" : "Voice search", bundle: .module))
+        // No AccessibilityID.Search constant exists for the mic button yet
+        // (AccessibilityID.swift is owned by another W11 agent this wave);
+        // use the literal in the established "search.<name>Button" form until
+        // the integrator hoists it to `AccessibilityID.Search.voiceButton`.
+        // swiftlint:disable:next raw_accessibility_identifier
+        .accessibilityIdentifier("search.voiceButton")
+    }
+    #endif
+
 }
