@@ -130,7 +130,7 @@ struct PlayerSettingsSection: View {
             // this picker yet; use the literal in the established
             // "settings.<name>Picker" form until one is registered.
             // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("settings.videoFitPicker")
+            .accessibilityIdentifier(AccessibilityID.Settings.videoFitPicker)
         }
     }
 
