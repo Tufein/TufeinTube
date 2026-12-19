@@ -49,6 +49,12 @@ struct TOSWatchPageView: View {
     @State private var commentDraft = ""
     @State private var replyingToCommentId: String?
     @State private var replyDraft = ""
+    /// W11: comment being edited in `CommentEditSheet`, set from a row's
+    /// action menu; cleared when the sheet dismisses.
+    @State private var editingComment: Comment?
+    /// W11: surfaced when an edit/delete send fails (optimistic state was
+    /// already rolled back by the controller for delete).
+    @State private var commentWriteAlert: DownloadAlertItem?
     @State private var liveChat = LiveChatController()
     @State private var notificationsMuted = false
     /// Related-video IDs already queued via a row's Play Next button (S1),
@@ -225,6 +231,14 @@ struct TOSWatchPageView: View {
                 mode: mode, video: currentVideo, sourcePlaylistId: currentVideo.playlistId, api: api,
                 onFinished: { _ in }
             )
+        }
+        .sheet(item: $editingComment) { comment in
+            CommentEditSheet(comment: comment) { text in
+                await saveCommentEdit(comment, text: text)
+            }
+        }
+        .alert(item: $commentWriteAlert) { item in
+            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
         }
     }
 
@@ -953,13 +967,36 @@ private extension TOSWatchPageView {
         )
     }
 
+    /// W11: saves a row-menu edit through the controller's W10 write path.
+    /// Returns nil on success (the row re-renders from controller state) or
+    /// the failure message the edit sheet surfaces in its alert.
+    func saveCommentEdit(_ comment: Comment, text: String) async -> String? {
+        guard let vm else { return "Couldn't save changes. Try again." }
+        if await vm.comments.editComment(for: comment, videoId: vm.videoId, newText: text) {
+            return nil
+        }
+        return vm.comments.writeErrorMessage ?? "Couldn't save changes. Try again."
+    }
+
+    /// W11: deletes via the controller's optimistic delete; on failure the
+    /// controller has already rolled the row back, so just surface the error.
+    func deleteComment(_ comment: Comment, vm: TOSPlayerViewModel) {
+        Task {
+            if await vm.comments.deleteComment(for: comment, videoId: vm.videoId) == false {
+                commentWriteAlert = DownloadAlertItem(
+                    title: "Couldn't delete comment",
+                    message: vm.comments.writeErrorMessage ?? "Try again.")
+            }
+        }
+    }
+
     @ViewBuilder
     func commentThread(_ comment: Comment, vm: TOSPlayerViewModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            // W10: only Delete is wired here (trivial local callback).
-            // Edit needs an edit composer + a11y IDs (outside this task's
-            // files) and Pin has no verified endpoint shape, so those menu
-            // items stay inert until follow-up wiring lands.
+            // W11: Edit opens `CommentEditSheet` and Delete sends through the
+            // controller (both gated on sign-in + the server token, matching
+            // `Comment.canEdit`/`canDelete`). Pin stays unwired: no verified
+            // endpoint shape (W10), so its menu item remains disabled.
             CommentRowView(
                 comment: comment,
                 onToggleLike: authService.isSignedIn
@@ -967,8 +1004,11 @@ private extension TOSWatchPageView {
                 onToggleDislike: authService.isSignedIn
                     ? { vm.toggleCommentDislike(for: comment.id) } : nil,
                 isLikeUpdating: vm.comments.isLiking(comment.id),
+                onEditComment: authService.isSignedIn && comment.canEdit
+                    ? { editingComment = comment }
+                    : nil,
                 onDeleteComment: authService.isSignedIn && comment.canDelete
-                    ? { Task { _ = await vm.comments.deleteComment(for: comment, videoId: vm.videoId) } }
+                    ? { deleteComment(comment, vm: vm) }
                     : nil
             )
             if authService.isSignedIn {
@@ -1058,8 +1098,11 @@ private extension TOSWatchPageView {
                                 onToggleDislike: authService.isSignedIn
                                     ? { vm.toggleCommentDislike(for: reply.id) } : nil,
                                 isLikeUpdating: vm.comments.isLiking(reply.id),
+                                onEditComment: authService.isSignedIn && reply.canEdit
+                                    ? { editingComment = reply }
+                                    : nil,
                                 onDeleteComment: authService.isSignedIn && reply.canDelete
-                                    ? { Task { _ = await vm.comments.deleteComment(for: reply, videoId: vm.videoId) } }
+                                    ? { deleteComment(reply, vm: vm) }
                                     : nil
                             )
                             if authService.isSignedIn {

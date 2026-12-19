@@ -51,6 +51,10 @@ final class CommentsController {
     private var editingCommentIDs: Set<String> = []
     private(set) var isPosting = false
     private(set) var postErrorMessage: String?
+    /// Localized reason the last edit/delete send failed (W11 UI surfacing).
+    /// Cleared when a new edit/delete attempt starts; guard no-ops (missing
+    /// token/ownership/transport) leave it untouched.
+    private(set) var writeErrorMessage: String?
 
     // MARK: Posting
 
@@ -336,6 +340,7 @@ final class CommentsController {
         let previousComments = comments
         let previousReplies = repliesByParent
         let previousExpanded = expandedReplyIDs
+        writeErrorMessage = nil
         deletingCommentIDs.insert(comment.id)
         defer { deletingCommentIDs.remove(comment.id) }
         comments.removeAll { $0.id == comment.id }
@@ -351,6 +356,7 @@ final class CommentsController {
             comments = previousComments
             repliesByParent = previousReplies
             expandedReplyIDs = previousExpanded
+            writeErrorMessage = error.localizedDescription
             logError("deleteComment failed: \(String(describing: error))")
             return false
         }
@@ -369,12 +375,14 @@ final class CommentsController {
             logError("editComment: no comment-write transport available (W10)")
             return false
         }
+        writeErrorMessage = nil
         editingCommentIDs.insert(comment.id)
         defer { editingCommentIDs.remove(comment.id) }
         do {
             try await commentWriter.editComment(
                 token: token, isReply: comment.replyLevel > 0, text: trimmed)
         } catch {
+            writeErrorMessage = error.localizedDescription
             logError("editComment failed: \(String(describing: error))")
             return false
         }

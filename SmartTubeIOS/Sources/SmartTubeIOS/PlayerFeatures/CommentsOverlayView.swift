@@ -24,6 +24,15 @@ struct CommentsOverlayView: View {
     var accessibilityId: String?
     var loadFailed: Bool = false
     var onRetry: (() -> Void)?
+    /// W11: when a call site passes its comments controller + video id, row
+    /// Edit/Delete actions are wired (edit sheet / optimistic delete through
+    /// `CommentsController`, W10 write shapes). Without them rows keep their
+    /// read-only rendering and the action menu items stay disabled.
+    var commentsController: CommentsController?
+    var videoId: String?
+
+    @State private var editingComment: Comment?
+    @State private var commentWriteAlert: DownloadAlertItem?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -83,7 +92,13 @@ struct CommentsOverlayView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(comments) { comment in
-                                CommentRowView(comment: comment)
+                                CommentRowView(
+                                    comment: comment,
+                                    onEditComment: commentsController != nil && comment.canEdit
+                                        ? { editingComment = comment } : nil,
+                                    onDeleteComment: commentsController != nil && comment.canDelete
+                                        ? { deleteComment(comment) } : nil
+                                )
                             }
                         }
                         .padding()
@@ -103,6 +118,41 @@ struct CommentsOverlayView: View {
         }
         .ignoresSafeArea()
         .accessibilityIdentifier(accessibilityId)
+        .sheet(item: $editingComment) { comment in
+            if let commentsController, let videoId {
+                CommentEditSheet(comment: comment) { text in
+                    await saveCommentEdit(comment, text: text, controller: commentsController, videoId: videoId)
+                }
+            }
+        }
+        .alert(item: $commentWriteAlert) { item in
+            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+        }
+    }
+
+    /// W11: saves a row-menu edit through the controller's W10 write path.
+    /// Returns nil on success (the row re-renders from controller state) or
+    /// the failure message the edit sheet surfaces in its alert.
+    private func saveCommentEdit(
+        _ comment: Comment, text: String, controller: CommentsController, videoId: String
+    ) async -> String? {
+        if await controller.editComment(for: comment, videoId: videoId, newText: text) {
+            return nil
+        }
+        return controller.writeErrorMessage ?? "Couldn't save changes. Try again."
+    }
+
+    /// W11: deletes via the controller's optimistic delete; on failure the
+    /// controller has already rolled the row back, so just surface the error.
+    private func deleteComment(_ comment: Comment) {
+        guard let commentsController, let videoId else { return }
+        Task {
+            if await commentsController.deleteComment(for: comment, videoId: videoId) == false {
+                commentWriteAlert = DownloadAlertItem(
+                    title: "Couldn't delete comment",
+                    message: commentsController.writeErrorMessage ?? "Try again.")
+            }
+        }
     }
 }
 

@@ -649,6 +649,28 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static func dislikeButton(_ commentId: String) -> String {
             "comment.dislikeButton.\(commentId)"
         }
+
+        // W11 comment edit/delete UI: row action menu + edit sheet.
+        public static let editSheet = "comment.editSheet"
+        public static let editSheetField = "comment.editSheet.field"
+        public static let editSheetSaveButton = "comment.editSheet.saveButton"
+        public static let editSheetCancelButton = "comment.editSheet.cancelButton"
+
+        public static func actionMenuButton(_ commentId: String) -> String {
+            "comment.actionMenu.\(commentId)"
+        }
+
+        public static func editButton(_ commentId: String) -> String {
+            "comment.editButton.\(commentId)"
+        }
+
+        public static func deleteButton(_ commentId: String) -> String {
+            "comment.deleteButton.\(commentId)"
+        }
+
+        public static func pinButton(_ commentId: String) -> String {
+            "comment.pinButton.\(commentId)"
+        }
     }
 
     public enum Playlist {

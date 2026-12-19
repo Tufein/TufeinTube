@@ -206,6 +206,8 @@ struct CommentRowView: View {
                 } label: {
                     Text("Edit")
                 }
+                .disabled(onEditComment == nil)
+                .accessibilityIdentifier(AccessibilityID.Comments.editButton(comment.id))
                 .accessibilityLabel(Text("Edit comment"))
             }
             if comment.canDelete {
@@ -214,14 +216,20 @@ struct CommentRowView: View {
                 } label: {
                     Text("Delete")
                 }
+                .disabled(onDeleteComment == nil)
+                .accessibilityIdentifier(AccessibilityID.Comments.deleteButton(comment.id))
                 .accessibilityLabel(Text("Delete comment"))
             }
             if comment.canPin {
+                // Pin/unpin has no verified endpoint shape (W10): call sites
+                // never pass `onPinComment`, so this stays disabled.
                 Button {
                     onPinComment?()
                 } label: {
                     Text(comment.isPinned ? "Unpin" : "Pin")
                 }
+                .disabled(onPinComment == nil)
+                .accessibilityIdentifier(AccessibilityID.Comments.pinButton(comment.id))
                 .accessibilityLabel(Text(comment.isPinned ? "Unpin comment" : "Pin comment"))
             }
         } label: {
@@ -232,6 +240,7 @@ struct CommentRowView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("Comment actions"))
+        .accessibilityIdentifier(AccessibilityID.Comments.actionMenuButton(comment.id))
     }
 
     @ViewBuilder private var likeRow: some View {
