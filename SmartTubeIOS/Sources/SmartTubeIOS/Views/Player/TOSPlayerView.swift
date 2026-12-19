@@ -760,6 +760,53 @@ public struct TOSPlayerView: View {
                 browseVM.deepLinkedVideo = nil
                 dismiss()
             }
+            // W11: AppEntry's Playback menu/keyboard commands
+            // (MacPlaybackCommands) reach this player only while it is
+            // mounted; with no player on screen the posts are no-ops,
+            // which is why the menu items stay always-enabled. Toggle
+            // mirrors PlayerRemote's TOS branch (playing → pause, else
+            // play); seek goes through seekRelative(_:), whose
+            // LiveSeekPolicy clamp is the same one the double-tap seek
+            // uses. Play/pause and seek fully work here.
+            //
+            // Next/previous limitation (documented follow-up): playNext()/
+            // playPrevious() forward the resolved video through
+            // vm.onPlayNext/onPlayPrevious, which only
+            // TOSPlayerStateStore wires (iOS). On macOS MainSidebarView
+            // creates this view directly and never sets either callback,
+            // so next/previous currently no-op here (except the queue
+            // replay-current branch inside playNext). Missing seam: wire
+            // vm.onPlayNext = { browseVM.deepLinkedVideo = $0 } (and a
+            // previous-history equivalent) for the macOS-owned vm, plus a
+            // view-identity reset (`.id(video.id)` at the RootView call
+            // site) so @State vm is recreated for the new video instead
+            // of keeping the old one — then these receivers work as-is.
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackToggle)) { _ in
+                tosViewLog.notice("[macOS-commands] togglePlayPause playerState=\(String(describing: vm.playerState))")
+                if vm.playerState == .playing {
+                    vm.pause()
+                } else {
+                    vm.play()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackSeekForward)) { _ in
+                tosViewLog.notice("[macOS-commands] seekForward +\(MacPlaybackCommands.seekInterval)s")
+                vm.seekRelative(MacPlaybackCommands.seekInterval)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackSeekBackward)) { _ in
+                tosViewLog.notice("[macOS-commands] seekBackward -\(MacPlaybackCommands.seekInterval)s")
+                vm.seekRelative(-MacPlaybackCommands.seekInterval)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackNext)) { _ in
+                tosViewLog.notice("[macOS-commands] playNext hasNext=\(vm.hasNext) onPlayNext=\(vm.onPlayNext != nil)")
+                if vm.hasNext { vm.playNext() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackPrevious)) { _ in
+                tosViewLog.notice(
+                    "[macOS-commands] playPrevious hasPrevious=\(vm.hasPrevious) onPlayPrevious=\(vm.onPlayPrevious != nil)"
+                )
+                vm.playPrevious()
+            }
             #endif
             // Restore saved watch position asynchronously.
             // We seek once the player reports .playing or .paused (i.e. after onReady fires)

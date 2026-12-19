@@ -10,6 +10,54 @@ import UIKit
 
 private let swipeLog = CrashlyticsLogger(category: "Player")
 
+#if os(macOS)
+// MARK: - macOS playback command notifications (W11)
+//
+// AppEntry's macOS Playback menu posts these; the two macOS players
+// (PlayerView below via applyPlatformLifecycleObservers, TOSPlayerView)
+// receive them while mounted. The names live here — public in
+// SmartTubeIOS — rather than in AppEntry (app target), which the package
+// views cannot see; PlayerRemote cannot be reused either because it is
+// iOS-only and the macOS scene branch never attaches the player stores
+// it acts on. Posting while no player is mounted is a no-op: the
+// receivers only exist inside the mounted player views.
+public extension Notification.Name {
+    static let macPlaybackToggle = Notification.Name("com.smarttube.macPlayback.togglePlayPause")
+    static let macPlaybackSeekForward = Notification.Name("com.smarttube.macPlayback.seekForward")
+    static let macPlaybackSeekBackward = Notification.Name("com.smarttube.macPlayback.seekBackward")
+    static let macPlaybackNext = Notification.Name("com.smarttube.macPlayback.playNext")
+    static let macPlaybackPrevious = Notification.Name("com.smarttube.macPlayback.playPrevious")
+}
+
+/// Single posting/interval definition shared by AppEntry's menu and both
+/// player receivers. The center is injectable so tests can post to a
+/// fresh NotificationCenter instead of `.default`.
+public enum MacPlaybackCommands {
+    /// Relative-seek step for the Seek Forward/Backward commands.
+    public static let seekInterval: TimeInterval = 10
+
+    public static func postToggle(center: NotificationCenter = .default) {
+        center.post(name: .macPlaybackToggle, object: nil)
+    }
+
+    public static func postSeekForward(center: NotificationCenter = .default) {
+        center.post(name: .macPlaybackSeekForward, object: nil)
+    }
+
+    public static func postSeekBackward(center: NotificationCenter = .default) {
+        center.post(name: .macPlaybackSeekBackward, object: nil)
+    }
+
+    public static func postNext(center: NotificationCenter = .default) {
+        center.post(name: .macPlaybackNext, object: nil)
+    }
+
+    public static func postPrevious(center: NotificationCenter = .default) {
+        center.post(name: .macPlaybackPrevious, object: nil)
+    }
+}
+#endif
+
 // MARK: - PlayerView Lifecycle
 extension PlayerView {
 
@@ -1034,10 +1082,47 @@ extension PlayerView {
                     "[orientation] landscapeLocked: \(oldValue) → \(isLocked) alwaysLandscape=\(alwaysLandscape) physicallyLandscape=\(physicallyLandscape) isLandscape: \(prevIsLandscape) → \(newIsLandscape) playerIsActive: \(prevPlayerIsActive) → \(isLocked || alwaysLandscape)"
                 )
             }
+        #elseif os(macOS)
+        return applyMacPlaybackCommandObservers(to: view)
         #else
         return view
         #endif
     }
+
+    #if os(macOS)
+    // W11: AppEntry's Playback menu/keyboard commands (MacPlaybackCommands)
+    // reach this AVPlayer only while the view is mounted — with no
+    // player on screen the posts are no-ops, which is why the menu
+    // items stay always-enabled. Seek/next/previous reuse the same
+    // view-model APIs (and guards) as the swipe overlay above:
+    // seekRelative clamps to >= 0 via seek(to:), playNext/playPrevious
+    // no-op when their queue/history/suggestion source is empty.
+    // Extracted from applyPlatformLifecycleObservers so the new branch
+    // does not push that function's body past the lint limit.
+    private func applyMacPlaybackCommandObservers<Content: View>(to view: Content) -> some View {
+        view
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackToggle)) { _ in
+                swipeLog.notice("[macOS-commands] togglePlayPause")
+                vm.togglePlayPause()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackSeekForward)) { _ in
+                swipeLog.notice("[macOS-commands] seekForward +\(MacPlaybackCommands.seekInterval)s")
+                vm.seekRelative(seconds: MacPlaybackCommands.seekInterval)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackSeekBackward)) { _ in
+                swipeLog.notice("[macOS-commands] seekBackward -\(MacPlaybackCommands.seekInterval)s")
+                vm.seekRelative(seconds: -MacPlaybackCommands.seekInterval)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackNext)) { _ in
+                swipeLog.notice("[macOS-commands] playNext hasNext=\(vm.hasNext)")
+                if vm.hasNext { vm.playNext() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .macPlaybackPrevious)) { _ in
+                swipeLog.notice("[macOS-commands] playPrevious hasPrevious=\(vm.hasPrevious)")
+                if vm.hasPrevious { vm.playPrevious() }
+            }
+    }
+    #endif
 
     private func applyNavigationAndDownloads<Content: View>(to view: Content) -> some View {
         let withNavigation = view.navigationDestination(item: $channelDestination) { dest in

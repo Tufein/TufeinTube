@@ -235,8 +235,11 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
         // purpose — MainSidebarView already registers ⌘1–⌘4/⌘F via
         // TabKeyboardShortcutButtons, and duplicating them on menu items
         // risks shadowing those working shortcuts; ⌘, Settings is provided
-        // by the Settings scene below. All shortcuts used elsewhere in the
-        // app remain Command-only, so text-field typing is never intercepted.
+        // by the Settings scene below. The Navigation items above remain
+        // shortcut-free and every pre-existing shortcut elsewhere in the
+        // app remains Command-only, so text-field typing is never
+        // intercepted; the W11 Playback items below are the one ⌥⌘
+        // exception, for the reasons given there.
         //
         // Reachability notes (verified against MainSidebarView):
         // - Home posts `.activeChannelDidChange`, the only navigation
@@ -250,9 +253,18 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
         //   macOS no-op until a receiver is added there — ⌘F already works.
         // - Library/Settings items are omitted: no existing notification
         //   reaches the sidebar for Library, and Settings has the ⌘, scene.
-        // - Playback/volume commands are skipped: the macOS players own
-        //   their PlaybackViewModel as private `@State` (PlayerRemote is
-        //   iOS-only), so no player action is reachable without new plumbing.
+        // - Playback commands (W11): the macOS players own their view
+        //   models as private `@State` and PlayerRemote is iOS-only (this
+        //   branch never attaches the player stores it acts on), so the
+        //   menu posts MacPlaybackCommands notifications instead; each
+        //   mounted player observes them (PlayerView+Lifecycle for the
+        //   AVPlayer, TOSPlayerView for the embed). AppEntry cannot
+        //   observe playback state from this scene, so the items stay
+        //   always-enabled — with no player mounted a post is a no-op.
+        //   Shortcuts all carry ⌥⌘ (never plain ⌘): plain Space activates
+        //   the focused control, plain ⌘←/→ moves text caret to line
+        //   ends, and ⌘1–⌘4/⌘F (MainSidebarView) plus ⌘, (Settings scene)
+        //   stay untouched. Next/Previous use ⌥⌘↓/⌥⌘↑.
         .commands {
             CommandMenu("Navigation") {
                 Button("Home") {
@@ -262,6 +274,29 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
                     NotificationCenter.default.post(
                         name: Notification.Name("com.smarttube.navigateToSearch"), object: nil)
                 }
+            }
+            CommandMenu("Playback") {
+                Button("Play/Pause") {
+                    MacPlaybackCommands.postToggle()
+                }
+                .keyboardShortcut(" ", modifiers: [.command, .option])
+                Button("Seek Backward") {
+                    MacPlaybackCommands.postSeekBackward()
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                Button("Seek Forward") {
+                    MacPlaybackCommands.postSeekForward()
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                Divider()
+                Button("Next Video") {
+                    MacPlaybackCommands.postNext()
+                }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Button("Previous Video") {
+                    MacPlaybackCommands.postPrevious()
+                }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             }
         }
 
