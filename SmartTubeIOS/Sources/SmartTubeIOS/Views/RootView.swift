@@ -651,6 +651,8 @@ struct MainTVTabView: View {
                         }
                     }
                     .tag(section)
+                    // Match MainTabView (iOS): stable per-tab identifier for UI tests.
+                    .accessibilityIdentifier(AccessibilityID.MainTab.section(section.rawValue))
             }
         }
         .animation(
@@ -660,6 +662,19 @@ struct MainTVTabView: View {
         .environment(searchVM)
         .onReceive(NotificationCenter.default.publisher(for: .activeChannelDidChange)) { _ in
             selectedTab = .home
+        }
+        // W6 tvOS focus audit: Home/Library empty-state Search buttons post
+        // `.navigateToSearch` on tvOS too (HomeView.feedEmptyState,
+        // LibraryView.emptyLibraryView), but this shell never received it —
+        // the buttons were dead ends. Mirror MainTabView's receiver.
+        // No `.smartTubeOpenSearch`/`.smartTubeOpenSection` receivers here:
+        // their only poster is AppEntry.handleOpenURL, which the tvOS scene
+        // does not wire up (no onOpenURL), so there is no reachable defect.
+        // Default focus needs no help either: the native tvOS TabView puts
+        // initial focus on the tab bar and each tab's content owns its
+        // `.focusSection()`s (e.g. HomeView), so no `.focusable` is added.
+        .onReceive(NotificationCenter.default.publisher(for: .navigateToSearch)) { _ in
+            selectedTab = .search
         }
     }
 }

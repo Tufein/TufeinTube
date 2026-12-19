@@ -10,6 +10,125 @@ import SwiftUI
 // (@FocusState, @State highlightedControl) remain in PlayerView.swift because
 // Swift does not allow stored properties in extensions.
 
+// MARK: - TVPlayerControl (pure navigation model)
+//
+// The control enum and its routing table are deliberately outside the
+// `#if os(tvOS)` below so the mapping is unit-testable on the macOS host
+// (package tests never compile tvOS-only code). The tvOS-only
+// `tvNextControl` in the guarded extension delegates here.
+
+extension PlayerView {
+
+    /// Represents each control button in the tvOS overlay.
+    /// Navigation between controls is handled in software via
+    /// `TVPlayerControlNavigator` rather than SwiftUI's native focus
+    /// engine, giving full control over the d-pad routing logic.
+    enum TVPlayerControl: Hashable {
+        case back, channel, more  // top row
+        case seekBack, playPause, seekForward  // centre row
+        case prevVideo, prevChapter, nextChapter, nextVideo  // bottom row
+
+        var isTopRow: Bool {
+            switch self {
+            case .back, .channel, .more: true
+            default: false
+            }
+        }
+        var isCenterRow: Bool {
+            switch self {
+            case .seekBack, .playPause, .seekForward: true
+            default: false
+            }
+        }
+    }
+}
+
+/// Column-preserving d-pad routing for `PlayerView.TVPlayerControl` (W6 tvOS focus audit).
+///
+/// Rows are top `[back, channel, more]`, centre `[seekBack, playPause, seekForward]`
+/// and bottom `[prevVideo, prevChapter, nextChapter, nextVideo]` (the chapter pair is
+/// only rendered when the video has chapters). Vertical moves preserve the column:
+/// top↔centre is 1:1, centre→bottom maps by index (`seekBack→prevVideo`,
+/// `playPause→prevChapter`/`nextVideo`, `seekForward→nextChapter`/`nextVideo`), and
+/// bottom→centre maps `prevVideo→seekBack`, `prevChapter→playPause`,
+/// `nextChapter`/`nextVideo→seekForward`.
+///
+/// `next(...)` additionally skips controls whose activation is a guaranteed no-op
+/// (`isEnabled` mirrors the `tvActivateControl` guards; the overlay renders those
+/// controls disabled). If every step in the pressed direction is disabled, the
+/// current control is returned (highlight stays put) rather than landing on a dead control.
+enum TVPlayerControlNavigator {
+
+    typealias Control = PlayerView.TVPlayerControl
+
+    static func next(
+        from current: Control,
+        direction: MoveCommandDirection,
+        hasChapters: Bool,
+        isEnabled: (Control) -> Bool
+    ) -> Control {
+        var candidate = rawNext(from: current, direction: direction, hasChapters: hasChapters)
+        var visited: [Control] = [current]
+        while candidate != current, !isEnabled(candidate), !visited.contains(candidate) {
+            visited.append(candidate)
+            candidate = rawNext(from: candidate, direction: direction, hasChapters: hasChapters)
+        }
+        return candidate == current || isEnabled(candidate) ? candidate : current
+    }
+
+    static func rawNext(
+        from current: Control,
+        direction: MoveCommandDirection,
+        hasChapters: Bool
+    ) -> Control {
+        switch direction {
+        case .left:
+            switch current {
+            case .more: return .channel
+            case .channel: return .back
+            case .playPause: return .seekBack
+            case .seekForward: return .playPause
+            case .prevChapter: return .prevVideo
+            case .nextChapter: return .prevChapter
+            case .nextVideo: return hasChapters ? .nextChapter : .prevVideo
+            default: return current
+            }
+        case .right:
+            switch current {
+            case .back: return .channel
+            case .channel: return .more
+            case .seekBack: return .playPause
+            case .playPause: return .seekForward
+            case .prevVideo: return hasChapters ? .prevChapter : .nextVideo
+            case .prevChapter: return .nextChapter
+            case .nextChapter: return .nextVideo
+            default: return current
+            }
+        case .up:
+            switch current {
+            case .seekBack: return .back
+            case .playPause: return .channel
+            case .seekForward: return .more
+            case .prevVideo: return .seekBack
+            case .prevChapter: return .playPause
+            case .nextChapter, .nextVideo: return .seekForward
+            default: return current
+            }
+        case .down:
+            switch current {
+            case .back: return .seekBack
+            case .channel: return .playPause
+            case .more: return .seekForward
+            case .seekBack: return .prevVideo
+            case .playPause: return hasChapters ? .prevChapter : .nextVideo
+            case .seekForward: return hasChapters ? .nextChapter : .nextVideo
+            default: return current
+            }
+        @unknown default: return current
+        }
+    }
+}
+
 #if os(tvOS)
 
 // MARK: - ConditionalMoveCommand
@@ -48,30 +167,8 @@ extension PlayerView {
             audioTrack, description, comments, statsForNerds, cancel
     }
 
-    // MARK: - TVPlayerControl
-
-    /// Represents each focusable control button in the tvOS overlay.
-    /// Navigation between controls is handled entirely in software via
-    /// `tvNextControl(from:direction:)` rather than SwiftUI's native focus
-    /// engine, giving full control over the d-pad routing logic.
-    enum TVPlayerControl: Equatable {
-        case back, channel, more  // top row
-        case seekBack, playPause, seekForward  // centre row
-        case prevVideo, prevChapter, nextChapter, nextVideo  // bottom row
-
-        var isTopRow: Bool {
-            switch self {
-            case .back, .channel, .more: true
-            default: false
-            }
-        }
-        var isCenterRow: Bool {
-            switch self {
-            case .seekBack, .playPause, .seekForward: true
-            default: false
-            }
-        }
-    }
+    // TVPlayerControl + TVPlayerControlNavigator live above the tvOS guard
+    // (pure, host-testable); only the PlayerView glue below is tvOS-only.
 
     // MARK: - Overlay state
 
@@ -94,56 +191,27 @@ extension PlayerView {
     // MARK: - Controls navigation
 
     /// Returns the next control to highlight when the user presses a d-pad direction.
+    /// Routing and disabled-control skipping live in the pure
+    /// `TVPlayerControlNavigator` (unit-tested on the macOS host); the
+    /// `isEnabled` closure mirrors the `tvActivateControl` no-op guards
+    /// and the overlay's disabled state (no channel id, no previous/next
+    /// video or chapter), so the highlight never rests on a dead control.
     func tvNextControl(from current: TVPlayerControl, direction: MoveCommandDirection) -> TVPlayerControl {
-        switch direction {
-        case .left:
-            switch current {
-            // top row
-            case .more: return .channel
-            case .channel: return .back
-            // center row
-            case .playPause: return .seekBack
-            case .seekForward: return .playPause
-            // bottom row
-            case .prevChapter: return .prevVideo
-            case .nextChapter: return .prevChapter
-            case .nextVideo: return vm.chapters.isEmpty ? .prevVideo : .nextChapter
-            default: return current
+        TVPlayerControlNavigator.next(
+            from: current,
+            direction: direction,
+            hasChapters: !vm.chapters.isEmpty
+        ) { control in
+            switch control {
+            case .channel:
+                let channelId = vm.playerInfo?.video.channelId ?? video.channelId
+                return channelId?.isEmpty == false
+            case .prevVideo: return vm.hasPrevious
+            case .prevChapter: return vm.hasPreviousChapter
+            case .nextChapter: return vm.hasNextChapter
+            case .nextVideo: return vm.hasNext
+            case .back, .more, .seekBack, .playPause, .seekForward: return true
             }
-        case .right:
-            switch current {
-            // top row
-            case .back: return .channel
-            case .channel: return .more
-            // center row
-            case .seekBack: return .playPause
-            case .playPause: return .seekForward
-            // bottom row
-            case .prevVideo: return vm.chapters.isEmpty ? .nextVideo : .prevChapter
-            case .prevChapter: return .nextChapter
-            case .nextChapter: return .nextVideo
-            default: return current
-            }
-        case .up:
-            if current.isCenterRow { return .more }  // center → top row
-            if !current.isCenterRow && !current.isTopRow {
-                // bottom row → center row (map by position)
-                switch current {
-                case .prevVideo, .prevChapter: return .seekBack
-                default: return .seekForward
-                }
-            }
-            return current  // already at top
-        case .down:
-            if current.isTopRow { return .playPause }  // top row → center row
-            if current.isCenterRow {  // center row → bottom row
-                switch current {
-                case .seekBack: return vm.chapters.isEmpty ? .prevVideo : .prevChapter
-                default: return vm.chapters.isEmpty ? .nextVideo : .nextChapter
-                }
-            }
-            return current  // already at bottom
-        @unknown default: return current
         }
     }
 

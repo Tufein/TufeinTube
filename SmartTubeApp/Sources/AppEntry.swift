@@ -230,6 +230,40 @@ struct AppEntry: App {  // swiftlint:disable:this type_body_length
                 }
         }
         .defaultSize(width: 1280, height: 800)
+        // W6 macOS navigation commands (UX-07 follow-up): discoverable menu
+        // entries for the sidebar sections. No keyboard shortcuts here on
+        // purpose — MainSidebarView already registers ⌘1–⌘4/⌘F via
+        // TabKeyboardShortcutButtons, and duplicating them on menu items
+        // risks shadowing those working shortcuts; ⌘, Settings is provided
+        // by the Settings scene below. All shortcuts used elsewhere in the
+        // app remain Command-only, so text-field typing is never intercepted.
+        //
+        // Reachability notes (verified against MainSidebarView):
+        // - Home posts `.activeChannelDidChange`, the only navigation
+        //   notification the sidebar observes (→ `.home`). Its other
+        //   observers (Browse/Home view models) reload the feed, so picking
+        //   Home also refreshes it. `selectedSection` itself is private
+        //   `@State` in MainSidebarView and unreachable from here.
+        // - Search posts the existing `.navigateToSearch` path (literal name:
+        //   the constant is internal to SmartTubeIOS). MainTabView receives
+        //   it on iOS; MainSidebarView does not yet, so this click is a
+        //   macOS no-op until a receiver is added there — ⌘F already works.
+        // - Library/Settings items are omitted: no existing notification
+        //   reaches the sidebar for Library, and Settings has the ⌘, scene.
+        // - Playback/volume commands are skipped: the macOS players own
+        //   their PlaybackViewModel as private `@State` (PlayerRemote is
+        //   iOS-only), so no player action is reachable without new plumbing.
+        .commands {
+            CommandMenu("Navigation") {
+                Button("Home") {
+                    NotificationCenter.default.post(name: .activeChannelDidChange, object: nil)
+                }
+                Button("Search") {
+                    NotificationCenter.default.post(
+                        name: Notification.Name("com.smarttube.navigateToSearch"), object: nil)
+                }
+            }
+        }
 
         Settings {
             SettingsView()
