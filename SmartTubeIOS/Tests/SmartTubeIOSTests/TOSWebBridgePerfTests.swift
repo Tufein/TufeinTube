@@ -102,8 +102,8 @@ struct TOSTickDedupeTests {
         // Pins the analysis the dedupe header documents: if the JS cadence
         // changes, the idle-cost follow-up in TOSPlayerViewModel+WebBridge
         // needs revisiting. String check only — no JS is executed.
-        #expect(TOSPlayerViewModel.stateDetectionJS.contains("setInterval(pollVideo, 250)"))
-        #expect(TOSPlayerViewModel.stateDetectionJS.contains("postMsg({type: 'tick'"))
+        #expect(TOSPlayerStateDetectionJS.stateDetectionJS.contains("setInterval(pollVideo, 250)"))
+        #expect(TOSPlayerStateDetectionJS.stateDetectionJS.contains("postMsg({type: 'tick'"))
     }
 }
 
