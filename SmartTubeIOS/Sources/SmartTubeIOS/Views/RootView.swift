@@ -517,6 +517,9 @@ struct MainTabView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Reserve vertical space for whichever mini-player is visible so
             // scrollable content is not obscured (only one can be active at a time).
+            // W8: kept unconditional on mini visibility — the mini views report
+            // no docked/floating state, so a floating bar keeps this harmless
+            // 72pt scroll padding instead of risking content under the docked bar.
             if playerState.presentation == .miniPlayer || tosState.presentation == .miniPlayer {
                 Color.clear.frame(height: 72)
             }
@@ -529,34 +532,65 @@ struct MainTabView: View {
         // UX-07 sidebar mode has no bottom tab bar: `effectiveTabBarBottomInset`
         // (capped home-indicator inset) keeps the mini player at the safe-area
         // bottom of the detail column instead of floating over a phantom inset.
-        .overlay(alignment: .bottom) {
-            // Only one mini-player can be active at a time: AVPlayer and TOS are
-            // mutually exclusive (onChange stops the other before starting the new one).
-            if playerState.presentation == .miniPlayer {
-                VStack(spacing: 0) {
-                    MiniPlayerView()
-                    Color.clear
-                    .frame(height: effectiveTabBarBottomInset)
-                    .allowsHitTesting(false)
+        //
+        // W8 popup-host audit (layout-only; no docked/floating state lives here):
+        // - The host is a full-area passthrough container, not a bottom slice
+        //   sized to the bar. The bar VStack stays bottom-aligned inside it, so
+        //   docked geometry is unchanged (bar directly above the inset spacer),
+        //   while a bar that offsets itself internally (popup-drag) remains
+        //   inside the host frame — and its hit region — at any on-screen
+        //   position instead of rendering outside the old slice. `.clipped(false)`
+        //   keeps an offset bar (and its shadow) from being cut at host bounds;
+        //   the window edge remains the only clip. The container is always
+        //   present and only its bar VStack is conditional, so the existing
+        //   insertion/removal transitions still fire on the VStack itself.
+        // - Passthrough: the full-area `Color.clear` layer and the inset spacer
+        //   below the bar both have hit testing disabled and are siblings of
+        //   the bar, so the bar stays hittable while tab content above it and
+        //   tab-bar items below it remain tappable, exactly as before.
+        // - Compact (tab bar, incl. Stage Manager narrow windows): spacer is
+        //   the captured tab-bar inset. Regular sidebar (iOS 18+): spacer is
+        //   the capped home-indicator inset via `resolvedMiniPlayerBottomInset`.
+        //   Resizing across size classes re-docks the bar on the next pass; any
+        //   drag offset is the child's own state and survives the resize.
+        // - Fullscreen covers are applied after this overlay and still cover
+        //   the host; the `presentation == .miniPlayer` guards render no bar
+        //   while a player is full-screen, unchanged.
+        // - The mini views report no docked/floating state (no environment or
+        //   preference), so the 72pt bottom reservation above stays whenever a
+        //   mini-player is visible, docked or floating. Contract for popup-drag:
+        //   offsets are relative to this docked bottom-centre anchor (full-width
+        //   today); releasing the reservation while floating would require the
+        //   child to report that state here.
+        .overlay {
+            ZStack(alignment: .bottom) {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
+                // Only one mini-player can be active at a time: AVPlayer and TOS are
+                // mutually exclusive (onChange stops the other before starting the new one).
+                if playerState.presentation == .miniPlayer {
+                    VStack(spacing: 0) {
+                        MiniPlayerView()
+                        Color.clear.frame(height: effectiveTabBarBottomInset).allowsHitTesting(false)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .animation(
+                        DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+                        value: playerState.presentation
+                    )
+                } else if tosState.presentation == .miniPlayer {
+                    VStack(spacing: 0) {
+                        TOSMiniPlayerView()
+                        Color.clear.frame(height: effectiveTabBarBottomInset).allowsHitTesting(false)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .animation(
+                        DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
+                        value: tosState.presentation
+                    )
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(
-                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
-                    value: playerState.presentation
-                )
-            } else if tosState.presentation == .miniPlayer {
-                VStack(spacing: 0) {
-                    TOSMiniPlayerView()
-                    Color.clear
-                    .frame(height: effectiveTabBarBottomInset)
-                    .allowsHitTesting(false)
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(
-                    DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeInOut(duration: 0.2)),
-                    value: tosState.presentation
-                )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped(false)
         }
         .landscapePlayerCover(item: fullScreenBinding, dismissStore: playerState) { video in
             PlayerView(video: video, api: api)
