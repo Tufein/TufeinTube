@@ -5,7 +5,7 @@ extension AuthService {
 
     // MARK: - Device Code request
 
-    struct DeviceCodeResponse {
+    struct DeviceCodeResponse: Sendable {
         let deviceCode: String
         let userCode: String
         let verificationURL: String

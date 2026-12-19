@@ -169,11 +169,10 @@ extension PlaybackViewModel {
     func setupEndObserver(for item: AVPlayerItem) {
         endObserverTask?.cancel()
         endObserverTask = Task { [weak self] in
-            let notifications = NotificationCenter.default.notifications(
+            for await _ in NotificationCenter.default.notificationSignals(
                 named: AVPlayerItem.didPlayToEndTimeNotification,
                 object: item
-            )
-            for await _ in notifications {
+            ) {
                 guard let self, !Task.isCancelled else { return }
                 self.handlePlaybackEnd()
             }
@@ -185,11 +184,10 @@ extension PlaybackViewModel {
     func setupStallObserver(for item: AVPlayerItem) {
         stallObserverTask?.cancel()
         stallObserverTask = Task { @MainActor [weak self] in
-            let notifications = NotificationCenter.default.notifications(
+            for await _ in NotificationCenter.default.notificationSignals(
                 named: AVPlayerItem.playbackStalledNotification,
                 object: item
-            )
-            for await _ in notifications {
+            ) {
                 guard let self, !Task.isCancelled else { return }
                 self.stallCount += 1
                 let t = Int(self.currentTime)
@@ -248,7 +246,7 @@ extension PlaybackViewModel {
     func setupParkedStallObserver(for item: AVPlayerItem) {
         stallObserverTask?.cancel()
         stallObserverTask = Task { @MainActor [weak self, item] in
-            let notifications = NotificationCenter.default.notifications(
+            let notifications = NotificationCenter.default.notificationSignals(
                 named: AVPlayerItem.playbackStalledNotification, object: item
             )
             for await _ in notifications {

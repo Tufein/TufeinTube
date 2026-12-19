@@ -228,15 +228,21 @@ public final class SearchViewModel {
     private func observeFeedHideNotifications() {
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideVideoFromFeed) {
-                    guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
+                for await videoId in NotificationCenter.default.sendableNotifications(
+                    named: .hideVideoFromFeed,
+                    payload: { $0.userInfo?["videoId"] as? String }
+                ) {
+                    guard let self, let videoId else { continue }
                     self.results.removeAll { $0.id == videoId }
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideChannelFromFeed) {
-                    guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
+                for await channelId in NotificationCenter.default.sendableNotifications(
+                    named: .hideChannelFromFeed,
+                    payload: { $0.userInfo?["channelId"] as? String }
+                ) {
+                    guard let self, let channelId else { continue }
                     self.results.removeAll { $0.channelId == channelId }
                     self.channels.removeAll { $0.id == channelId }
                 }
@@ -446,8 +452,11 @@ public final class ChannelViewModel {
     private func observeFeedHideNotifications() {
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideVideoFromFeed) {
-                    guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
+                for await videoId in NotificationCenter.default.sendableNotifications(
+                    named: .hideVideoFromFeed,
+                    payload: { $0.userInfo?["videoId"] as? String }
+                ) {
+                    guard let self, let videoId else { continue }
                     self.videos.removeAll { $0.id == videoId }
                     self.shorts.removeAll { $0.id == videoId }
                     self.liveVideos.removeAll { $0.id == videoId }
@@ -455,8 +464,11 @@ public final class ChannelViewModel {
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideChannelFromFeed) {
-                    guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
+                for await channelId in NotificationCenter.default.sendableNotifications(
+                    named: .hideChannelFromFeed,
+                    payload: { $0.userInfo?["channelId"] as? String }
+                ) {
+                    guard let self, let channelId else { continue }
                     self.videos.removeAll { $0.channelId == channelId }
                     self.shorts.removeAll { $0.channelId == channelId }
                     self.liveVideos.removeAll { $0.channelId == channelId }

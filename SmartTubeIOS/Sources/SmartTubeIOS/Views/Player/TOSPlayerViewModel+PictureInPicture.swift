@@ -83,8 +83,10 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
     /// loop with SessionCore main-thread warnings at t=0). Reset on teardown and
     /// on audio interruptions so the next real start re-activates exactly once.
     private var didActivateAudioSession = false
-    private var audioInterruptionObserver: NSObjectProtocol?
-    private var mediaServicesResetObserver: NSObjectProtocol?
+    /// Tokens for audio-session observers removed from nonisolated `deinit`.
+    /// Only touched in `init` and `deinit` (uniquely referenced during cleanup).
+    nonisolated(unsafe) private var audioInterruptionObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var mediaServicesResetObserver: NSObjectProtocol?
     /// Set when the PiP view controller's view has no window yet at willStart, so
     /// the WKWebView transplant is deferred until didStart (when the PiP window exists).
     private var pendingTransplant = false
@@ -182,7 +184,7 @@ final class TOSWebViewPictureInPictureController: NSObject, AVPictureInPictureCo
         }
     }
 
-    isolated deinit {
+    deinit {
         if let audioInterruptionObserver {
             NotificationCenter.default.removeObserver(audioInterruptionObserver)
         }

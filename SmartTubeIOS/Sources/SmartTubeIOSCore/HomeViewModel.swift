@@ -318,21 +318,27 @@ public final class HomeViewModel {
         let center = notificationCenter
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in center.notifications(named: .hideVideoFromFeed) {
-                    guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
+                for await videoId in center.sendableNotifications(
+                    named: .hideVideoFromFeed,
+                    payload: { $0.userInfo?["videoId"] as? String }
+                ) {
+                    guard let self, let videoId else { continue }
                     self.removeVideo(id: videoId)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in center.notifications(named: .hideChannelFromFeed) {
-                    guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
+                for await channelId in center.sendableNotifications(
+                    named: .hideChannelFromFeed,
+                    payload: { $0.userInfo?["channelId"] as? String }
+                ) {
+                    guard let self, let channelId else { continue }
                     self.removeChannel(id: channelId)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await _ in center.notifications(named: .activeChannelDidChange) {
+                for await _ in center.notificationSignals(named: .activeChannelDidChange) {
                     guard let self, self.hasAuthToken else { continue }
                     self.load()
                 }

@@ -978,7 +978,9 @@ extension InnerTubeAPI {
             guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
             for part in parts {
                 guard let text = part["text"] as? [String: Any] else { continue }
-                let str = (text["content"] as? String ?? extractText(text) ?? "")
+                let contentString = text["content"] as? String
+                let extractedString = extractText(text)
+                let str = (contentString ?? extractedString ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 let acc = part["accessibilityLabel"] as? String
                 let accLower = (acc ?? "").lowercased()
@@ -1288,14 +1290,12 @@ extension InnerTubeAPI {
     // MARK: – WEB videoRenderer parser
     func parseVideoRenderer(_ r: [String: Any]) -> Video? {
         guard let videoId = r["videoId"] as? String else { return nil }
-        let title =
-            (r["title"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["headline"] as? [String: Any]).flatMap { extractText($0) }
-            ?? ""
-        let channelTitle =
-            (r["ownerText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["shortBylineText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? ""
+        let titleText = (r["title"] as? [String: Any]).flatMap { extractText($0) }
+        let headlineText = (r["headline"] as? [String: Any]).flatMap { extractText($0) }
+        let title = titleText ?? headlineText ?? ""
+        let ownerText = (r["ownerText"] as? [String: Any]).flatMap { extractText($0) }
+        let shortBylineText = (r["shortBylineText"] as? [String: Any]).flatMap { extractText($0) }
+        let channelTitle = ownerText ?? shortBylineText ?? ""
 
         // channelId: ownerText (videoRenderer) or shortBylineText (gridVideoRenderer)
         let channelId: String? = {
@@ -1325,17 +1325,17 @@ extension InnerTubeAPI {
         }()
 
         // duration: lengthText (videoRenderer) or thumbnailOverlays[N].thumbnailOverlayTimeStatusRenderer.text (gridVideoRenderer)
-        let lengthText: String? =
-            (r["lengthText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["thumbnailOverlays"] as? [[String: Any]])?
+        let primaryLengthText = (r["lengthText"] as? [String: Any]).flatMap { extractText($0) }
+        let overlayLengthText = (r["thumbnailOverlays"] as? [[String: Any]])?
             .compactMap { ($0["thumbnailOverlayTimeStatusRenderer"] as? [String: Any])?["text"] as? [String: Any] }
             .first.flatMap { extractText($0) }
+        let lengthText: String? = primaryLengthText ?? overlayLengthText
         let duration = lengthText.flatMap { parseDuration($0) }
 
-        let viewCountText =
-            (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
-            // BUG-014 fix: fall back to shortViewCountText when viewCountText is absent (some locales/auth configs).
-            ?? (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let primaryViewCountText = (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        // BUG-014 fix: fall back to shortViewCountText when viewCountText is absent (some locales/auth configs).
+        let shortViewCountText = (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let viewCountText = primaryViewCountText ?? shortViewCountText
         let viewCount =
             viewCountText.flatMap { extractNumber($0) }
             // Further fallback: direct integer field (rare, but present in some compact API responses).
@@ -1483,10 +1483,9 @@ extension InnerTubeAPI {
         let title = (r["title"] as? [String: Any]).flatMap { extractText($0) } ?? ""
 
         // channelTitle: shortBylineText preferred; ownerText as fallback
-        let channelTitle =
-            (r["shortBylineText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["ownerText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? ""
+        let shortBylineTitle = (r["shortBylineText"] as? [String: Any]).flatMap { extractText($0) }
+        let ownerTitle = (r["ownerText"] as? [String: Any]).flatMap { extractText($0) }
+        let channelTitle = shortBylineTitle ?? ownerTitle ?? ""
 
         // channelId: from shortBylineText or ownerText runs[0].navigationEndpoint.browseEndpoint.browseId
         let channelId: String? = {
@@ -1506,9 +1505,9 @@ extension InnerTubeAPI {
         let duration = lengthText.flatMap { parseDuration($0) }
 
         // viewCount: shortViewCountText preferred; viewCountText as fallback; direct int last
-        let viewCountText =
-            (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
-            ?? (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let shortViewCount = (r["shortViewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let fullViewCount = (r["viewCountText"] as? [String: Any]).flatMap { extractText($0) }
+        let viewCountText = shortViewCount ?? fullViewCount
         let viewCount = viewCountText.flatMap { extractNumber($0) } ?? r["viewCount"] as? Int
 
         let watchProgress: Double? = (r["thumbnailOverlays"] as? [[String: Any]])?

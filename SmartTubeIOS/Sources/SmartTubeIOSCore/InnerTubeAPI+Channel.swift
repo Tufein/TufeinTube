@@ -243,31 +243,34 @@ extension InnerTubeAPI {
         let header =
             headerDict?["c4TabbedHeaderRenderer"] as? [String: Any]
             ?? headerDict?["pageHeaderRenderer"] as? [String: Any]
-        let title =
-            header.flatMap { $0["title"] as? String }
-            ?? (header?["pageTitle"] as? String)
-            ?? {
-                // pageHeaderRenderer uses content.pageHeaderViewModel.title,
-                // which can be a plain string or a text/dynamicTextViewModel object.
-                guard
-                    let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"]
-                        as? [String: Any]
-                else { return nil }
-                guard let titleValue = content["title"] else { return nil }
-                if let string = titleValue as? String { return string }
-                guard let titleDict = titleValue as? [String: Any] else { return nil }
-                if let content = titleDict["content"] as? String, !content.isEmpty { return content }
-                if let text = extractText(titleDict), !text.isEmpty { return text }
-                if let dynamic = titleDict["dynamicTextViewModel"] as? [String: Any] {
+        let headerTitle = header.flatMap { $0["title"] as? String }
+        let pageTitle = header?["pageTitle"] as? String
+        var pageHeaderTitle: String?
+        if let content = (header?["content"] as? [String: Any])?["pageHeaderViewModel"] as? [String: Any] {
+            // pageHeaderRenderer uses content.pageHeaderViewModel.title,
+            // which can be a plain string or a text/dynamicTextViewModel object.
+            if let string = content["title"] as? String {
+                pageHeaderTitle = string
+            } else if let titleDict = content["title"] as? [String: Any] {
+                if let textContent = titleDict["content"] as? String, !textContent.isEmpty {
+                    pageHeaderTitle = textContent
+                } else if let text = extractText(titleDict), !text.isEmpty {
+                    pageHeaderTitle = text
+                } else if let dynamic = titleDict["dynamicTextViewModel"] as? [String: Any] {
                     if let textDict = dynamic["text"] as? [String: Any] {
-                        if let content = textDict["content"] as? String, !content.isEmpty { return content }
-                        if let text = extractText(textDict), !text.isEmpty { return text }
+                        if let content = textDict["content"] as? String, !content.isEmpty {
+                            pageHeaderTitle = content
+                        } else if let text = extractText(textDict), !text.isEmpty {
+                            pageHeaderTitle = text
+                        }
                     }
-                    if let content = dynamic["content"] as? String, !content.isEmpty { return content }
+                    if pageHeaderTitle == nil, let content = dynamic["content"] as? String, !content.isEmpty {
+                        pageHeaderTitle = content
+                    }
                 }
-                return nil
-            }()
-            ?? ""
+            }
+        }
+        let title = headerTitle ?? pageTitle ?? pageHeaderTitle ?? ""
         tubeLog.notice(
             "parseChannel header=\(header != nil ? "found" : "nil", privacy: .public) title='\(title, privacy: .public)'"
         )
@@ -355,7 +358,9 @@ extension InnerTubeAPI {
                 guard let parts = row["metadataParts"] as? [[String: Any]] else { continue }
                 for part in parts {
                     guard let text = part["text"] as? [String: Any] else { continue }
-                    let raw = (text["content"] as? String ?? extractText(text) ?? "")
+                    let contentString = text["content"] as? String
+                    let extractedString = extractText(text)
+                    let raw = (contentString ?? extractedString ?? "")
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !raw.isEmpty else { continue }
                     let lower = raw.lowercased()

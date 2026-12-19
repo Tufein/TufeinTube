@@ -605,9 +605,23 @@ extension PlayerView {
     #endif
 
     var bodyWithLifecycleModifiers: some View {
-        // Group branches by platform so each branch has its own type-inference scope.
-        // Platform-specific toolbar and nav-bar modifiers live inside each branch to
-        // avoid conditional-compilation mid-chain (not allowed outside @ViewBuilder).
+        applyOpenURLHandler(
+            to: applyNavigationAndDownloads(
+                to: applyPlatformLifecycleObservers(
+                    to: applySettingsObservers(
+                        to: applyAppearAndDisappearModifiers(
+                            to: lifecycleBaseContent
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    // MARK: - Lifecycle helpers
+
+    /// Base player content + always-visible title/back-button overlay.
+    private var lifecycleBaseContent: some View {
         Group {
             #if os(tvOS)
             tvosPlayerChangeModifiers
@@ -628,312 +642,343 @@ extension PlayerView {
         .overlay(alignment: .topLeading) {
             titleAndBackButtonOverlay
         }
-        .onAppear {
-            swipeLog.notice("[PlayerView] onAppear id=\(video.id)")
-            isVisible = true
-            #if os(tvOS)
-            playerFocused = true
-            #endif
-            #if os(iOS)
-            // fix12: Post UIAccessibility.screenChanged so XCTest's accessibility engine
-            // immediately re-checks the hierarchy after this view appears. Without this,
-            // XCTest polls at ~0.25s intervals and may take 1.0-1.5s to find player.titleLabel
-            // even when it is already in the tree. With this notification, XCTest wakes and
-            // finds the element in the next snapshot (~0.1-0.2s). Harmless in production.
-            UIAccessibility.post(notification: .screenChanged, argument: nil)
-            swipeLog.notice("[orientation] onAppear — calling beginGeneratingDeviceOrientationNotifications")
-            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-            let rawOrientation = UIDevice.current.orientation
-            let physicallyLandscape: Bool
-            if rawOrientation.isLandscape || rawOrientation.isPortrait {
-                // OS has delivered a definitive device orientation.
-                physicallyLandscape = rawOrientation.isLandscape
-            } else {
-                // rawOrientation is .unknown, .faceUp, or .faceDown — OS has not yet
-                // delivered the first orientation notification. Fall back to the window
-                // scene's interface orientation, which is always valid (it reflects the
-                // status-bar orientation rather than the physical device sensor).
-                let windowScene = UIApplication.shared.connectedScenes
-                    .compactMap { $0 as? UIWindowScene }
-                    .first
-                physicallyLandscape = windowScene?.interfaceOrientation.isLandscape ?? false
-                swipeLog.notice(
-                    "[orientation] onAppear — rawOrientation=\(rawOrientation.rawValue) is ambiguous; using windowScene interfaceOrientation=\(windowScene?.interfaceOrientation.rawValue ?? -1)"
-                )
+    }
+
+    private func applyAppearAndDisappearModifiers<Content: View>(to view: Content) -> some View {
+        view
+            .onAppear {
+                handleOnAppear()
             }
-            let alwaysPlayOnAppear = store.settings.landscapeAlwaysPlay
-            let isLandscapeOnAppear = alwaysPlayOnAppear || physicallyLandscape
-            vm.isLandscape = isLandscapeOnAppear
+            .onDisappear {
+                handleOnDisappear()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .background:
+                    isInBackground = true
+                    if isVisible { vm.handleBackground() }
+                case .active:
+                    isInBackground = false
+                    if isVisible { vm.handleForeground() }
+                default:
+                    break
+                }
+            }
+    }
+
+    private func handleOnAppear() {
+        swipeLog.notice("[PlayerView] onAppear id=\(video.id)")
+        isVisible = true
+        #if os(tvOS)
+        playerFocused = true
+        #endif
+        #if os(iOS)
+        // fix12: Post UIAccessibility.screenChanged so XCTest's accessibility engine
+        // immediately re-checks the hierarchy after this view appears. Without this,
+        // XCTest polls at ~0.25s intervals and may take 1.0-1.5s to find player.titleLabel
+        // even when it is already in the tree. With this notification, XCTest wakes and
+        // finds the element in the next snapshot (~0.1-0.2s). Harmless in production.
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+        swipeLog.notice("[orientation] onAppear — calling beginGeneratingDeviceOrientationNotifications")
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        let rawOrientation = UIDevice.current.orientation
+        let physicallyLandscape: Bool
+        if rawOrientation.isLandscape || rawOrientation.isPortrait {
+            // OS has delivered a definitive device orientation.
+            physicallyLandscape = rawOrientation.isLandscape
+        } else {
+            // rawOrientation is .unknown, .faceUp, or .faceDown — OS has not yet
+            // delivered the first orientation notification. Fall back to the window
+            // scene's interface orientation, which is always valid (it reflects the
+            // status-bar orientation rather than the physical device sensor).
+            let windowScene = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .first
+            physicallyLandscape = windowScene?.interfaceOrientation.isLandscape ?? false
             swipeLog.notice(
-                "[orientation] onAppear — rawOrientation=\(rawOrientation.rawValue) physicallyLandscape=\(physicallyLandscape) landscapeAlwaysPlay=\(alwaysPlayOnAppear) → isLandscape=\(isLandscapeOnAppear)"
+                "[orientation] onAppear — rawOrientation=\(rawOrientation.rawValue) is ambiguous; using windowScene interfaceOrientation=\(windowScene?.interfaceOrientation.rawValue ?? -1)"
             )
-            if alwaysPlayOnAppear {
-                swipeLog.notice("[orientation] onAppear — landscapeAlwaysPlay=true, setting playerIsActive=true")
-                OrientationManager.shared.playerIsActive = true
-            } else {
-                swipeLog.notice("[orientation] onAppear — landscapeAlwaysPlay=false, playerIsActive remains false")
-            }
-            #endif
-            #if os(iOS)
-            // On iOS, PlayerStateStore.play(video:) already called vm.load() before
-            // presenting. Only sync current user preferences; the video is already loading.
-            vm.updateSettings(store.settings)
-            vm.setPlaybackSpeed(vm.settings.playbackSpeed)
-            vm.updateAuthToken(authService.accessToken)
-            vm.updateSAPISID(authService.sapisid)
-            if ProcessInfo.processInfo.arguments.contains("--uitesting-open-more-menu") {
-                swipeLog.notice(
-                    "[PlayerView] --uitesting-open-more-menu launch arg detected — scheduling showMoreMenu=true")
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 600_000_000)
-                    swipeLog.notice("[PlayerView] --uitesting-open-more-menu: setting showMoreMenu=true")
-                    showMoreMenu = true
-                }
-            }
-            // UI testing only: force-show controls and cancel the auto-hide timer so
-            // the controls overlay stays on screen for the duration of the test.
-            // Works correctly because vm.load() was already called from PlayerStateStore.play()
-            // before this view appears, so controlsVisible was reset to false by load()
-            // and we can unconditionally restore it here.
-            if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
-                swipeLog.notice("[PlayerView] --uitesting-show-controls launch arg detected — showing controls")
-                vm.showControls()
-                vm.cancelControlsHide()
-            }
-            #else
-            if vm.currentVideoId == video.id {
-                // Spurious appear (e.g. a sheet temporarily covered us) — only resume
-                // if playback was active before the view disappeared, so an intentional
-                // user pause is not overridden (e.g. pause → background → foreground).
-                if vm.wasPlayingBeforeSuspend {
-                    vm.resume()
-                }
-            } else {
-                vm.load(video: video)
-            }
-            vm.updateSettings(store.settings)
-            vm.setPlaybackSpeed(vm.settings.playbackSpeed)
-            vm.updateAuthToken(authService.accessToken)
-            // UI testing only: force-show controls so the test can find player.nextBtn.
-            if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
-                swipeLog.notice("[PlayerView] --uitesting-show-controls (non-iOS) — showing controls")
-                vm.showControls()
-                vm.cancelControlsHide()
-            }
-            // UI testing only: force-show controls and/or the more menu so tests can
-            // verify focus routing without relying on gesture delivery, which is
-            // unreliable on the tvOS simulator.
-            // Called AFTER load() so it runs after controlsVisible is reset to false.
-            // cancelControlsHide() keeps the overlay permanently on screen for tests
-            // that need to interact with controls elements.
-            if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
-                swipeLog.notice("[tv] --uitesting-show-controls launch arg detected — calling showControls()")
-                vm.showControls()
-                vm.cancelControlsHide()
-            }
-            if ProcessInfo.processInfo.arguments.contains("--uitesting-open-more-menu") {
-                swipeLog.notice(
-                    "[tv] --uitesting-open-more-menu launch arg detected — scheduling showMoreMenu=true after focus settles"
-                )
-                Task { @MainActor in
-                    // Brief delay lets the player body establish focus (via .prefersDefaultFocus)
-                    // before the overlay opens, so moreMenuNamespace can attract focus correctly.
-                    try? await Task.sleep(nanoseconds: 600_000_000)
-                    swipeLog.notice("[tv] --uitesting-open-more-menu: setting showMoreMenu=true")
-                    showMoreMenu = true
-                }
-            }
-            if ProcessInfo.processInfo.arguments.contains("--uitesting-open-sleep-timer-picker") {
-                swipeLog.notice(
-                    "[tv] --uitesting-open-sleep-timer-picker launch arg detected — scheduling showSleepTimerPicker=true"
-                )
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 600_000_000)
-                    swipeLog.notice("[tv] --uitesting-open-sleep-timer-picker: setting showSleepTimerPicker=true")
-                    showSleepTimerPicker = true
-                }
-            }
-            #endif
         }
-        .onDisappear {
-            swipeLog.notice("[PlayerView] onDisappear id=\(video.id) isInBackground=\(isInBackground)")
-            isVisible = false
-            guard !isInBackground else { return }
-            #if os(iOS)
-            let rawOrientationOnDisappear = UIDevice.current.orientation
+        let alwaysPlayOnAppear = store.settings.landscapeAlwaysPlay
+        let isLandscapeOnAppear = alwaysPlayOnAppear || physicallyLandscape
+        vm.isLandscape = isLandscapeOnAppear
+        swipeLog.notice(
+            "[orientation] onAppear — rawOrientation=\(rawOrientation.rawValue) physicallyLandscape=\(physicallyLandscape) landscapeAlwaysPlay=\(alwaysPlayOnAppear) → isLandscape=\(isLandscapeOnAppear)"
+        )
+        if alwaysPlayOnAppear {
+            swipeLog.notice("[orientation] onAppear — landscapeAlwaysPlay=true, setting playerIsActive=true")
+            OrientationManager.shared.playerIsActive = true
+        } else {
+            swipeLog.notice("[orientation] onAppear — landscapeAlwaysPlay=false, playerIsActive remains false")
+        }
+        #endif
+        #if os(iOS)
+        // On iOS, PlayerStateStore.play(video:) already called vm.load() before
+        // presenting. Only sync current user preferences; the video is already loading.
+        vm.updateSettings(store.settings)
+        vm.setPlaybackSpeed(vm.settings.playbackSpeed)
+        vm.updateAuthToken(authService.accessToken)
+        vm.updateSAPISID(authService.sapisid)
+        if ProcessInfo.processInfo.arguments.contains("--uitesting-open-more-menu") {
             swipeLog.notice(
-                "[orientation] onDisappear — rawOrientation=\(rawOrientationOnDisappear.rawValue) isLandscape was \(vm.isLandscape), playerIsActive was \(OrientationManager.shared.playerIsActive)"
-            )
-            OrientationManager.shared.playerIsActive = false
-            vm.isLandscape = false
-            swipeLog.notice(
-                "[orientation] onDisappear — playerIsActive=false isLandscape=false, calling endGeneratingDeviceOrientationNotifications"
-            )
-            UIDevice.current.endGeneratingDeviceOrientationNotifications()
-            // Skip suspend when minimizing to mini-player — playback should continue.
-            guard playerState.presentation != .miniPlayer else { return }
-            // Player view is being fully dismissed — release PiP controller so the
-            // next play session creates a fresh one bound to the current playerLayer.
-            pipController = nil
-            pipDelegate = nil
-            vm.suspend()
-            #else
-            vm.suspend()
-            #endif
-        }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                isInBackground = true
-                if isVisible { vm.handleBackground() }
-            case .active:
-                isInBackground = false
-                if isVisible { vm.handleForeground() }
-            default:
-                break
+                "[PlayerView] --uitesting-open-more-menu launch arg detected — scheduling showMoreMenu=true")
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                swipeLog.notice("[PlayerView] --uitesting-open-more-menu: setting showMoreMenu=true")
+                showMoreMenu = true
             }
         }
-        // VX-06 / PL-04: propagate live settings changes into the view model.
-        .onChange(of: store.settings.audioOnlyMode) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.preferredAudioLanguage) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.preferredCaptionLanguage) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.captionStyle) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.playbackSpeed) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.channelPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.customPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.rememberQualityPerChannel) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.channelPreferredQualities) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.sleepTimerFadeOutEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.holdForSpeedRate) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.backgroundPlaybackEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.incognitoModeEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.sponsorBlockEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.sponsorBlockActions) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.sponsorBlockMinSegmentDuration) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.sponsorBlockExcludedChannels) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.loopEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.autoplayEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.shuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.queueShuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.queueRepeatMode) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.preferredQuality) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.deArrowEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .onChange(of: store.settings.pipEnabled) { _, _ in vm.updateSettings(store.settings) }
-        .alert(item: $sponsorReportAlertItem) { item in
-            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+        // UI testing only: force-show controls and cancel the auto-hide timer so
+        // the controls overlay stays on screen for the duration of the test.
+        // Works correctly because vm.load() was already called from PlayerStateStore.play()
+        // before this view appears, so controlsVisible was reset to false by load()
+        // and we can unconditionally restore it here.
+        if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
+            swipeLog.notice("[PlayerView] --uitesting-show-controls launch arg detected — showing controls")
+            vm.showControls()
+            vm.cancelControlsHide()
         }
+        #else
+        if vm.currentVideoId == video.id {
+            // Spurious appear (e.g. a sheet temporarily covered us) — only resume
+            // if playback was active before the view disappeared, so an intentional
+            // user pause is not overridden (e.g. pause → background → foreground).
+            if vm.wasPlayingBeforeSuspend {
+                vm.resume()
+            }
+        } else {
+            vm.load(video: video)
+        }
+        vm.updateSettings(store.settings)
+        vm.setPlaybackSpeed(vm.settings.playbackSpeed)
+        vm.updateAuthToken(authService.accessToken)
+        // UI testing only: force-show controls so the test can find player.nextBtn.
+        if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
+            swipeLog.notice("[PlayerView] --uitesting-show-controls (non-iOS) — showing controls")
+            vm.showControls()
+            vm.cancelControlsHide()
+        }
+        // UI testing only: force-show controls and/or the more menu so tests can
+        // verify focus routing without relying on gesture delivery, which is
+        // unreliable on the tvOS simulator.
+        // Called AFTER load() so it runs after controlsVisible is reset to false.
+        // cancelControlsHide() keeps the overlay permanently on screen for tests
+        // that need to interact with controls elements.
+        if ProcessInfo.processInfo.arguments.contains("--uitesting-show-controls") {
+            swipeLog.notice("[tv] --uitesting-show-controls launch arg detected — calling showControls()")
+            vm.showControls()
+            vm.cancelControlsHide()
+        }
+        if ProcessInfo.processInfo.arguments.contains("--uitesting-open-more-menu") {
+            swipeLog.notice(
+                "[tv] --uitesting-open-more-menu launch arg detected — scheduling showMoreMenu=true after focus settles"
+            )
+            Task { @MainActor in
+                // Brief delay lets the player body establish focus (via .prefersDefaultFocus)
+                // before the overlay opens, so moreMenuNamespace can attract focus correctly.
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                swipeLog.notice("[tv] --uitesting-open-more-menu: setting showMoreMenu=true")
+                showMoreMenu = true
+            }
+        }
+        if ProcessInfo.processInfo.arguments.contains("--uitesting-open-sleep-timer-picker") {
+            swipeLog.notice(
+                "[tv] --uitesting-open-sleep-timer-picker launch arg detected — scheduling showSleepTimerPicker=true"
+            )
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                swipeLog.notice("[tv] --uitesting-open-sleep-timer-picker: setting showSleepTimerPicker=true")
+                showSleepTimerPicker = true
+            }
+        }
+        #endif
+    }
+
+    private func handleOnDisappear() {
+        swipeLog.notice("[PlayerView] onDisappear id=\(video.id) isInBackground=\(isInBackground)")
+        isVisible = false
+        guard !isInBackground else { return }
+        #if os(iOS)
+        let rawOrientationOnDisappear = UIDevice.current.orientation
+        swipeLog.notice(
+            "[orientation] onDisappear — rawOrientation=\(rawOrientationOnDisappear.rawValue) isLandscape was \(vm.isLandscape), playerIsActive was \(OrientationManager.shared.playerIsActive)"
+        )
+        OrientationManager.shared.playerIsActive = false
+        vm.isLandscape = false
+        swipeLog.notice(
+            "[orientation] onDisappear — playerIsActive=false isLandscape=false, calling endGeneratingDeviceOrientationNotifications"
+        )
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        // Skip suspend when minimizing to mini-player — playback should continue.
+        guard playerState.presentation != .miniPlayer else { return }
+        // Player view is being fully dismissed — release PiP controller so the
+        // next play session creates a fresh one bound to the current playerLayer.
+        pipController = nil
+        pipDelegate = nil
+        vm.suspend()
+        #else
+        vm.suspend()
+        #endif
+    }
+
+    private func applySettingsObservers<Content: View>(to view: Content) -> some View {
+        view
+            // VX-06 / PL-04: propagate live settings changes into the view model.
+            .onChange(of: store.settings.audioOnlyMode) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.preferredAudioLanguage) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.preferredCaptionLanguage) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.captionStyle) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.playbackSpeed) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.channelPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.customPlaybackSpeeds) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.rememberQualityPerChannel) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.channelPreferredQualities) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sleepTimerFadeOutEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.holdForSpeedRate) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.backgroundPlaybackEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.incognitoModeEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.historyState) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockActions) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockMinSegmentDuration) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.sponsorBlockExcludedChannels) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.loopEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.autoplayEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.shuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.queueShuffleEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.queueRepeatMode) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.preferredQuality) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.deArrowEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .onChange(of: store.settings.pipEnabled) { _, _ in vm.updateSettings(store.settings) }
+            .alert(item: $sponsorReportAlertItem) { item in
+                Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+            }
+    }
+
+    private func applyPlatformLifecycleObservers<Content: View>(to view: Content) -> some View {
         #if os(iOS)
         // Create the PiP controller the first time the player actually starts
         // playing — AVPlayer must have a ready item for isPictureInPicturePossible
         // to ever become true. Creating it at view-appear time (before any item
         // is loaded) means it stays permanently inert.
-        .onChange(of: vm.isPlaying) { _, playing in
-            let pipUITestingOverride = ProcessInfo.processInfo.arguments.contains("--uitesting-enable-pip")
-            guard playing, pipController == nil,
-                playerLayer.player != nil,
-                store.settings.pipEnabled,
-                pipUITestingOverride || AVPictureInPictureController.isPictureInPictureSupported()
-            else { return }
-            let pip = AVPictureInPictureController(playerLayer: playerLayer)
-            pip?.canStartPictureInPictureAutomaticallyFromInline = true
-            let delegate = PiPDelegate(
-                onActiveChange: { active in isPiPActive = active },
-                onDidStart: { vm.updateNowPlayingInfo() }
-            )
-            pip?.delegate = delegate
-            pipDelegate = delegate
-            pipController = pip
-        }
-        // When PiP ends (user returns to app), release the stale controller so the
-        // next background exit creates a fresh one attached to the current playerLayer.
-        .onChange(of: isPiPActive) { wasActive, isActive in
-            guard wasActive, !isActive else { return }
-            pipController = nil
-            pipDelegate = nil
-        }
-        // Update isLandscape when the device physically rotates.
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            let orientation = UIDevice.current.orientation
-            swipeLog.notice(
-                "[orientation] orientationDidChange — rawValue=\(orientation.rawValue) isValidInterfaceOrientation=\(orientation.isValidInterfaceOrientation) isLandscape=\(orientation.isLandscape) isPortrait=\(orientation.isPortrait)"
-            )
-            guard orientation.isValidInterfaceOrientation else {
-                swipeLog.notice(
-                    "[orientation] orientationDidChange — skipped (not a valid interface orientation, e.g. face-up/face-down/unknown)"
+        return view
+            .onChange(of: vm.isPlaying) { _, playing in
+                let pipUITestingOverride = ProcessInfo.processInfo.arguments.contains("--uitesting-enable-pip")
+                guard playing, pipController == nil,
+                    playerLayer.player != nil,
+                    store.settings.pipEnabled,
+                    pipUITestingOverride || AVPictureInPictureController.isPictureInPictureSupported()
+                else { return }
+                let pip = AVPictureInPictureController(playerLayer: playerLayer)
+                pip?.canStartPictureInPictureAutomaticallyFromInline = true
+                let delegate = PiPDelegate(
+                    onActiveChange: { active in isPiPActive = active },
+                    onDidStart: { vm.updateNowPlayingInfo() }
                 )
-                return
+                pip?.delegate = delegate
+                pipDelegate = delegate
+                pipController = pip
             }
-            let alwaysLandscape = store.settings.landscapeAlwaysPlay
-            let physicalLandscape = orientation.isLandscape
-            let newIsLandscape = isLandscapeLocked || alwaysLandscape || physicalLandscape
-            let prevIsLandscape = vm.isLandscape
-            let prevPlayerIsActive = OrientationManager.shared.playerIsActive
-            vm.isLandscape = newIsLandscape
-            OrientationManager.shared.playerIsActive = newIsLandscape
-            swipeLog.notice(
-                "[orientation] orientationDidChange — landscapeLocked=\(isLandscapeLocked) landscapeAlwaysPlay=\(alwaysLandscape) physicalLandscape=\(physicalLandscape) isLandscape: \(prevIsLandscape) → \(newIsLandscape) playerIsActive: \(prevPlayerIsActive) → \(newIsLandscape)"
-            )
-        }
-        // Keep isLandscape in sync when the user toggles "Landscape Always Play" while
-        // the player is on screen.
-        .onChange(of: store.settings.landscapeAlwaysPlay) { oldValue, alwaysLandscape in
-            let rawOrientation = UIDevice.current.orientation
-            let physicallyLandscape = rawOrientation.isLandscape
-            let newIsLandscape = isLandscapeLocked || alwaysLandscape || physicallyLandscape
-            let prevIsLandscape = vm.isLandscape
-            let prevPlayerIsActive = OrientationManager.shared.playerIsActive
-            vm.isLandscape = newIsLandscape
-            OrientationManager.shared.playerIsActive = isLandscapeLocked || alwaysLandscape
-            swipeLog.notice(
-                "[orientation] landscapeAlwaysPlay: \(oldValue) → \(alwaysLandscape) landscapeLocked=\(isLandscapeLocked) rawOrientation=\(rawOrientation.rawValue) physicallyLandscape=\(physicallyLandscape) isLandscape: \(prevIsLandscape) → \(newIsLandscape) playerIsActive: \(prevPlayerIsActive) → \(isLandscapeLocked || alwaysLandscape)"
-            )
-        }
-        // Apply orientation immediately when the lock button is tapped.
-        .onChange(of: isLandscapeLocked) { oldValue, isLocked in
-            let rawOrientation = UIDevice.current.orientation
-            let physicallyLandscape = rawOrientation.isLandscape
-            let alwaysLandscape = store.settings.landscapeAlwaysPlay
-            let newIsLandscape = isLocked || alwaysLandscape || physicallyLandscape
-            let prevIsLandscape = vm.isLandscape
-            let prevPlayerIsActive = OrientationManager.shared.playerIsActive
-            vm.isLandscape = newIsLandscape
-            OrientationManager.shared.playerIsActive = isLocked || alwaysLandscape
-            swipeLog.notice(
-                "[orientation] landscapeLocked: \(oldValue) → \(isLocked) alwaysLandscape=\(alwaysLandscape) physicallyLandscape=\(physicallyLandscape) isLandscape: \(prevIsLandscape) → \(newIsLandscape) playerIsActive: \(prevPlayerIsActive) → \(isLocked || alwaysLandscape)"
-            )
-        }
+            // When PiP ends (user returns to app), release the stale controller so the
+            // next background exit creates a fresh one attached to the current playerLayer.
+            .onChange(of: isPiPActive) { wasActive, isActive in
+                guard wasActive, !isActive else { return }
+                pipController = nil
+                pipDelegate = nil
+            }
+            // Update isLandscape when the device physically rotates.
+            .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+                let orientation = UIDevice.current.orientation
+                swipeLog.notice(
+                    "[orientation] orientationDidChange — rawValue=\(orientation.rawValue) isValidInterfaceOrientation=\(orientation.isValidInterfaceOrientation) isLandscape=\(orientation.isLandscape) isPortrait=\(orientation.isPortrait)"
+                )
+                guard orientation.isValidInterfaceOrientation else {
+                    swipeLog.notice(
+                        "[orientation] orientationDidChange — skipped (not a valid interface orientation, e.g. face-up/face-down/unknown)"
+                    )
+                    return
+                }
+                let alwaysLandscape = store.settings.landscapeAlwaysPlay
+                let physicalLandscape = orientation.isLandscape
+                let newIsLandscape = isLandscapeLocked || alwaysLandscape || physicalLandscape
+                let prevIsLandscape = vm.isLandscape
+                let prevPlayerIsActive = OrientationManager.shared.playerIsActive
+                vm.isLandscape = newIsLandscape
+                OrientationManager.shared.playerIsActive = newIsLandscape
+                swipeLog.notice(
+                    "[orientation] orientationDidChange — landscapeLocked=\(isLandscapeLocked) landscapeAlwaysPlay=\(alwaysLandscape) physicalLandscape=\(physicalLandscape) isLandscape: \(prevIsLandscape) → \(newIsLandscape) playerIsActive: \(prevPlayerIsActive) → \(newIsLandscape)"
+                )
+            }
+            // Keep isLandscape in sync when the user toggles "Landscape Always Play" while
+            // the player is on screen.
+            .onChange(of: store.settings.landscapeAlwaysPlay) { oldValue, alwaysLandscape in
+                let rawOrientation = UIDevice.current.orientation
+                let physicallyLandscape = rawOrientation.isLandscape
+                let newIsLandscape = isLandscapeLocked || alwaysLandscape || physicallyLandscape
+                let prevIsLandscape = vm.isLandscape
+                let prevPlayerIsActive = OrientationManager.shared.playerIsActive
+                vm.isLandscape = newIsLandscape
+                OrientationManager.shared.playerIsActive = isLandscapeLocked || alwaysLandscape
+                swipeLog.notice(
+                    "[orientation] landscapeAlwaysPlay: \(oldValue) → \(alwaysLandscape) landscapeLocked=\(isLandscapeLocked) rawOrientation=\(rawOrientation.rawValue) physicallyLandscape=\(physicallyLandscape) isLandscape: \(prevIsLandscape) → \(newIsLandscape) playerIsActive: \(prevPlayerIsActive) → \(isLandscapeLocked || alwaysLandscape)"
+                )
+            }
+            // Apply orientation immediately when the lock button is tapped.
+            .onChange(of: isLandscapeLocked) { oldValue, isLocked in
+                let rawOrientation = UIDevice.current.orientation
+                let physicallyLandscape = rawOrientation.isLandscape
+                let alwaysLandscape = store.settings.landscapeAlwaysPlay
+                let newIsLandscape = isLocked || alwaysLandscape || physicallyLandscape
+                let prevIsLandscape = vm.isLandscape
+                let prevPlayerIsActive = OrientationManager.shared.playerIsActive
+                vm.isLandscape = newIsLandscape
+                OrientationManager.shared.playerIsActive = isLocked || alwaysLandscape
+                swipeLog.notice(
+                    "[orientation] landscapeLocked: \(oldValue) → \(isLocked) alwaysLandscape=\(alwaysLandscape) physicallyLandscape=\(physicallyLandscape) isLandscape: \(prevIsLandscape) → \(newIsLandscape) playerIsActive: \(prevPlayerIsActive) → \(isLocked || alwaysLandscape)"
+                )
+            }
+        #else
+        return view
         #endif
-        .navigationDestination(item: $channelDestination) { dest in
+    }
+
+    private func applyNavigationAndDownloads<Content: View>(to view: Content) -> some View {
+        let withNavigation = view.navigationDestination(item: $channelDestination) { dest in
             ChannelView(channelId: dest.channelId)
         }
         #if !os(tvOS) && ENABLE_DOWNLOADS
-        .onChange(of: downloadService.state) { _, newState in
-            switch newState {
-            case .done:
-                let title = vm.playerInfo?.video.title ?? video.title
-                downloadAlertItem = DownloadAlertItem(
-                    title: String(localized: "Saved to Gallery", bundle: .module),
-                    message: String(localized: "\"\(title)\" has been saved to your Photos library.", bundle: .module)
-                )
-                downloadService.reset()
-            case .failed(let reason):
-                downloadAlertItem = DownloadAlertItem(
-                    title: String(localized: "Download Failed", bundle: .module),
-                    message: reason
-                )
-                downloadService.reset()
-            default:
-                break
+        return withNavigation
+            .onChange(of: downloadService.state) { _, newState in
+                switch newState {
+                case .done:
+                    let title = vm.playerInfo?.video.title ?? video.title
+                    downloadAlertItem = DownloadAlertItem(
+                        title: String(localized: "Saved to Gallery", bundle: .module),
+                        message: String(localized: "\"\(title)\" has been saved to your Photos library.", bundle: .module)
+                    )
+                    downloadService.reset()
+                case .failed(let reason):
+                    downloadAlertItem = DownloadAlertItem(
+                        title: String(localized: "Download Failed", bundle: .module),
+                        message: reason
+                    )
+                    downloadService.reset()
+                default:
+                    break
+                }
             }
-        }
-        .alert(item: $downloadAlertItem) { item in
-            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
-        }
+            .alert(item: $downloadAlertItem) { item in
+                Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+            }
+        #else
+        return withNavigation
         #endif
+    }
+
+    private func applyOpenURLHandler<Content: View>(to view: Content) -> some View {
         // Intercept smarttube://seek/<seconds> links emitted by timestamp spans in
         // descriptions and comments, and forward them to the player seek function.
-        .environment(
+        view.environment(
             \.openURL,
             OpenURLAction { url in
                 if url.scheme == "smarttube", url.host == "seek",

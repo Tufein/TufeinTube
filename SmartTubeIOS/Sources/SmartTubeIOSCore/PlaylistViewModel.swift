@@ -258,25 +258,39 @@ public final class PlaylistViewModel {
     private func observeFeedHideNotifications() {
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideVideoFromFeed) {
-                    guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
+                for await videoId in NotificationCenter.default.sendableNotifications(
+                    named: .hideVideoFromFeed,
+                    payload: { $0.userInfo?["videoId"] as? String }
+                ) {
+                    guard let self, let videoId else { continue }
                     self.videos.removeAll { $0.id == videoId }
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
                 // #157: a video removed from Watch Later leaves the open Watch Later playlist.
-                for await note in NotificationCenter.default.notifications(named: .watchLaterDidChange) {
-                    guard let self, self.playlistId == "WL", note.userInfo?["added"] as? Bool == false,
-                        let videoId = note.userInfo?["videoId"] as? String
+                for await change in NotificationCenter.default.sendableNotifications(
+                    named: .watchLaterDidChange,
+                    payload: { note in
+                        (
+                            videoId: note.userInfo?["videoId"] as? String,
+                            added: note.userInfo?["added"] as? Bool ?? false
+                        )
+                    }
+                ) {
+                    guard let self, self.playlistId == "WL", change.added == false,
+                        let videoId = change.videoId
                     else { continue }
                     self.videos.removeAll { $0.id == videoId }
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in NotificationCenter.default.notifications(named: .hideChannelFromFeed) {
-                    guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
+                for await channelId in NotificationCenter.default.sendableNotifications(
+                    named: .hideChannelFromFeed,
+                    payload: { $0.userInfo?["channelId"] as? String }
+                ) {
+                    guard let self, let channelId else { continue }
                     self.videos.removeAll { $0.channelId == channelId }
                 }
             })

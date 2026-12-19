@@ -12,8 +12,10 @@ private let retryLog = ViewModelLogger(category: "RetryWithBackoff")
 /// Used by all pagination entry points (BrowseViewModel, HomeViewModel,
 /// SearchViewModel, PlaylistViewModel, ChannelViewModel) to survive brief
 /// network interruptions without dropping the user's scroll position.
+/// Requires a `Sendable` result so the closure can be awaited safely across the
+/// inherited isolation boundary under Swift 6 concurrency checking.
 @discardableResult
-func retryWithBackoff<T>(
+func retryWithBackoff<T: Sendable>(
     label: String = "",
     maxAttempts: Int = 3,
     initialDelay: TimeInterval = 1.0,

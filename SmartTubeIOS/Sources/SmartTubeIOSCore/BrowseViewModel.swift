@@ -206,50 +206,71 @@ public final class BrowseViewModel {
         let center = notificationCenter
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in center.notifications(named: .hideVideoFromFeed) {
-                    guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
+                for await videoId in center.sendableNotifications(
+                    named: .hideVideoFromFeed,
+                    payload: { $0.userInfo?["videoId"] as? String }
+                ) {
+                    guard let self, let videoId else { continue }
                     self.removeVideo(id: videoId)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in center.notifications(named: .watchLaterDidChange) {
-                    guard let self, let videoId = note.userInfo?["videoId"] as? String else { continue }
-                    self.applyWatchLaterChange(videoId: videoId, added: note.userInfo?["added"] as? Bool ?? false)
+                for await change in center.sendableNotifications(
+                    named: .watchLaterDidChange,
+                    payload: { note in
+                        (
+                            videoId: note.userInfo?["videoId"] as? String,
+                            added: note.userInfo?["added"] as? Bool ?? false
+                        )
+                    }
+                ) {
+                    guard let self, let videoId = change.videoId else { continue }
+                    self.applyWatchLaterChange(videoId: videoId, added: change.added)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in center.notifications(named: .hideChannelFromFeed) {
-                    guard let self, let channelId = note.userInfo?["channelId"] as? String else { continue }
+                for await channelId in center.sendableNotifications(
+                    named: .hideChannelFromFeed,
+                    payload: { $0.userInfo?["channelId"] as? String }
+                ) {
+                    guard let self, let channelId else { continue }
                     self.removeChannel(id: channelId)
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await _ in center.notifications(named: .activeChannelDidChange) {
+                for await _ in center.notificationSignals(named: .activeChannelDidChange) {
                     guard let self, self.hasAuthToken else { continue }
                     self.loadContent(refresh: true, source: "channelSwitch")
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await note in center.notifications(named: .localWatchHistoryDidChange) {
+                for await change in center.sendableNotifications(
+                    named: .localWatchHistoryDidChange,
+                    payload: { note in
+                        (
+                            action: note.userInfo?["action"] as? String,
+                            videoId: note.userInfo?["videoId"] as? String
+                        )
+                    }
+                ) {
                     guard let self, self.currentSection.type == .history else { continue }
-                    let action = note.userInfo?["action"] as? String
-                    if action == "clear" {
+                    if change.action == "clear" {
                         self.videoGroups = []
                         self.rebuildDisplayVideos()
-                    } else if action == "remove", let videoId = note.userInfo?["videoId"] as? String {
+                    } else if change.action == "remove", let videoId = change.videoId {
                         self.removeVideo(id: videoId)
-                    } else if action == "record" {
+                    } else if change.action == "record" {
                         self.loadContent(refresh: true, source: "localHistoryRecord")
                     }
                 }
             })
         hideObserverTasks.append(
             Task { [weak self] in
-                for await _ in center.notifications(named: .playlistsDidChange) {
+                for await _ in center.notificationSignals(named: .playlistsDidChange) {
                     guard let self, self.hasAuthToken, self.currentSection.type == .playlists else { continue }
                     self.loadContent(for: self.currentSection, refresh: true, source: "playlistsDidChange")
                 }
