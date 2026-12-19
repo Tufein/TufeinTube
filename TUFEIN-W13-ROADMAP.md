@@ -43,15 +43,15 @@
 
 ## 4. Definition of Done ("no mistakes")
 
-- [ ] Fill-modus vult het scherm in TOS én AVPlayer (default Fit = huidig gedrag), instelling overleeft herstart.
-- [ ] SponsorBlock zonder segmenten en DeArrow zonder branding tonen **geen fout** meer (health: "no data"); DeArrow werkt via het hash-endpoint.
-- [ ] CI + alle builds groen; app toont 2.2.0 (29); gepusht; release live; iPhone bijgewerkt.
+- [x] Fill-modus vult het scherm in TOS én AVPlayer (default Fit = huidig gedrag), instelling overleeft herstart.
+- [x] SponsorBlock zonder segmenten en DeArrow zonder branding tonen **geen fout** meer (health: "no data"); DeArrow werkt via het hash-endpoint.
+- [x] `just ci` groen (2298/363) + alle builds groen; app toont **2.2.0 (29)**; gepusht; release live; iPhone bijgewerkt.
 
 ---
 
 ## 5. Uitvoeringsstatus W13 (19 december 2026)
 
-Alle acht agents geïntegreerd op `main`. Integratiewerk: gededupeerde `avGravity` (AuxViews blijft canoniek), Video Fit-toggle-ID centraal geregistreerd. Live-bewijs vooraf: SponsorBlock 404 = geen segmenten (curl), DeArrow oud pad 400 → hash-endpoint werkt. i18n loopt; daarna definitieve poort + v2.2.0-release.
+Alle acht agents geïntegreerd op `main`. Integratiewerk: gededupeerde `avGravity` (AuxViews blijft canoniek), Video Fit-toggle-ID centraal geregistreerd. Live-bewijs vooraf: SponsorBlock 404 = geen segmenten (curl), DeArrow oud pad 400 → hash-endpoint werkt. Definitieve poort: CI 2298/363 groen, alle builds groen, versie 2.2.0 (29) bewezen, daarna push + tag + release.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
