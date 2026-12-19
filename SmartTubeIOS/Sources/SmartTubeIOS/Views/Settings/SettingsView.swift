@@ -67,6 +67,11 @@ public struct SettingsView: View {
             }
             if filter.isSectionVisible(.player) {
                 PlayerSettingsSection(filter: filter, onReset: { requestReset(.player) })
+                // W12: customizable AVPlayer buttons. Gate piggybacks on
+                // `.player` — see the registration note in
+                // PlayerButtonsSettingsSection.swift for the dedicated
+                // `SettingsFormSection` case wiring.
+                PlayerButtonsSettingsSection(filter: filter)
             }
             if filter.isSectionVisible(.gestures) {
                 GesturesSettingsSection(filter: filter, onReset: { requestReset(.gestures) })

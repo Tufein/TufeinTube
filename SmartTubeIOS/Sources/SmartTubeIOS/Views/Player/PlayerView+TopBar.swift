@@ -14,6 +14,11 @@ import UIKit
 // the top row of PlayerControlsOverlay.body. No behaviour, layout or
 // accessibility identifier changed; `body` in PlayerView+ControlElements.swift
 // now references `topBar` where this row was inlined.
+//
+// W12: on iOS/macOS the trailing cluster (PiP / AirPlay / More) renders the
+// user-customized `PlayerButtonLayout` — visible subsequence in configured
+// order, hidden buttons skipped. Back and title/channel stay anchored and
+// always visible. tvOS keeps its existing controls untouched.
 
 // MARK: - AVPlayer PiP pop-up decision (W8)
 //
@@ -221,6 +226,56 @@ extension PlayerControlsOverlay {
                 #endif
             }
             Spacer()
+            #if os(tvOS)
+            // tvOS overlay controls are untouched by the W12 layout: the
+            // Siri Remote focus navigator routes by fixed rows/columns, so
+            // the layout applies to the iOS/macOS AVPlayer views only.
+            tvOverlayControl(
+                highlighted: highlightedControl == .more,
+                scale: 1.5,
+                shadowRadius: 12,
+                identifier: AccessibilityID.Player.moreButton,
+                width: 64,
+                height: 64
+            ) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: barIconGlyphSize * controlScale))
+                    .foregroundStyle(DesignTokens.Overlay.onMediaText)
+            }
+            .accessibilityLabel("More")
+            #else
+            // W12: the iOS/macOS top-bar cluster renders the configured
+            // layout — the top area's visible subsequence, hidden buttons
+            // skipped — in order. The default layout is exactly today's
+            // PiP / AirPlay / More order with every button visible.
+            ForEach(playerButtonLayout.visibleButtons(in: .topBar), id: \.self) { button in
+                topBarButton(button)
+            }
+            #endif
+        }
+        .padding(.horizontal, 20)
+        #if os(tvOS)
+        .padding(.top, 0)
+        #else
+        .padding(.top, max(safeAreaInsets.top, 20))
+        #endif
+    }
+
+    /// W12 customizable-button layout, read from the shared store. Reading
+    /// the `@Observable` store's `layout` during the view update tracks it,
+    /// so changes made in Settings re-render the player controls.
+    var playerButtonLayout: PlayerButtonLayout {
+        PlayerButtonLayoutStore.shared.layout
+    }
+
+    /// One iOS/macOS top-bar cluster button (W12). Each case is today's
+    /// button verbatim — same glyph, modifiers, accessibility label/value
+    /// and identifier — so the default layout renders exactly as before.
+    /// Only ever called from the non-tvOS branch above.
+    @ViewBuilder
+    func topBarButton(_ button: PlayerControlButton) -> some View {
+        switch button {
+        case .pictureInPicture:
             #if os(iOS)
             // Picture-in-Picture button — shown when PiP is enabled in settings and supported on this device
             if store.settings.pipEnabled, let pip = pipController {
@@ -251,6 +306,11 @@ extension PlayerControlsOverlay {
                 .accessibilityValue(isPiPActive ? Text("Active") : Text("Inactive"))
                 .accessibilityIdentifier(AccessibilityID.Player.pipButton)
             }
+            #else
+            EmptyView()
+            #endif
+        case .airPlay:
+            #if os(iOS)
             // AirPlay route picker — 44 pt hit target so it is reliable on Lock Screen
             // return / one-handed use and stays visible alongside PiP/more controls.
             AirPlayRoutePickerView()
@@ -260,23 +320,11 @@ extension PlayerControlsOverlay {
                 )
                 .accessibilityIdentifier(AccessibilityID.Player.airPlayButton)
                 .accessibilityLabel("AirPlay")
-            #endif
-            // Share / Download menu
-            #if os(tvOS)
-            tvOverlayControl(
-                highlighted: highlightedControl == .more,
-                scale: 1.5,
-                shadowRadius: 12,
-                identifier: AccessibilityID.Player.moreButton,
-                width: 64,
-                height: 64
-            ) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: barIconGlyphSize * controlScale))
-                    .foregroundStyle(DesignTokens.Overlay.onMediaText)
-            }
-            .accessibilityLabel("More")
             #else
+            EmptyView()
+            #endif
+        case .more:
+            // Share / Download menu
             Button {
                 controlsLog.notice(
                     "[menu] ... button tapped — controlsVisible=\(vm.controlsVisible) showMoreMenu=\(showMoreMenu)")
@@ -297,14 +345,10 @@ extension PlayerControlsOverlay {
             .accessibilityLabel("More")
             .accessibilityIdentifier(AccessibilityID.Player.moreButton)
             .buttonStyle(.plain)
-            #endif
+        default:
+            // Bottom-row buttons never render in the top bar.
+            EmptyView()
         }
-        .padding(.horizontal, 20)
-        #if os(tvOS)
-        .padding(.top, 0)
-        #else
-        .padding(.top, max(safeAreaInsets.top, 20))
-        #endif
     }
 }
 

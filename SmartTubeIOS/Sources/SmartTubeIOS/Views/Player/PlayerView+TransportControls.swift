@@ -19,6 +19,14 @@ import UIKit
 // `centreTransportControls` / `bottomTransportControls` where those rows
 // were inlined. The shared tvOS `tvOverlayControl` helper remains in
 // PlayerView+ControlElements.swift alongside the shared `controlsLog`.
+//
+// W12: on iOS/macOS the bottom row renders the user-customized
+// `PlayerButtonLayout` (`bottomRowItems`): visible bottom-area buttons in
+// configured order, hidden buttons skipped, chapter buttons still guarded
+// by chapter availability, and the current/duration time-label segment
+// inserted before the first visible trailing button — today's position.
+// The centre play/pause + seek row is core transport and always visible.
+// tvOS keeps its existing bottom row untouched (fixed focus routes).
 
 extension PlayerControlsOverlay {
 
@@ -71,8 +79,8 @@ extension PlayerControlsOverlay {
             quickAccessButtonRow
             #endif
             HStack {
-                // Previous video button
                 #if os(tvOS)
+                // Previous video button
                 tvOverlayControl(
                     highlighted: highlightedControl == .prevVideo,
                     scale: 1.55,
@@ -89,36 +97,9 @@ extension PlayerControlsOverlay {
                                 ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3))
                 }
                 .accessibilityLabel("Previous video")
-                #else
-                Button {
-                    vm.playPrevious()
-                } label: {
-                    Image(systemName: AppSymbol.previousTrack)
-                        .font(.system(size: barIconGlyphSize * controlScale))
-                        .foregroundStyle(
-                            vm.hasPrevious && !vm.isLoading
-                                ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3)
-                        )
-                        #if os(iOS)
-                    .padding(8)
-                    .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
-                    .clipShape(Circle())
-                    .frame(
-                        minWidth: DesignTokens.Layout.minTapTarget,
-                        minHeight: DesignTokens.Layout.minTapTarget
-                    )
-                    .contentShape(Rectangle())
-                        #endif
-                }
-                .buttonStyle(.plain)
-                .disabled(!vm.hasPrevious || vm.isLoading)
-                .accessibilityLabel("Previous video")
-                .accessibilityIdentifier(AccessibilityID.Player.prevButton)
-                #endif
 
                 // Previous chapter button — only present when the video has chapters
                 if !vm.chapters.isEmpty {
-                    #if os(tvOS)
                     tvOverlayControl(
                         highlighted: highlightedControl == .prevChapter,
                         scale: 1.55,
@@ -142,52 +123,12 @@ extension PlayerControlsOverlay {
                                 .last(where: {
                                     $0.startTime < (vm.currentChapter?.startTime ?? vm.currentTime)
                                 })?.title ?? ""))
-                    #else
-                    Button {
-                        vm.skipToPreviousChapter()
-                    } label: {
-                        Image(systemName: AppSymbol.previousChapter)
-                            .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(
-                                vm.hasPreviousChapter && !vm.isLoading
-                                    ? DesignTokens.Overlay.onMediaText
-                                    : DesignTokens.Overlay.onMediaText(opacity: 0.3)
-                            )
-                            .frame(
-                                minWidth: DesignTokens.Layout.minTapTarget,
-                                minHeight: DesignTokens.Layout.minTapTarget
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!vm.hasPreviousChapter || vm.isLoading)
-                    .accessibilityLabel("Previous chapter")
-                    .accessibilityValue(
-                        Text(
-                            vm.chapters
-                                .last(where: {
-                                    $0.startTime < (vm.currentChapter?.startTime ?? vm.currentTime)
-                                })?.title ?? "")
-                    )
-                    .accessibilityIdentifier(AccessibilityID.Player.prevChapterButton)
-                    #endif
                 }
 
-                #if !os(tvOS)
-                Text(formatDuration(vm.currentTime))
-                    .padding(.leading, 6)
-                    .accessibilityIdentifier(AccessibilityID.Player.currentTimeLabel)
                 Spacer()
-                Text(formatDuration(vm.duration))
-                    .padding(.trailing, 6)
-                    .accessibilityIdentifier(AccessibilityID.Player.durationLabel)
-                #else
-                Spacer()
-                #endif
 
                 // Next chapter button — only present when the video has chapters
                 if !vm.chapters.isEmpty {
-                    #if os(tvOS)
                     tvOverlayControl(
                         highlighted: highlightedControl == .nextChapter,
                         scale: 1.55,
@@ -211,93 +152,9 @@ extension PlayerControlsOverlay {
                                 .first(where: {
                                     $0.startTime > (vm.currentChapter?.startTime ?? vm.currentTime)
                                 })?.title ?? ""))
-                    #else
-                    Button {
-                        vm.skipToNextChapter()
-                    } label: {
-                        Image(systemName: AppSymbol.nextChapter)
-                            .font(.system(size: barIconGlyphSize * controlScale))
-                            .foregroundStyle(
-                                vm.hasNextChapter && !vm.isLoading
-                                    ? DesignTokens.Overlay.onMediaText
-                                    : DesignTokens.Overlay.onMediaText(opacity: 0.3)
-                            )
-                            .frame(
-                                minWidth: DesignTokens.Layout.minTapTarget,
-                                minHeight: DesignTokens.Layout.minTapTarget
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!vm.hasNextChapter || vm.isLoading)
-                    .accessibilityLabel("Next chapter")
-                    .accessibilityValue(
-                        Text(
-                            vm.chapters
-                                .first(where: {
-                                    $0.startTime > (vm.currentChapter?.startTime ?? vm.currentTime)
-                                })?.title ?? "")
-                    )
-                    .accessibilityIdentifier(AccessibilityID.Player.nextChapterButton)
-                    #endif
                 }
-
-                #if os(iOS)
-                // Landscape lock button
-                Button {
-                    isLandscapeLocked.toggle()
-                } label: {
-                    Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
-                        .font(.system(size: barIconGlyphSize * controlScale))
-                        .foregroundStyle(DesignTokens.Overlay.onMediaText)
-                        .padding(8)
-                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
-                        .clipShape(Circle())
-                        .frame(
-                            minWidth: DesignTokens.Layout.minTapTarget,
-                            minHeight: DesignTokens.Layout.minTapTarget
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    isLandscapeLocked
-                        ? Text("Unlock landscape") : Text("Lock landscape")
-                )
-                .accessibilityValue(
-                    isLandscapeLocked ? Text("Locked") : Text("Unlocked")
-                )
-                .accessibilityIdentifier(AccessibilityID.Player.landscapeLockButton)
-
-                // Audio-only button
-                Button {
-                    vm.toggleAudioOnlyLive()
-                    store.settings.audioOnlyMode = vm.isAudioOnlyMode
-                } label: {
-                    Image(systemName: store.settings.audioOnlyMode ? "video" : AppSymbol.audioOnly)
-                        .font(.system(size: barIconGlyphSize * controlScale))
-                        .foregroundStyle(
-                            store.settings.audioOnlyMode ? Color.accentColor : DesignTokens.Overlay.onMediaText
-                        )
-                        .padding(8)
-                        .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
-                        .clipShape(Circle())
-                        .frame(
-                            minWidth: DesignTokens.Layout.minTapTarget,
-                            minHeight: DesignTokens.Layout.minTapTarget
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Audio only")
-                .accessibilityValue(
-                    store.settings.audioOnlyMode ? Text("On") : Text("Off")
-                )
-                .accessibilityIdentifier(AccessibilityID.Player.audioOnlyButton)
-                #endif
 
                 // Next video button
-                #if os(tvOS)
                 tvOverlayControl(
                     highlighted: highlightedControl == .nextVideo,
                     scale: 1.55,
@@ -315,30 +172,14 @@ extension PlayerControlsOverlay {
                 }
                 .accessibilityLabel("Next video")
                 #else
-                Button {
-                    vm.playNext()
-                } label: {
-                    Image(systemName: AppSymbol.nextTrack)
-                        .font(.system(size: barIconGlyphSize * controlScale))
-                        .foregroundStyle(
-                            vm.hasNext
-                                ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3)
-                        )
-                        #if os(iOS)
-                    .padding(8)
-                    .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
-                    .clipShape(Circle())
-                    .frame(
-                        minWidth: DesignTokens.Layout.minTapTarget,
-                        minHeight: DesignTokens.Layout.minTapTarget
-                    )
-                    .contentShape(Rectangle())
-                        #endif
+                // W12: the iOS/macOS bottom row renders the configured
+                // layout — visible bottom-area buttons in order, with the
+                // time-label segment inserted per `bottomRowItems`. The
+                // default layout is exactly today's row. tvOS above keeps
+                // its existing controls untouched (fixed focus routes).
+                ForEach(Array(playerButtonLayout.bottomRowItems.enumerated()), id: \.offset) { _, item in
+                    bottomRowItem(item)
                 }
-                .buttonStyle(.plain)
-                .disabled(!vm.hasNext)
-                .accessibilityLabel("Next video")
-                .accessibilityIdentifier(AccessibilityID.Player.nextButton)
                 #endif
             }
             .font(DesignTokens.Typography.caption)
@@ -350,6 +191,245 @@ extension PlayerControlsOverlay {
             #endif
         }
         .padding(.bottom, 20)
+    }
+
+    // MARK: - W12 customizable bottom-row buttons (iOS/macOS)
+
+    /// One item of the layout-driven bottom row. Each button case is
+    /// today's non-tvOS button verbatim — same glyph, modifiers, disabled
+    /// state, accessibility label/value and identifier — so the default
+    /// layout renders exactly as before. Chapter buttons keep their
+    /// chapter-availability guard; with no chapters they render nothing
+    /// and the time-label segment stays in today's position.
+    @ViewBuilder
+    func bottomRowItem(_ item: PlayerButtonLayoutBottomItem) -> some View {
+        switch item {
+        case .timeLabels:
+            bottomTimeLabels
+        case .button(let button):
+            bottomButton(button)
+        }
+    }
+
+    /// Current-time label, expanding spacer, duration label — today's
+    /// structural segment between the bottom row's leading and trailing
+    /// buttons, kept as one nested stack so it participates in the row's
+    /// layout exactly like the inline segment did.
+    var bottomTimeLabels: some View {
+        HStack(spacing: 0) {
+            Text(formatDuration(vm.currentTime))
+                .padding(.leading, 6)
+                .accessibilityIdentifier(AccessibilityID.Player.currentTimeLabel)
+            Spacer()
+            Text(formatDuration(vm.duration))
+                .padding(.trailing, 6)
+                .accessibilityIdentifier(AccessibilityID.Player.durationLabel)
+        }
+    }
+
+    @ViewBuilder
+    func bottomButton(_ button: PlayerControlButton) -> some View {
+        switch button {
+        case .previousVideo:
+            Button {
+                vm.playPrevious()
+            } label: {
+                Image(systemName: AppSymbol.previousTrack)
+                    .font(.system(size: barIconGlyphSize * controlScale))
+                    .foregroundStyle(
+                        vm.hasPrevious && !vm.isLoading
+                            ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                    )
+                    #if os(iOS)
+                .padding(8)
+                .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
+                .clipShape(Circle())
+                .frame(
+                    minWidth: DesignTokens.Layout.minTapTarget,
+                    minHeight: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
+                    #endif
+            }
+            .buttonStyle(.plain)
+            .disabled(!vm.hasPrevious || vm.isLoading)
+            .accessibilityLabel("Previous video")
+            .accessibilityIdentifier(AccessibilityID.Player.prevButton)
+        case .previousChapter, .nextChapter:
+            bottomChapterButton(button)
+        case .landscapeLock, .audioOnly:
+            bottomToggleButton(button)
+        case .nextVideo:
+            Button {
+                vm.playNext()
+            } label: {
+                Image(systemName: AppSymbol.nextTrack)
+                    .font(.system(size: barIconGlyphSize * controlScale))
+                    .foregroundStyle(
+                        vm.hasNext
+                            ? DesignTokens.Overlay.onMediaText : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                    )
+                    #if os(iOS)
+                .padding(8)
+                .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
+                .clipShape(Circle())
+                .frame(
+                    minWidth: DesignTokens.Layout.minTapTarget,
+                    minHeight: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
+                    #endif
+            }
+            .buttonStyle(.plain)
+            .disabled(!vm.hasNext)
+            .accessibilityLabel("Next video")
+            .accessibilityIdentifier(AccessibilityID.Player.nextButton)
+        default:
+            // Top-bar buttons never render in the bottom row.
+            EmptyView()
+        }
+    }
+
+    /// The two iOS-only bottom-row toggles (landscape lock, audio-only),
+    /// split out of `bottomButton` for length. Bodies verbatim.
+    @ViewBuilder
+    func bottomToggleButton(_ button: PlayerControlButton) -> some View {
+        switch button {
+        case .landscapeLock:
+            #if os(iOS)
+            // Landscape lock button
+            Button {
+                isLandscapeLocked.toggle()
+            } label: {
+                Image(systemName: isLandscapeLocked ? "lock.rotation" : "lock.rotation.open")
+                    .font(.system(size: barIconGlyphSize * controlScale))
+                    .foregroundStyle(DesignTokens.Overlay.onMediaText)
+                    .padding(8)
+                    .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
+                    .clipShape(Circle())
+                    .frame(
+                        minWidth: DesignTokens.Layout.minTapTarget,
+                        minHeight: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                isLandscapeLocked
+                    ? Text("Unlock landscape") : Text("Lock landscape")
+            )
+            .accessibilityValue(
+                isLandscapeLocked ? Text("Locked") : Text("Unlocked")
+            )
+            .accessibilityIdentifier(AccessibilityID.Player.landscapeLockButton)
+            #else
+            EmptyView()
+            #endif
+        case .audioOnly:
+            #if os(iOS)
+            // Audio-only button
+            Button {
+                vm.toggleAudioOnlyLive()
+                store.settings.audioOnlyMode = vm.isAudioOnlyMode
+            } label: {
+                Image(systemName: store.settings.audioOnlyMode ? "video" : AppSymbol.audioOnly)
+                    .font(.system(size: barIconGlyphSize * controlScale))
+                    .foregroundStyle(
+                        store.settings.audioOnlyMode ? Color.accentColor : DesignTokens.Overlay.onMediaText
+                    )
+                    .padding(8)
+                    .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
+                    .clipShape(Circle())
+                    .frame(
+                        minWidth: DesignTokens.Layout.minTapTarget,
+                        minHeight: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Audio only")
+            .accessibilityValue(
+                store.settings.audioOnlyMode ? Text("On") : Text("Off")
+            )
+            .accessibilityIdentifier(AccessibilityID.Player.audioOnlyButton)
+            #else
+            EmptyView()
+            #endif
+        default:
+            EmptyView()
+        }
+    }
+
+    /// The bottom-row chapter buttons (each guarded by chapter
+    /// availability), split out of `bottomButton` for length. Bodies verbatim.
+    @ViewBuilder
+    func bottomChapterButton(_ button: PlayerControlButton) -> some View {
+        switch button {
+        case .previousChapter:
+            // Previous chapter button — only present when the video has chapters
+            if !vm.chapters.isEmpty {
+                Button {
+                    vm.skipToPreviousChapter()
+                } label: {
+                    Image(systemName: AppSymbol.previousChapter)
+                        .font(.system(size: barIconGlyphSize * controlScale))
+                        .foregroundStyle(
+                            vm.hasPreviousChapter && !vm.isLoading
+                                ? DesignTokens.Overlay.onMediaText
+                                : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                        )
+                        .frame(
+                            minWidth: DesignTokens.Layout.minTapTarget,
+                            minHeight: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!vm.hasPreviousChapter || vm.isLoading)
+                .accessibilityLabel("Previous chapter")
+                .accessibilityValue(
+                    Text(
+                        vm.chapters
+                            .last(where: {
+                                $0.startTime < (vm.currentChapter?.startTime ?? vm.currentTime)
+                            })?.title ?? "")
+                )
+                .accessibilityIdentifier(AccessibilityID.Player.prevChapterButton)
+            }
+        case .nextChapter:
+            // Next chapter button — only present when the video has chapters
+            if !vm.chapters.isEmpty {
+                Button {
+                    vm.skipToNextChapter()
+                } label: {
+                    Image(systemName: AppSymbol.nextChapter)
+                        .font(.system(size: barIconGlyphSize * controlScale))
+                        .foregroundStyle(
+                            vm.hasNextChapter && !vm.isLoading
+                                ? DesignTokens.Overlay.onMediaText
+                                : DesignTokens.Overlay.onMediaText(opacity: 0.3)
+                        )
+                        .frame(
+                            minWidth: DesignTokens.Layout.minTapTarget,
+                            minHeight: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!vm.hasNextChapter || vm.isLoading)
+                .accessibilityLabel("Next chapter")
+                .accessibilityValue(
+                    Text(
+                        vm.chapters
+                            .first(where: {
+                                $0.startTime > (vm.currentChapter?.startTime ?? vm.currentTime)
+                            })?.title ?? "")
+                )
+                .accessibilityIdentifier(AccessibilityID.Player.nextChapterButton)
+            }
+        default:
+            EmptyView()
+        }
     }
 
     // MARK: - Play / Pause
