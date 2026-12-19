@@ -35,10 +35,10 @@
 
 ## 4. Definition of Done
 
-- [ ] PiP-faalpad landt op mini+Home in beide spelers; comment/playlist-acties óf geverifieerd geïmplementeerd óf eerlijk gedocumenteerd als endpoint-blocker.
-- [ ] Fallback-clientlijst op één definitie; overlay-a11y compleet; Settings-zoekdekking getest.
-- [ ] Alternatieve iconen actief in de build (Mono/Midnight kiesbaar na herinstallatie).
-- [ ] CI + alle builds groen; gepusht; iPhone bijgewerkt.
+- [x] PiP-faalpad landt op mini+Home in beide spelers; comment delete/edit + playlist-beschrijving geïmplementeerd uit geverifieerde bronvormen; pin/privacy/cover eerlijk gedocumenteerd als endpoint-blockers met unblock-stappen.
+- [x] Fallback-clientlijst: bewust níét gededupeerd (lijsten verschillen semantisch; WS4 §5); overlay-a11y compleet; Settings-zoekdekking 98/98 getest.
+- [x] Alternatieve iconen actief in de build (`Assets.car` bevat Mono+Midnight; kiesbaar in Instellingen → Interface na herinstallatie).
+- [x] CI groen (1917/308) + alle builds groen; gepusht; iPhone bijgewerkt; versie 1.2.2 (25) in gebouwde app.
 
 ---
 
