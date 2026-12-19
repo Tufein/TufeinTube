@@ -9,18 +9,15 @@ import SmartTubeIOSCore
 // supplied per call so each adapter can keep its own video-id resolution
 // (`(vm.playerInfo?.video ?? video).id` vs. `self.videoId`).
 
-// MARK: - Comments API gap (API-blocked)
+// MARK: - Comment writes (W10 evidence)
 //
-// Verified comment endpoints in this codebase: fetching threads/replies via
-// `/next` continuations, posting top-level comments/replies via
-// `comment/create_comment(_reply)`, and like/dislike via
-// `comment/perform_comment_action` (like=5, dislike=4 only). Editing,
-// deleting own comments and pinning/unpinning comments are NOT sent yet:
-// no verified InnerTube endpoint shape or action type for them exists in
-// this codebase, and the protobuf params must not be invented — capture
-// real WEB/TV traffic + fixtures first. YT-06 captures any server-supplied
-// edit/delete/pin tokens into `Comment` (parser + gated UI only); the
-// action methods below guard on those tokens and otherwise no-op.
+// Delete/edit shapes were verified in public sources (see
+// InnerTubeAPI+Comments.swift): delete replays the server's captured
+// perform-comment-action token, edit replays the captured update params.
+// Pin/unpin still has NO verified public endpoint shape (W10 research:
+// yt-dlp, youtubei.js, limusic, StreamTube and Koda all implement
+// edit/delete/like but none pin), so `pinComment` stays a guarded no-op
+// until a real creator-menu capture proves the shape.
 
 /// Fetches and caches top-level comments for a video.
 @MainActor
@@ -50,6 +47,8 @@ final class CommentsController {
     private(set) var loadingReplyIDs: Set<String> = []
     private(set) var failedReplyIDs: Set<String> = []
     private var likingCommentIDs: Set<String> = []
+    private var deletingCommentIDs: Set<String> = []
+    private var editingCommentIDs: Set<String> = []
     private(set) var isPosting = false
     private(set) var postErrorMessage: String?
 
@@ -105,10 +104,19 @@ final class CommentsController {
     }
 
     private let api: any InnerTubeAPIProtocol
+    /// Server-token write seam; derived from `api` when it conforms
+    /// (the real `InnerTubeAPI` does), injectable for tests. Nil means
+    /// edit/delete cannot be sent and stay guarded no-ops.
+    private let commentWriter: (any CommentWriteAPI)?
     private let logError: (String) -> Void
 
-    init(api: any InnerTubeAPIProtocol, logError: @escaping (String) -> Void = { _ in }) {
+    init(
+        api: any InnerTubeAPIProtocol,
+        commentWriter: (any CommentWriteAPI)? = nil,
+        logError: @escaping (String) -> Void = { _ in }
+    ) {
         self.api = api
+        self.commentWriter = commentWriter ?? (api as? any CommentWriteAPI)
         self.logError = logError
     }
 
@@ -310,45 +318,106 @@ final class CommentsController {
         }
     }
 
-    // MARK: Comment edit/delete/pin (YT-06 safe path — guards only, no send)
-    //
-    // These methods intentionally never call the API yet: the only verified
-    // `comment/perform_comment_action` transport in this codebase covers
-    // like (5) / dislike (4) with locally built protobuf params, and no
-    // edit/delete/pin action type or endpoint shape has been verified from
-    // a server payload. Each method therefore guards on the server token
-    // (and, for edit/delete, ownership) and returns false without issuing a
-    // request or mutating local state — in particular delete performs NO
-    // optimistic removal, since there is no send to roll back from. Once a
-    // real endpoint shape is captured, wire the existing transport here.
+    // MARK: Comment edit/delete/pin (W10: edit/delete send, pin blocked)
 
-    // swiftlint:disable async_without_await
-    /// Deletes an own comment. No-op (false) unless the server supplied a
-    /// delete token for the signed-in user's own comment.
+    /// Deletes an own comment by replaying its captured action token.
+    /// Optimistic: the comment leaves the list/thread at once and is
+    /// restored if the send is refused (Koda CommentThreadController
+    /// pattern). No-op (false, no request, no mutation) without a server
+    /// delete token, ownership, or a write transport.
     func deleteComment(for comment: Comment, videoId: String) async -> Bool {
-        guard comment.canDelete else { return false }
-        logError("deleteComment: server token present but no verified endpoint shape yet (YT-06)")
-        return false
+        guard comment.canDelete, let token = comment.deleteToken, !token.isEmpty,
+            !deletingCommentIDs.contains(comment.id)
+        else { return false }
+        guard let commentWriter else {
+            logError("deleteComment: no comment-write transport available (W10)")
+            return false
+        }
+        let previousComments = comments
+        let previousReplies = repliesByParent
+        let previousExpanded = expandedReplyIDs
+        deletingCommentIDs.insert(comment.id)
+        defer { deletingCommentIDs.remove(comment.id) }
+        comments.removeAll { $0.id == comment.id }
+        repliesByParent.removeValue(forKey: comment.id)
+        for key in Array(repliesByParent.keys) {
+            repliesByParent[key]?.removeAll { $0.id == comment.id }
+        }
+        expandedReplyIDs.remove(comment.id)
+        do {
+            try await commentWriter.deleteComment(actionToken: token)
+            return true
+        } catch {
+            comments = previousComments
+            repliesByParent = previousReplies
+            expandedReplyIDs = previousExpanded
+            logError("deleteComment failed: \(String(describing: error))")
+            return false
+        }
     }
 
-    /// Edits an own comment. No-op (false) unless the server supplied an
-    /// edit token for the signed-in user's own comment and the text is
-    /// non-empty after trimming.
+    /// Edits an own comment by replaying its captured update params
+    /// (top-level vs reply shape chosen by `replyLevel`). The new text is
+    /// applied locally only after the server accepts. No-op (false, no
+    /// request) without a server edit token, ownership, or non-empty text.
     func editComment(for comment: Comment, videoId: String, newText: String) async -> Bool {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard comment.canEdit, !trimmed.isEmpty else { return false }
-        logError("editComment: server token present but no verified endpoint shape yet (YT-06)")
+        guard comment.canEdit, let token = comment.editToken, !trimmed.isEmpty,
+            !editingCommentIDs.contains(comment.id)
+        else { return false }
+        guard let commentWriter else {
+            logError("editComment: no comment-write transport available (W10)")
+            return false
+        }
+        editingCommentIDs.insert(comment.id)
+        defer { editingCommentIDs.remove(comment.id) }
+        do {
+            try await commentWriter.editComment(
+                token: token, isReply: comment.replyLevel > 0, text: trimmed)
+        } catch {
+            logError("editComment failed: \(String(describing: error))")
+            return false
+        }
+        let updated = replacingText(comment, with: trimmed)
+        mutateComment(id: comment.id) { $0 = updated }
+        return true
+    }
+
+    /// Pins (or unpins, when already pinned) a comment. Still blocked:
+    /// W10 research found no public source that sends pin/unpin, so this
+    /// never issues a request and never mutates local state.
+    // swiftlint:disable:next async_without_await
+    func pinComment(for comment: Comment, videoId: String) async -> Bool {
+        guard comment.canPin else { return false }
+        logError("pinComment: no verified endpoint shape in public sources (W10) — not sent")
         return false
     }
 
-    /// Pins (or unpins, when already pinned) a comment. No-op (false) unless
-    /// the server supplied the corresponding pin/unpin token.
-    func pinComment(for comment: Comment, videoId: String) async -> Bool {
-        guard comment.canPin else { return false }
-        logError("pinComment: server token present but no verified endpoint shape yet (YT-06)")
-        return false
+    /// Copy of `comment` with new text (`Comment.text` is immutable).
+    private func replacingText(_ comment: Comment, with newText: String) -> Comment {
+        Comment(
+            id: comment.id,
+            author: comment.author,
+            authorAvatarURL: comment.authorAvatarURL,
+            text: newText,
+            likeCount: comment.likeCount,
+            publishedTime: comment.publishedTime,
+            isLiked: comment.isLiked,
+            isDisliked: comment.isDisliked,
+            replyCount: comment.replyCount,
+            replyLevel: comment.replyLevel,
+            replyToken: comment.replyToken,
+            replyParams: comment.replyParams,
+            isPinned: comment.isPinned,
+            isHearted: comment.isHearted,
+            isCreator: comment.isCreator,
+            isOwn: comment.isOwn,
+            editToken: comment.editToken,
+            deleteToken: comment.deleteToken,
+            pinToken: comment.pinToken,
+            unpinToken: comment.unpinToken
+        )
     }
-    // swiftlint:enable async_without_await
 
     private func findComment(id: String) -> Comment? {
         if let match = comments.first(where: { $0.id == id }) { return match }

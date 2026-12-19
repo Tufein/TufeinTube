@@ -143,6 +143,79 @@ extension InnerTubeAPI {
             "setCommentDisliked commentId=\(commentId, privacy: .public) disliked=\(disliked, privacy: .public)")
     }
 
+    // MARK: Comment writes with server-issued tokens (W10 verified shapes)
+    //
+    // Delete replays the server-issued `performCommentActionEndpoint` action
+    // token verbatim in `actions` (Koda CommentParsers/CommentThreads,
+    // limusic comment_write.rs delete_of, youtubei.js
+    // PerformCommentActionEndpoint.buildRequest); edit replays the server's
+    // update-dialog params to `comment/update_comment(_reply)`
+    // (limusic EDIT_SHAPES, StreamTube YouTubeWeb.editComment, YMusicV4
+    // yt/comment/edit). No protobuf is built locally for either. Pin has no
+    // such verified shape in any public source found — it stays unsent.
+
+    /// Deletes an own comment by replaying its captured action token.
+    /// A 404 means the comment is already gone, which is the goal state
+    /// (limusic endpoints.rs a_delete_succeeds_on_a_404), so it succeeds.
+    public func deleteComment(actionToken: String) async throws {
+        guard !actionToken.isEmpty else {
+            throw APIError.unavailable("YouTube refused the comment delete (no action token).")
+        }
+        var body = makeBody(client: tvClientContext)
+        body["actions"] = [actionToken]
+        let data: [String: Any]
+        do {
+            data = try await postTV(endpoint: "comment/perform_comment_action", body: body)
+        } catch APIError.httpError(let code) where code == 404 {
+            tubeLog.notice("deleteComment: already gone (404) — treated as deleted")
+            return
+        }
+        try Self.checkCommentWriteAccepted(data, kind: "delete")
+        tubeLog.notice("deleteComment: sent captured action token")
+    }
+
+    /// Edits a comment by replaying its captured update params: top-level
+    /// comments post `{updateCommentParams, commentText}` to
+    /// `comment/update_comment`; replies post `{updateReplyParams,
+    /// replyText}` to `comment/update_comment_reply`.
+    public func editComment(token: String, isReply: Bool, text: String) async throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty, !trimmed.isEmpty else {
+            throw APIError.unavailable("Enter an edited comment first.")
+        }
+        var body = makeBody(client: tvClientContext)
+        let endpoint: String
+        if isReply {
+            body["updateReplyParams"] = token
+            body["replyText"] = trimmed
+            endpoint = "comment/update_comment_reply"
+        } else {
+            body["updateCommentParams"] = token
+            body["commentText"] = trimmed
+            endpoint = "comment/update_comment"
+        }
+        let data = try await postTV(endpoint: endpoint, body: body)
+        try Self.checkCommentWriteAccepted(data, kind: isReply ? "edit_reply" : "edit")
+        tubeLog.notice(
+            "editComment endpoint=\(endpoint, privacy: .public) chars=\(trimmed.count, privacy: .public)")
+    }
+
+    /// Write-answer verdict (limusic answer_verdict / StreamTube
+    /// checkAccepted): a top-level `error`, or a present-but-not-succeeded
+    /// status in `actionResults[0]`/`actionResult`, is a refusal; an answer
+    /// with no status (a delete's `removeCommentAction` answer) is accepted.
+    nonisolated static func checkCommentWriteAccepted(_ data: [String: Any], kind: String) throws {
+        if data["error"] != nil {
+            throw APIError.unavailable("YouTube refused the comment \(kind).")
+        }
+        let status =
+            ((data["actionResults"] as? [[String: Any]])?.first?["status"] as? String)
+            ?? ((data["actionResult"] as? [String: Any])?["status"] as? String)
+        if let status, status != "STATUS_SUCCEEDED" {
+            throw APIError.unavailable("YouTube refused the comment \(kind) (\(status)).")
+        }
+    }
+
     private func performCommentAction(
         videoId: String, commentId: String, actionType: Int, undo: Bool
     ) async throws {
@@ -639,7 +712,8 @@ extension InnerTubeAPI {
                         cep["actionMenu"], cep["menu"], cep["menuEndpoint"],
                         properties?["actionMenu"], properties?["menu"], properties?["menuEndpoint"],
                         surface, toolbarSurface,
-                    ])
+                    ],
+                    isReplyEdit: replyLevel > 0)
 
                 comments.append(
                     Comment(
@@ -718,11 +792,15 @@ extension InnerTubeAPI {
                     // YT-06: plain token fields, `…Endpoint` values, and
                     // classified items inside `actionMenu`/`menuEndpoint`/
                     // `menu` subtrees; absent by default.
+                    // Legacy walk does not track reply level, so reply-edit
+                    // params are not captured here (isReplyEdit == false):
+                    // a reply token must never be sent as a top-level edit.
                     let tokens = parseCommentActionTokens(
                         sources: [cr],
                         menuSources: [
                             cr["actionMenu"], cr["menuEndpoint"], cr["menu"], cr["menuRenderer"],
-                        ])
+                        ],
+                        isReplyEdit: false)
                     comments.append(
                         Comment(
                             id: id,
@@ -763,18 +841,29 @@ extension InnerTubeAPI {
     /// YT-06 token resolution for one comment; see the capture note in
     /// `parseComments`. Returns only non-empty server-supplied tokens.
     private func parseCommentActionTokens(
-        sources: [[String: Any]?], menuSources: [Any?]
+        sources: [[String: Any]?], menuSources: [Any?], isReplyEdit: Bool
     ) -> CommentActionTokens {
-        // MARK: YT-06 action-token capture (parser only — no send path yet)
+        // MARK: YT-06/W10 action-token capture
         //
-        // YouTube *may* attach edit/delete/pin action tokens to a comment's
-        // action menu. We capture them defensively so gated UI can appear,
-        // but there is no verified endpoint shape for sending them in this
-        // codebase (the only verified `comment/perform_comment_action`
-        // action types are like=5 / dislike=4, built locally), so tokens are
-        // never transmitted here. Only non-empty strings are kept; unknown
-        // shapes are ignored and every token defaults to nil.
-        let editTokenKeys = ["editToken", "editCommentToken", "editParams", "editCommentParams"]
+        // Verified shapes (W10): a Delete menu item's confirm button carries
+        // a `performCommentActionEndpoint` token (`action`/`actions[0]`),
+        // replayed verbatim to `comment/perform_comment_action`; an Edit
+        // menu item opens an update dialog whose submit endpoint carries
+        // `updateCommentParams` (top-level) or `updateReplyParams` (reply).
+        // Pin/unpin capture stays defensive only — no verified send shape
+        // exists in public sources, so pin tokens are never transmitted.
+        // Only non-empty strings are kept; unknown shapes are ignored.
+        // Edit-kind gating: a reply's params must never be captured as a
+        // top-level edit token (and vice versa), so the update-params key
+        // is chosen by the comment's reply level.
+        let editTokenKeys: [String] =
+            isReplyEdit
+            ? ["updateReplyParams", "editToken", "editCommentToken", "editParams", "editCommentParams"]
+            : ["updateCommentParams", "editToken", "editCommentToken", "editParams", "editCommentParams"]
+        let editEndpointFragments: [String] =
+            isReplyEdit
+            ? ["updatecommentreplyendpoint", "editcommentendpoint", "editendpoint", "editcommand"]
+            : ["updatecommentendpoint", "editcommentendpoint", "editendpoint", "editcommand"]
         let deleteTokenKeys = ["deleteToken", "deleteCommentToken", "deleteParams", "deleteCommentParams"]
         let pinTokenKeys = ["pinToken", "pinCommentToken", "pinParams", "pinCommentParams"]
         let unpinTokenKeys = ["unpinToken", "unpinCommentToken", "unpinParams", "unpinCommentParams"]
@@ -820,6 +909,32 @@ extension InnerTubeAPI {
             guard let value else { return nil }
             if let found = nonEmptyToken(value) { return found }
             return deepToken(value, keys: keys + genericTokenKeys)
+        }
+
+        /// The `performCommentActionEndpoint` token under a labelled menu
+        /// item: its `action` string, else the first `actions` entry
+        /// (limusic action_token / youtubei.js PerformCommentActionEndpoint).
+        func performActionToken(in object: Any?, depth: Int = 0) -> String? {
+            guard depth < 16, let object else { return nil }
+            if let dict = object as? [String: Any] {
+                for (key, value) in dict where key.lowercased() == "performcommentactionendpoint" {
+                    guard let endpoint = value as? [String: Any] else { continue }
+                    if let found = nonEmptyToken(endpoint["action"]) { return found }
+                    if let actions = endpoint["actions"] as? [Any] {
+                        for action in actions {
+                            if let found = nonEmptyToken(action) { return found }
+                        }
+                    }
+                }
+                for value in dict.values {
+                    if let found = performActionToken(in: value, depth: depth + 1) { return found }
+                }
+            } else if let array = object as? [Any] {
+                for item in array {
+                    if let found = performActionToken(in: item, depth: depth + 1) { return found }
+                }
+            }
+            return nil
         }
 
         /// Finds e.g. `editCommentEndpoint` / `editCommand` fields (any casing,
@@ -883,7 +998,7 @@ extension InnerTubeAPI {
                     }
                     if result.edit == nil,
                         let found = endpointFieldToken(
-                            [dict], fragments: ["editcommentendpoint", "editendpoint", "editcommand"],
+                            [dict], fragments: editEndpointFragments,
                             keys: editTokenKeys)
                     {
                         result.edit = found
@@ -899,13 +1014,19 @@ extension InnerTubeAPI {
                     if let label = menuItemLabel(dict) {
                         let lower = label.lowercased()
                         if lower.contains("unpin"), result.unpin == nil {
-                            result.unpin = deepToken(dict, keys: unpinTokenKeys + genericTokenKeys)
+                            result.unpin =
+                                performActionToken(in: dict)
+                                ?? deepToken(dict, keys: unpinTokenKeys + genericTokenKeys)
                         } else if lower.contains("pin"), result.pin == nil {
-                            result.pin = deepToken(dict, keys: pinTokenKeys + genericTokenKeys)
+                            result.pin =
+                                performActionToken(in: dict)
+                                ?? deepToken(dict, keys: pinTokenKeys + genericTokenKeys)
                         } else if lower.contains("edit"), result.edit == nil {
                             result.edit = deepToken(dict, keys: editTokenKeys + genericTokenKeys)
                         } else if lower.contains("delete"), result.delete == nil {
-                            result.delete = deepToken(dict, keys: deleteTokenKeys + genericTokenKeys)
+                            result.delete =
+                                performActionToken(in: dict)
+                                ?? deepToken(dict, keys: deleteTokenKeys + genericTokenKeys)
                         }
                     }
                     for value in dict.values { walk(value, depth: depth + 1) }
@@ -939,7 +1060,7 @@ extension InnerTubeAPI {
             }
             if edit == nil {
                 edit = endpointFieldToken(
-                    sources, fragments: ["editcommentendpoint", "editendpoint", "editcommand"],
+                    sources, fragments: editEndpointFragments,
                     keys: editTokenKeys)
             }
             if delete == nil {
@@ -981,3 +1102,21 @@ private struct CommentActionTokens {
     var pin: String?
     var unpin: String?
 }
+
+// MARK: - CommentWriteAPI (W10)
+
+/// Server-token comment writes (delete/edit) behind a narrow seam so
+/// `CommentsController` can gate and roll back without depending on the
+/// concrete transport. Defined here rather than in `InnerTubeAPIProtocol`
+/// to stay inside this task's file ownership; fold into that protocol when
+/// the integrator next touches it. Pin is deliberately absent: no verified
+/// public endpoint shape for it was found (W10 research).
+public protocol CommentWriteAPI: AnyObject, Sendable {
+    /// Replays a captured `performCommentActionEndpoint` delete token.
+    func deleteComment(actionToken: String) async throws
+    /// Replays captured update params (`comment/update_comment` for a
+    /// top-level comment, `comment/update_comment_reply` for a reply).
+    func editComment(token: String, isReply: Bool, text: String) async throws
+}
+
+extension InnerTubeAPI: CommentWriteAPI {}

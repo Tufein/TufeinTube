@@ -956,13 +956,20 @@ private extension TOSWatchPageView {
     @ViewBuilder
     func commentThread(_ comment: Comment, vm: TOSPlayerViewModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            // W10: only Delete is wired here (trivial local callback).
+            // Edit needs an edit composer + a11y IDs (outside this task's
+            // files) and Pin has no verified endpoint shape, so those menu
+            // items stay inert until follow-up wiring lands.
             CommentRowView(
                 comment: comment,
                 onToggleLike: authService.isSignedIn
                     ? { vm.toggleCommentLike(for: comment.id) } : nil,
                 onToggleDislike: authService.isSignedIn
                     ? { vm.toggleCommentDislike(for: comment.id) } : nil,
-                isLikeUpdating: vm.comments.isLiking(comment.id)
+                isLikeUpdating: vm.comments.isLiking(comment.id),
+                onDeleteComment: authService.isSignedIn && comment.canDelete
+                    ? { Task { _ = await vm.comments.deleteComment(for: comment, videoId: vm.videoId) } }
+                    : nil
             )
             if authService.isSignedIn {
                 Button {
@@ -1050,7 +1057,10 @@ private extension TOSWatchPageView {
                                     ? { vm.toggleCommentLike(for: reply.id) } : nil,
                                 onToggleDislike: authService.isSignedIn
                                     ? { vm.toggleCommentDislike(for: reply.id) } : nil,
-                                isLikeUpdating: vm.comments.isLiking(reply.id)
+                                isLikeUpdating: vm.comments.isLiking(reply.id),
+                                onDeleteComment: authService.isSignedIn && reply.canDelete
+                                    ? { Task { _ = await vm.comments.deleteComment(for: reply, videoId: vm.videoId) } }
+                                    : nil
                             )
                             if authService.isSignedIn {
                                 Button {
