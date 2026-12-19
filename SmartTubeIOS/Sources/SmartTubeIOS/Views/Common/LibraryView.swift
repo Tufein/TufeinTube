@@ -50,6 +50,7 @@ public struct LibraryView: View {
         case history = "History"
         case liked = "Liked"
         case playlists = "Playlists"
+        case bookmarks = "Bookmarks"
         case rss = "RSS Feeds"
         case downloads = "Downloads"
 
@@ -57,7 +58,7 @@ public struct LibraryView: View {
         // Downloads saves to Photos library — not supported on tvOS, and compiled out of
         // App Store builds (guideline 5.2.3). Exclude the chip by hiding it from allCases.
         static var allCases: [LibrarySection] {
-            [.subscriptions, .history, .liked, .playlists, .rss]
+            [.subscriptions, .history, .liked, .playlists, .bookmarks, .rss]
         }
         #endif
 
@@ -68,6 +69,7 @@ public struct LibraryView: View {
             case .history: return .history
             case .liked: return .history  // not used — LikedVideosContent loads LL directly
             case .playlists: return .playlists
+            case .bookmarks: return .history  // not used — Bookmarks renders its own view
             case .rss: return .history  // not used — RSS renders its own view
             case .downloads: return .history  // not used — DownloadsView renders its own content
             }
@@ -258,7 +260,10 @@ public struct LibraryView: View {
             NetworkStatusBanner(monitor: networkMonitor)
 
             Group {
-                if selectedSection == .rss {
+                if selectedSection == .bookmarks {
+                    // Account-free: reachable signed-out, unlike Playlists below.
+                    LibraryBookmarksContent()
+                } else if selectedSection == .rss {
                     RSSFeedsView()
                 } else if selectedSection == .downloads {
                     downloadsContent
@@ -376,7 +381,7 @@ public struct LibraryView: View {
             }
         }
         .onChange(of: selectedSection) { _, section in
-            guard section != .rss && section != .downloads && section != .liked else { return }
+            guard section != .rss && section != .downloads && section != .liked && section != .bookmarks else { return }
             let target = currentBrowseSection
             guard browseVM.currentSection != target else { return }
             browseVM.error = nil
@@ -417,7 +422,10 @@ public struct LibraryView: View {
         .onAppear {
             networkMonitor.start()
             browseVM.setSettingsProvider(store)
-            guard selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked else { return }
+            guard
+                selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked
+                    && selectedSection != .bookmarks
+            else { return }
             let target = currentBrowseSection
             if browseVM.currentSection != target {
                 browseVM.error = nil
@@ -478,7 +486,9 @@ extension LibraryView {
     /// the normal retry path; with content on screen the retry preserves it
     /// until the fetch succeeds (refresh: false).
     private func retryMainLoadAfterReconnect() {
-        guard selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked
+        guard
+            selectedSection != .rss && selectedSection != .downloads && selectedSection != .liked
+                && selectedSection != .bookmarks
         else { return }
         let canRetry = !browseVM.isLoading && (browseVM.error != nil || browseVM.videoGroups.isEmpty)
         guard
@@ -682,5 +692,592 @@ private struct LikedVideosContent: View {
             }
         }
         .task { vm.load(playlistId: "LL") }
+    }
+}
+
+// MARK: - LibraryBookmarksContent (W12)
+//
+// Account-free section: LibreTube-style bookmarks of any remote playlist by
+// URL/ID, plus NewPipe-style guest-local playlists. Bookmarked remote
+// playlists open in the existing `PlaylistView`; guest-local playlists hold
+// only video IDs, so they render in `LocalPlaylistDetailView` below instead
+// of `PlaylistView` (whose view model always performs a `VL…` browse fetch
+// against the account API). No account call is made for local playlists.
+
+private struct LibraryBookmarksContent: View {
+    @Environment(\.innerTubeAPI) private var api
+    @State private var bookmarksStore = PlaylistBookmarksStore.shared
+    @State private var bookmarkInput = ""
+    @State private var bookmarkInputError: String?
+    @State private var newLocalPlaylistTitle = ""
+    @State private var selectedBookmark: PlaylistBookmark?
+    @State private var selectedLocalPlaylist: LocalPlaylist?
+    @State private var renamingLocalPlaylist: LocalPlaylist?
+    @State private var renameText = ""
+    @State private var pendingLocalDeletion: LocalPlaylist?
+    @State private var metadataFetchesInFlight: Set<String> = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+                bookmarkSection
+                localPlaylistsSection
+            }
+            .padding(.horizontal, DesignTokens.Spacing.lg)
+            .padding(.vertical, DesignTokens.Spacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("library.bookmarks.section")
+        .navigationDestination(item: $selectedBookmark) { bookmark in
+            PlaylistView(
+                playlistId: bookmark.playlistId,
+                playlistTitle: bookmark.title ?? bookmark.playlistId,
+                api: api
+            )
+        }
+        .navigationDestination(item: $selectedLocalPlaylist) { playlist in
+            LocalPlaylistDetailView(store: bookmarksStore, playlistId: playlist.id)
+        }
+        .alert(
+            "Rename Playlist",
+            isPresented: Binding(
+                get: { renamingLocalPlaylist != nil },
+                set: { if !$0 { renamingLocalPlaylist = nil } }
+            )
+        ) {
+            TextField("Playlist Name", text: $renameText)
+            Button("Save") { applyRename() }
+            Button("Cancel", role: .cancel) { renamingLocalPlaylist = nil }
+        }
+        .alert(
+            "Delete Playlist?",
+            isPresented: Binding(
+                get: { pendingLocalDeletion != nil },
+                set: { if !$0 { pendingLocalDeletion = nil } }
+            ),
+            presenting: pendingLocalDeletion
+        ) { playlist in
+            Button("Delete", role: .destructive) {
+                bookmarksStore.deleteLocalPlaylist(id: playlist.id)
+                pendingLocalDeletion = nil
+            }
+            Button("Cancel", role: .cancel) { pendingLocalDeletion = nil }
+        } message: { playlist in
+            Text(String(format: String(localized: "\"%@\" will be deleted.", bundle: .module), playlist.title))
+        }
+        // Best-effort metadata (title/cover) for bookmarks lacking it; re-runs
+        // when the bookmarked ID set changes, never loops on metadata writes.
+        .task(id: bookmarksStore.bookmarks.map(\.playlistId).joined(separator: ",")) {
+            await fetchMissingBookmarkMetadata()
+        }
+    }
+
+    // MARK: - Bookmarks
+
+    private var bookmarkSection: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            Text("Bookmarked Playlists", bundle: .module)
+                .font(DesignTokens.Typography.headline)
+                .accessibilityIdentifier("library.bookmarks.title")
+            Text("Save any playlist by URL or ID — no account needed.", bundle: .module)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                TextField("Playlist URL or ID", text: $bookmarkInput)
+                    .textFieldStyle(.roundedBorder)
+                    #if os(iOS)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                    #endif
+                    .onSubmit { addBookmarkFromInput() }
+                    .accessibilityLabel(Text("Playlist URL or ID", bundle: .module))
+                    .accessibilityIdentifier("library.bookmarks.addField")
+                Button("Add") { addBookmarkFromInput() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isBlank(bookmarkInput))
+                    .accessibilityIdentifier("library.bookmarks.addButton")
+            }
+            if let bookmarkInputError {
+                Text(bookmarkInputError)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("library.bookmarks.addError")
+            }
+
+            if bookmarksStore.bookmarks.isEmpty {
+                Text("No bookmarks yet", bundle: .module)
+                    .font(DesignTokens.Typography.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, DesignTokens.Spacing.sm)
+                    .accessibilityIdentifier("library.bookmarks.emptyState")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(bookmarksStore.bookmarks) { bookmark in
+                        bookmarkRow(bookmark)
+                        Divider()
+                    }
+                }
+                .accessibilityIdentifier("library.bookmarks.list")
+            }
+        }
+    }
+
+    private func bookmarkRow(_ bookmark: PlaylistBookmark) -> some View {
+        HStack(spacing: DesignTokens.Spacing.md) {
+            Button {
+                selectedBookmark = bookmark
+            } label: {
+                HStack(spacing: DesignTokens.Spacing.md) {
+                    bookmarkThumbnail(bookmark)
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
+                        Text(bookmark.title ?? bookmark.playlistId)
+                            .font(DesignTokens.Typography.subheadlineSemibold)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(bookmark.playlistId)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: DesignTokens.Spacing.sm)
+                    Image(systemName: "chevron.right")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                Text(bookmark.title ?? bookmark.playlistId)
+            )
+            .accessibilityIdentifier("library.bookmarks.row.\(bookmark.playlistId)")
+            .contextMenu {
+                Button(role: .destructive) {
+                    bookmarksStore.removeBookmark(bookmark.playlistId)
+                } label: {
+                    Label("Remove Bookmark", systemImage: "trash")
+                }
+            }
+
+            // Explicit button so removal never depends on swipe/context menus
+            // (tvOS has no swipe actions).
+            Button(role: .destructive) {
+                bookmarksStore.removeBookmark(bookmark.playlistId)
+            } label: {
+                Image(systemName: "trash")
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Remove bookmark", bundle: .module))
+            .accessibilityIdentifier("library.bookmarks.remove.\(bookmark.playlistId)")
+        }
+        .padding(.vertical, DesignTokens.Spacing.sm)
+        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+    }
+
+    @ViewBuilder
+    private func bookmarkThumbnail(_ bookmark: PlaylistBookmark) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
+                .fill(Color.secondary.opacity(0.15))
+            if let thumbnailURL = bookmark.thumbnailURL {
+                ThumbnailFillView(primaryURL: thumbnailURL)
+            } else {
+                Image(systemName: "list.bullet")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(width: 96, height: 54)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Local playlists
+
+    private var localPlaylistsSection: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            Text("Local Playlists", bundle: .module)
+                .font(DesignTokens.Typography.headline)
+                .accessibilityIdentifier("library.localPlaylists.title")
+            Text(
+                "Playlists stored only on this device. Add videos by URL or ID from the playlist page.", bundle: .module
+            )
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                TextField("New local playlist name", text: $newLocalPlaylistTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { createLocalPlaylistFromInput() }
+                    .accessibilityLabel(Text("New local playlist name", bundle: .module))
+                    .accessibilityIdentifier("library.localPlaylists.createField")
+                Button("Create") { createLocalPlaylistFromInput() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isBlank(newLocalPlaylistTitle))
+                    .accessibilityIdentifier("library.localPlaylists.createButton")
+            }
+
+            if bookmarksStore.localPlaylists.isEmpty {
+                Text("No local playlists yet", bundle: .module)
+                    .font(DesignTokens.Typography.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, DesignTokens.Spacing.sm)
+                    .accessibilityIdentifier("library.localPlaylists.emptyState")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(bookmarksStore.localPlaylists) { playlist in
+                        localPlaylistRow(playlist)
+                        Divider()
+                    }
+                }
+                .accessibilityIdentifier("library.localPlaylists.list")
+            }
+        }
+    }
+
+    private func localPlaylistRow(_ playlist: LocalPlaylist) -> some View {
+        HStack(spacing: DesignTokens.Spacing.md) {
+            Button {
+                selectedLocalPlaylist = playlist
+            } label: {
+                HStack(spacing: DesignTokens.Spacing.md) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
+                            .fill(Color.secondary.opacity(0.15))
+                        Image(systemName: "list.bullet")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(width: 96, height: 54)
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.xxs) {
+                        Text(playlist.title)
+                            .font(DesignTokens.Typography.subheadlineSemibold)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(
+                            "\(playlist.videoIds.count) video\(playlist.videoIds.count == 1 ? "" : "s")",
+                            bundle: .module
+                        )
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: DesignTokens.Spacing.sm)
+                    Image(systemName: "chevron.right")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                Text(playlist.title)
+            )
+            .accessibilityIdentifier("library.localPlaylists.row.\(playlist.id.uuidString)")
+            .contextMenu {
+                localPlaylistMenuActions(playlist)
+            }
+
+            Menu {
+                localPlaylistMenuActions(playlist)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Manage playlist", bundle: .module))
+            .accessibilityIdentifier("library.localPlaylists.manage.\(playlist.id.uuidString)")
+        }
+        .padding(.vertical, DesignTokens.Spacing.sm)
+        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+    }
+
+    @ViewBuilder
+    private func localPlaylistMenuActions(_ playlist: LocalPlaylist) -> some View {
+        Button {
+            renameText = playlist.title
+            renamingLocalPlaylist = playlist
+        } label: {
+            Label("Rename Playlist", systemImage: "pencil")
+        }
+        Button(role: .destructive) {
+            pendingLocalDeletion = playlist
+        } label: {
+            Label("Delete Playlist", systemImage: "trash")
+        }
+    }
+
+    // MARK: - Actions
+
+    private func addBookmarkFromInput() {
+        guard let playlistId = YouTubeLinkHandler.playlistID(from: bookmarkInput) else {
+            bookmarkInputError = "Enter a valid YouTube playlist URL or ID."
+            return
+        }
+        bookmarkInputError = nil
+        bookmarkInput = ""
+        // Deduped by the store; metadata loads via the `.task(id:)` above.
+        bookmarksStore.addBookmark(playlistId: playlistId)
+    }
+
+    private func createLocalPlaylistFromInput() {
+        guard let playlist = bookmarksStore.createLocalPlaylist(title: newLocalPlaylistTitle) else { return }
+        newLocalPlaylistTitle = ""
+        selectedLocalPlaylist = playlist
+    }
+
+    private func applyRename() {
+        guard let playlist = renamingLocalPlaylist else { return }
+        bookmarksStore.renameLocalPlaylist(id: playlist.id, title: renameText)
+        renamingLocalPlaylist = nil
+    }
+
+    private func isBlank(_ value: String) -> Bool {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // MARK: - Bookmark metadata (best-effort)
+
+    private func fetchMissingBookmarkMetadata() async {
+        for bookmark in bookmarksStore.bookmarks
+        where bookmark.title == nil || bookmark.thumbnailURL == nil {
+            await fetchBookmarkMetadata(playlistId: bookmark.playlistId)
+        }
+    }
+
+    private func fetchBookmarkMetadata(playlistId: String) async {
+        guard !metadataFetchesInFlight.contains(playlistId) else { return }
+        metadataFetchesInFlight.insert(playlistId)
+        defer { metadataFetchesInFlight.remove(playlistId) }
+        guard let group = try? await api.fetchPlaylistVideos(playlistId: playlistId) else { return }
+        let coverURL = group.playlistDetails?.thumbnailURL ?? group.videos.first?.thumbnailURL
+        bookmarksStore.updateBookmarkMetadata(
+            playlistId: playlistId,
+            title: group.playlistDetails?.title,
+            thumbnailURL: coverURL
+        )
+    }
+}
+
+// MARK: - LocalPlaylistDetailView (W12)
+
+/// Simple local-only playlist page for guest-local playlists. Videos are
+/// known only by ID, so rows show the ID as title and the standard
+/// `hqdefault` thumbnail; tapping plays through the shared queue/player
+/// routing exactly like `PlaylistView` rows. Removal uses an explicit
+/// button (plus context menu) so it works on tvOS.
+private struct LocalPlaylistDetailView: View {
+    let store: PlaylistBookmarksStore
+    let playlistId: UUID
+
+    @Environment(\.innerTubeAPI) private var api
+    @State private var newVideoInput = ""
+    @State private var addVideoError: String?
+    @State private var selectedVideo: Video?
+    #if os(iOS)
+    @Environment(PlayerRouter.self) private var playerRouter
+    #endif
+
+    private var playlist: LocalPlaylist? {
+        store.localPlaylist(id: playlistId)
+    }
+
+    private var videos: [Video] {
+        guard let playlist else { return [] }
+        return playlist.videoIds.enumerated().map { index, videoId in
+            videoStub(videoId: videoId, index: index)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let playlist {
+                content(playlist: playlist)
+            } else {
+                Text("This playlist no longer exists.", bundle: .module)
+                    .font(DesignTokens.Typography.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .navigationTitle(playlist?.title ?? "Local Playlist")
+        #if !os(iOS)
+        .navigationDestination(item: $selectedVideo) { video in
+            PlayerView(video: video, api: api)
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private func content(playlist: LocalPlaylist) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
+                addVideoSection
+
+                if videos.isEmpty {
+                    Text("No videos yet. Add one above by URL or ID.", bundle: .module)
+                        .font(DesignTokens.Typography.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, DesignTokens.Spacing.sm)
+                        .accessibilityIdentifier("library.localPlaylist.emptyState")
+                } else {
+                    Button {
+                        openVideo(at: 0)
+                    } label: {
+                        Label("Play All", systemImage: "play.fill")
+                            .font(DesignTokens.Typography.buttonLabel)
+                            .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("library.localPlaylist.playAllButton")
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(videos.enumerated()), id: \.offset) { index, video in
+                            videoRow(video: video, index: index)
+                            Divider()
+                        }
+                    }
+                    .accessibilityIdentifier("library.localPlaylist.list")
+                }
+            }
+            .padding(.horizontal, DesignTokens.Spacing.lg)
+            .padding(.vertical, DesignTokens.Spacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("library.localPlaylist.feed")
+    }
+
+    private var addVideoSection: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                TextField("Video URL or ID", text: $newVideoInput)
+                    .textFieldStyle(.roundedBorder)
+                    #if os(iOS)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                    #endif
+                    .onSubmit { addVideoFromInput() }
+                    .accessibilityLabel(Text("Video URL or ID", bundle: .module))
+                    .accessibilityIdentifier("library.localPlaylist.addField")
+                Button("Add") { addVideoFromInput() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newVideoInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("library.localPlaylist.addButton")
+            }
+            if let addVideoError {
+                Text(addVideoError)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("library.localPlaylist.addError")
+            }
+        }
+    }
+
+    private func videoRow(video: Video, index: Int) -> some View {
+        HStack(spacing: DesignTokens.Spacing.md) {
+            Button {
+                openVideo(at: index)
+            } label: {
+                HStack(spacing: DesignTokens.Spacing.md) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous)
+                            .fill(Color.secondary.opacity(0.15))
+                        if let thumbnailURL = video.thumbnailURL {
+                            ThumbnailFillView(primaryURL: thumbnailURL)
+                        }
+                    }
+                    .frame(width: 96, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail, style: .continuous))
+                    .accessibilityHidden(true)
+                    Text(video.title)
+                        .font(DesignTokens.Typography.subheadlineSemibold)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: DesignTokens.Spacing.sm)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(video.title))
+            .accessibilityIdentifier("library.localPlaylist.row.\(video.id)")
+            .contextMenu {
+                Button(role: .destructive) {
+                    store.removeVideo(video.id, from: playlistId)
+                } label: {
+                    Label("Remove from Playlist", systemImage: "trash")
+                }
+            }
+
+            Button(role: .destructive) {
+                store.removeVideo(video.id, from: playlistId)
+            } label: {
+                Image(systemName: "trash")
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Remove from playlist", bundle: .module))
+            .accessibilityIdentifier("library.localPlaylist.remove.\(video.id)")
+        }
+        .padding(.vertical, DesignTokens.Spacing.sm)
+        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+    }
+
+    private func videoStub(videoId: String, index: Int) -> Video {
+        var video = Video(
+            id: videoId,
+            title: videoId,
+            channelTitle: "",
+            playlistId: "local-\(playlistId.uuidString)",
+            playlistIndex: index
+        )
+        video.thumbnailURL = video.highQualityThumbnailURL
+        return video
+    }
+
+    private func addVideoFromInput() {
+        guard let videoId = YouTubeLinkHandler.videoID(from: newVideoInput) else {
+            addVideoError = "Enter a valid YouTube video URL or ID."
+            return
+        }
+        guard !store.contains(videoId, inLocalPlaylist: playlistId) else {
+            addVideoError = "That video is already in this playlist."
+            return
+        }
+        addVideoError = nil
+        newVideoInput = ""
+        store.addVideo(videoId, to: playlistId)
+    }
+
+    private func openVideo(at index: Int) {
+        let captured = videos
+        guard captured.indices.contains(index) else { return }
+        Task { @MainActor in
+            await CurrentQueueStore.shared.replaceAll(with: captured)
+            let toPlay = await CurrentQueueStore.shared.videoAt(index: index) ?? captured[index]
+            #if os(iOS)
+            playerRouter.open(video: toPlay, api: api)
+            #else
+            selectedVideo = toPlay
+            #endif
+        }
     }
 }

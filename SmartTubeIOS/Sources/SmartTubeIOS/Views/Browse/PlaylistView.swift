@@ -38,6 +38,7 @@ public struct PlaylistView: View {
     @State private var showClearQueueConfirm = false
     @State private var isSavingQueue = false
     @State private var isReordering = false
+    @State private var bookmarksStore = PlaylistBookmarksStore.shared
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
@@ -50,6 +51,40 @@ public struct PlaylistView: View {
 
     private var canManagePlaylist: Bool {
         auth.isSignedIn && vm.canReorder
+    }
+
+    /// Bookmarking is for remote playlists only: the synthetic play queue,
+    /// system playlists (Watch Later/Liked), and guest-local playlist UUIDs
+    /// (rendered by `LocalPlaylistDetailView`, never here) are excluded.
+    private var showsBookmarkToggle: Bool {
+        !playlistId.isEmpty
+            && playlistId != CurrentQueueStore.playlistID
+            && playlistId != "WL"
+            && playlistId != "LL"
+            && UUID(uuidString: playlistId) == nil
+    }
+
+    private var bookmarkToggleButton: some View {
+        let isBookmarked = bookmarksStore.isBookmarked(playlistId)
+        return Button {
+            // Prefer the fetched header title; fall back to the title this
+            // view was opened with, and finally to no title (ID-only bookmark).
+            let fetchedTitle = vm.details?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let openedTitle =
+                playlistTitle.isEmpty || playlistTitle == playlistId
+                ? nil
+                : playlistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (fetchedTitle?.isEmpty == false ? fetchedTitle : openedTitle)
+            bookmarksStore.toggleBookmark(playlistId, title: title)
+        } label: {
+            Label(
+                isBookmarked ? "Bookmarked" : "Bookmark",
+                systemImage: isBookmarked ? "bookmark.fill" : "bookmark"
+            )
+        }
+        .accessibilityAddTraits(isBookmarked ? .isSelected : [])
+        .accessibilityLabel(Text(isBookmarked ? "Remove bookmark" : "Bookmark playlist"))
+        .accessibilityIdentifier("playlistView.bookmarkButton")
     }
 
     private var displayDescription: String? {
@@ -75,6 +110,13 @@ public struct PlaylistView: View {
         }
         .navigationTitle(playlistTitle)
         .toolbar {
+            if showsBookmarkToggle {
+                #if os(macOS)
+                ToolbarItem(placement: .automatic) { bookmarkToggleButton }
+                #else
+                ToolbarItem(placement: .topBarTrailing) { bookmarkToggleButton }
+                #endif
+            }
             if canEditOrder && vm.videos.count > 1 {
                 #if os(macOS)
                 ToolbarItem(placement: .automatic) { reorderToggleButton }
