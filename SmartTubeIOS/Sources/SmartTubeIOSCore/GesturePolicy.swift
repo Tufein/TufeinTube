@@ -546,3 +546,94 @@ public enum PopupStartDecision: Equatable, Sendable {
         return .startPiP
     }
 }
+
+// MARK: - Popup release → go Home (W9)
+//
+// Pure composition on top of `PopupStartDecision` (unchanged): a successful
+// swipe-down release — PiP pop-up started, or mini fallback shown — yields
+// exactly one go-Home navigation; anything else yields none. "Exactly once
+// by construction": the action is a single enum value whose navigating cases
+// carry one `.goHome` (see `homeNavigation`), never a list or count, and
+// re-evaluating the same input always yields that same value. The consumer
+// still evaluates once per physical release and acts on the value once.
+//
+// Intended consumer wiring (roadmap §1):
+//
+// - TOS: the swipe-down release handler (`SwipeDownToMiniModifier.onEnded`
+//   via `TOSPlayerView`'s `swipeDownToMini`) evaluates the W7 intent on
+//   `.ended`, builds a `PopupStartInput` from the prepared controller /
+//   settings / item, then calls `PopupReleaseAction.evaluateRelease` once.
+//   `.openPopupThenGoHome` starts the existing prepared controller
+//   (`TOSPlayerViewModel+PictureInPicture`), `minimize()`s to mini, then
+//   posts the single Home navigation (shared `PopupHomeNavigator`, existing
+//   `smartTubeOpenSection` Home route). `.miniFallbackThenGoHome` logs the
+//   reason in one line, `minimize()`s, then the same single navigation.
+// - AVPlayer: the release handler in `PlayerView+Lifecycle` /
+//   `PlayerView+TopBar` does the same, starting
+//   `pipController.startPictureInPicture()` on `.openPopupThenGoHome`.
+// - `.none`: spring back only — no state change, no navigation. The tracking
+//   phase never evaluates this policy, restore/close paths never evaluate
+//   it, and Shorts (top-zone dismiss) does not route through it, so none of
+//   those can navigate Home.
+
+/// Navigation half of a popup release: at most one `.goHome` per release.
+public enum PopupHomeNavigation: Equatable, Sendable {
+    case none
+    case goHome
+}
+
+/// What a granted swipe-down release must do next, go-Home included. Both
+/// navigating cases mean "show the pop-up/mini, then select the Home tab
+/// once"; `.none` means spring back with no navigation.
+public enum PopupReleaseAction: Equatable, Sendable {
+    /// No pop-up, no mini, no navigation (intent was not `.dismiss`).
+    case none
+    /// Start the PiP pop-up, minimize to mini, then go Home once.
+    case openPopupThenGoHome
+    /// PiP cannot start: minimize to mini (logging `reason` once), then go
+    /// Home once.
+    case miniFallbackThenGoHome(reason: PopupStartFallbackReason)
+
+    /// Maps an existing pop-up decision onto its release action: both
+    /// `.startPiP` and every `.fallBackToMini(reason:)` navigate Home
+    /// exactly once; `.none` never navigates.
+    public init(decision: PopupStartDecision) {
+        switch decision {
+        case .none:
+            self = .none
+        case .startPiP:
+            self = .openPopupThenGoHome
+        case .fallBackToMini(let reason):
+            self = .miniFallbackThenGoHome(reason: reason)
+        }
+    }
+
+    /// The pure release decision for one swipe-down release: W8's
+    /// `PopupStartDecision.evaluate` composed with the go-Home mapping.
+    public static func evaluateRelease(_ input: PopupStartInput) -> PopupReleaseAction {
+        PopupReleaseAction(decision: PopupStartDecision.evaluate(input))
+    }
+
+    /// The single navigation this action performs: `.goHome` for both
+    /// navigating cases, `.none` otherwise.
+    public var homeNavigation: PopupHomeNavigation {
+        switch self {
+        case .none:
+            return .none
+        case .openPopupThenGoHome, .miniFallbackThenGoHome:
+            return .goHome
+        }
+    }
+
+    /// Whether acting on this release selects the Home tab (once).
+    public var navigatesHome: Bool {
+        homeNavigation == .goHome
+    }
+}
+
+extension PopupStartDecision {
+    /// This decision as a release action (see `PopupReleaseAction`).
+    public var releaseAction: PopupReleaseAction {
+        PopupReleaseAction(decision: self)
+    }
+}
