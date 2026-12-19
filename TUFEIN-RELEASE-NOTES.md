@@ -1,5 +1,51 @@
 # TufeinTube — release notes
 
+## V2.0-ronde — Versie 2.0.0 (19 december 2026)
+
+- **Downloads (aan, persoonlijke build):** de downloadfunctie is nu in deze
+  persoonlijke build ingeschakeld — downloaden vanuit speler/kaart, afspelen en
+  verwijderen vanuit Library → Downloads. Dit is uitsluitend een persoonlijke
+  Personal Team-build (geen App Store-build): downloaden is je eigen
+  verantwoordelijkheid; gebruik het alleen voor content waarvoor je de rechten
+  of toestemming hebt. De parkeerplaats voor distributie buiten deze persoonlijke
+  build blijft gelden.
+- **Shorts pop-up:** ook Shorts opent bij een swipe-down in de bovenste zone nu
+  eerst de portrait PiP-pop-up; tikken herstelt inline, sluiten stopt, en
+  mini/dismiss blijft de terugval als PiP niet kan starten.
+- **Shorts-comments:** comments-knop en sheet op Shorts — reacties laden en
+  replies openen (liken waar deze build de knop aanbiedt), en daarna zonder je
+  plek te verliezen terug naar de Short.
+- **Transcript:** transcript-sheet op de watch page met timestamps — zoeken in
+  het transcript en tikken op een regel springt naar dat moment in de video.
+- **Voice search:** microfoonknop in Zoeken — dicteer je zoekopdracht
+  (on-device herkenning waar beschikbaar, eerlijke permissieflow met terugval op
+  typen als toegang geweigerd/beperkt is).
+- **Queue-beheer:** vanuit Library de wachtrij herschikken, items verwijderen,
+  gespeelde items wissen en shufflen; de huidige en komende video's blijven bij
+  "gespeeld wissen" behouden.
+- **Notificatiegeschiedenis:** recente uploadmeldingen terugvinden in
+  Instellingen; tikken opent dezelfde video als de systeemmelding.
+- **Geschiedenis import/export:** lokale kijkgeschiedenis exporteren (JSON/CSV
+  via Diagnostics) en een Google Takeout `watch-history.json` importeren met
+  merge zonder duplicaten.
+- **DeArrow lokaal:** een eigen lokale override (titel/thumbnail, waar de editor
+  die aanbiedt) per video instellen en weer verwijderen — alleen op dit toestel
+  en alleen voor die ene video.
+- **Ondertitelvertaling:** in de caption-picker een vertaalde timedtext-track
+  (`tlang`) kiezen naast de originele track.
+- **Versie:** 2.0.0 (build 27) in de projectinstellingen
+  (`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`); de gebouwde app moet dit
+  tonen in About/Diagnostics en dat wordt vóór tagging in de gebouwde app
+  geverifieerd (zie `docs/how-to/device-smoke-checklist.md` §8).
+- TAALDEKKING: <placeholder voor de integrator — nieuwe V2-keys: EN/NL compleet
+  invullen; overige talen via alternatieve bron (gtx-route). Per taal hier pas
+  resultaat rapporteren als de keys echt geschreven zijn; nooit Engels als
+  nepvertaling in een andere taal zetten.>
+
+---
+
+# TufeinTube — release notes
+
 ## W11-ronde — Laatste versie 1.3.0 (19 december 2026)
 
 - **Shorts pop-up:** ook Shorts opent nu een portrait PiP-pop-up bij swipe-down (mini/dismiss als terugval); paging blijft onaangeroerd.

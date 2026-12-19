@@ -1,6 +1,6 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -10,7 +10,8 @@ the build good. It complements — never replaces — the unit/UI suites
 background tasks, live chat and real ad serving cannot be meaningfully checked in the
 Simulator (no VP9/AV1 decode, no PiP), so anything marked *on device only* below needs
 the physical phone. Background: [TUFEIN-FLUID-ROADMAP.md](../../TUFEIN-FLUID-ROADMAP.md)
-(W3 scope and honest leftovers in §5).
+(W3 scope and honest leftovers in §5). For a build claiming V2.0, also run §8
+below; on older builds mark §8 N-A ("not in this build") rather than failing it.
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
 you saw, video id, account state). Copy the template at the bottom into the
@@ -254,6 +255,271 @@ absence is not a failure.
 - Pass when: this checklist's §3 player-recovery observations are cross-referenced
   from PL-11 run R4, and PL-11 itself is tracked in its own document.
 
+## 8. V2.0 additions — on device only
+
+Run this section only on a build that claims to include the V2.0 integration. If a
+capability below is absent on this build (no Downloads chip, no transcript entry
+point, and so on), mark that sub-item N-A with "not in this build" and note where
+you looked — absence on an older build is not a failure, but absence on the V2.0
+candidate build is. The Shorts PiP block below supersedes the §2e expectation
+that a Shorts top-zone swipe-down simply dismisses: on a V2.0 device build the
+PiP pop-up is attempted first, with dismiss/mini-player as the fallback.
+
+Downloads (personal build, compile-time gated):
+
+- [ ] Gating first: there is no Downloads settings toggle to switch on.
+      `DownloadsView` and the Library Downloads chip are compiled in only under
+      `#if ENABLE_DOWNLOADS`, so on an iPhone/iPad V2.0 candidate the Library
+      should show a **Downloads** chip (on tvOS its absence is expected). If the
+      chip is missing on the phone, record "not compiled in" — do not hunt for a
+      setting. Note the app version/build from *Before you start*: the built app
+      must show 2.0.0 (27) for this release.
+- [ ] Pick a short video you have the rights/permission to test-download (note
+      the video id; use your own or freely reusable test content for the smoke
+      run where possible). Start the download from the player more-menu
+      ("Download to Gallery") or a video card's context menu. Allow the Photos
+      permission prompt if iOS shows one (a download saves to Photos and to the
+      in-app store). Expected: "Downloading…" while active, then a clean
+      completion with the action enabled again — no stuck spinner.
+- [ ] Open **Library → Downloads**: the row appears with title, channel,
+      duration, file size and download date. Turn Airplane Mode on (optional but
+      proves the point) and tap the row: the video plays from the local file.
+- [ ] Storage/delete: note the file size shown, swipe the row and confirm the
+      Delete alert. Expected: the confirmation copy says the video is removed
+      from the device and can be re-downloaded from the player; the row
+      disappears and is still gone after relaunching the app (the in-app
+      MP4 + manifest record are removed together). If a separate Photos-library
+      copy is still visible in Photos, note that separately — it alone is not a
+      failure of the in-app delete.
+- Logs to check: capture device logs (see [device-logs.md](device-logs.md)) and
+  filter for `[download]` (category Download). Success should show a completion
+  line (e.g. `download complete bytes=…` / saved-to-Photos) and
+  `[download] registered in DownloadStore <videoId>`; a Photos denial should
+  name the Settings → Privacy & Security → Photos path. Copy the exact line(s)
+  into your notes.
+- Pass when: the Downloads chip is present on iOS, a short video downloads and
+  plays from Downloads (offline if tested), and swipe-delete persists across
+  relaunch.
+
+Shorts PiP pop-up + restore — on device only:
+
+- [ ] Open the Shorts feed and let a Short play full-screen. Swipe down starting
+      in the top zone, released past the same threshold as §2 (at least 90pt, or
+      a fast flick at or above 800pt/s): a **portrait** PiP pop-up appears first
+      and the Short keeps playing in it — no frozen frame, no landscape window,
+      no double audio.
+- [ ] Restore: tap the pop-up (or its restore/fullscreen button if PiP controls
+      are showing): playback returns inline in the full-screen Shorts player.
+      Paging up/down to neighbouring Shorts still works exactly once per swipe.
+- [ ] Close, on a separate attempt: swipe down into the pop-up again, then close
+      it with the pop-up's ✕: playback stops with no orphan audio (record the
+      actual behaviour if this build stops differently).
+- [ ] Fallback: on the Simulator (PiP unsupported there), on an older OS/device
+      without PiP, or any attempt where PiP cannot start, the top-zone swipe-down
+      must fall back cleanly — dismiss/mini-player per this build — without
+      crashing or freezing, and paging below the top zone must still page instead
+      of dismissing (cross-reference §2e).
+- Logs to check: filter for `[pip]` (Shorts lines carry a `vmN` tag). Expect
+  `swipe-down pop-up attempt started=…`, then `willStart` / `didStart` on
+  success and `restore — webview returned inline` on restore; a fallback must be
+  explained by a `[pip]` line (e.g. `swipe-down pop-up unavailable … falling back`
+  or `failedToStart…`). Copy the exact line(s) into your notes.
+- Pass when: the portrait pop-up starts on device, tapping restores the Short
+  inline, closing stops cleanly, and any fallback is explained by a `[pip]` log
+  line.
+
+Shorts comments (capability-phrased):
+
+- [ ] Open the Shorts feed with a Short playing and tap the comments control
+      this build offers on the Shorts overlay (note the icon/label you used). A
+      comments **sheet opens** over the Shorts player.
+- [ ] Load: the first page of comments loads (author, text, relative time), or
+      an honest empty/error state with Retry appears for a comment-less or
+      failing load — no endless spinner. Scroll the sheet.
+- [ ] Replies: on a comment that has replies, open its replies thread: replies
+      load (and more replies load if this build offers that) and the thread can
+      be collapsed again.
+- [ ] Like: only if this build offers a like control in the Shorts comments
+      sheet — tap it and confirm the like state/count toggles (and toggles back
+      where supported). If no like control is offered, record "read/replies only
+      on this build": that is a Pass for the read capability, not a failure. Do
+      not expect posting a new comment from the Shorts sheet unless this build
+      offers a composer there; if it does, note the account state used.
+- [ ] Dismiss the sheet (✕ or scrim tap): you return to the same Short in the
+      feed, paging still works, and nothing has crashed or lost your place.
+- Pass when: the sheet opens and dismisses cleanly, comments and replies load,
+  the feed/playback is intact afterwards, and liking (where offered) behaves.
+
+Transcript (watch page):
+
+- [ ] Open a video that has captions on the watch page (note the video id,
+      player path — TOS or AVPlayer — and caption language). Open the transcript
+      entry point this build offers (note where you found it).
+- [ ] The sheet shows caption text as timestamped lines and scrolls without
+      freezing on a longer video; the current line follows playback if this
+      build highlights it.
+- [ ] Search: type a word you can see in the transcript. Expected: matching
+      lines are found/highlighted (or the sheet jumps to matches, per this
+      build); clearing the search restores the full transcript.
+- [ ] Tap a timestamped line well ahead of (and then well behind) the current
+      position: playback seeks to approximately that moment — note the actual
+      position reached, allowing for embed tolerance — and keeps playing.
+- [ ] Negative case: on a video without captions (or where the transcript is
+      unavailable for that stream), an honest empty/unavailable state shows and
+      the video itself keeps playing.
+- Logs: no specific marker is prescribed here — if a transcript/timedtext load
+  failure line appears in the log while testing a failure above, copy it into
+  your notes; the UI result is the primary evidence for this sub-item.
+- Pass when: the transcript opens with timestamps, search finds lines, tapping
+  a line seeks, and missing captions degrade gracefully.
+
+Voice search:
+
+- [ ] Granted path: open **Search**, tap the microphone button and allow the
+      Speech Recognition and Microphone prompts when iOS asks (note which
+      prompts you saw). Dictate a short query (e.g. a channel name): interim
+      text streams into the search field while listening, and on stop/final
+      result the search runs once with that text and shows relevant results.
+      Leaving Search must stop the microphone (no stuck "listening" glyph).
+- [ ] Denied path: turn Microphone and/or Speech Recognition off for TufeinTube
+      in iOS Settings → Privacy & Security, return to Search and tap the mic
+      button again. Expected: the "Voice Search Unavailable" alert explains that
+      access is off/restricted and points at Settings (or typing instead), the
+      microphone is not left running, and typed search still works. Re-enable
+      the permissions afterwards if the rest of your run needs them.
+- Logs to check: filter by category `VoiceSearch`. Success should show
+  `Dictation started (onDevice: …)`, and a failure after dictation started
+  should show `Dictation failed: …`. A pure permission denial may show no log
+  line at all — the alert above is the primary evidence there. Copy any exact
+  line(s) you see into your notes.
+- Pass when: dictation fills and runs the search when permitted, and denial
+  produces the honest alert with typed search unaffected.
+
+Queue management:
+
+- [ ] Set up a queue of at least 3–4 videos (Play Next / Start Radio / queue
+      actions), then play into the middle of it so there are played items before
+      the current one. Open **Library → Current Queue → Manage Queue** (the
+      manage button on the Current Queue row). Expected: the sheet lists the
+      queue in order with the current video marked "Now Playing".
+- [ ] Move: use a row's up/down buttons to move an item. Expected: the order
+      changes immediately, the end buttons are disabled at the top/bottom, and
+      the new order persists after dismissing and reopening the sheet.
+- [ ] Remove: swipe-to-remove one non-current item (iOS). Expected: it
+      disappears, the count drops by one, and the current video is unaffected.
+- [ ] Clear played: tap **Clear Played** and confirm the alert. Expected: only
+      the videos before the current one are removed; the current and upcoming
+      videos remain, in order. (If nothing from the queue is playing, the button
+      should be disabled — note that instead of forcing it.)
+- [ ] Shuffle: note the order, tap **Shuffle Queue** (needs at least 2 items).
+      Expected: every item is still present exactly once (repeat once if a
+      3–4-item shuffle coincidentally looks unchanged) and playback of the
+      current video is not interrupted.
+- Pass when: move, remove, clear-played and shuffle all persist, the count stays
+  correct after dismissing, and the current/upcoming items survive clear-played.
+
+Notification history:
+
+- [ ] Prerequisite: at least one upload notification recorded on this device
+      (see §1). If Notification History is empty because nothing was recorded,
+      mark N-A with that reason instead of waiting in a loop.
+- [ ] Open **Settings → Notification History** (note the section where you found
+      it). Expected: recent entries are listed newest-first with title, channel
+      and relative time; unread entries are visually marked.
+- [ ] Tap an entry: the app opens that exact video — the same result as tapping
+      the system notification itself — and the entry is marked read (unread
+      mark gone when you return/reopen the list).
+- [ ] Remove one entry (swipe or its remove action) and confirm it disappears
+      while the others remain. Only after the tap test above, optionally use
+      **Clear All** and confirm the empty "No Notification History" state.
+- Pass when: recorded notifications are listed, tapping opens the right video
+  and marks it read, and removal/clear behave as described.
+
+History export file sanity:
+
+- [ ] Make sure local history is non-empty (watch a video first if needed; note
+      the entry count shown in the History tab). Open **Settings → Diagnostics**
+      and export as JSON, saving the file via the file exporter.
+- [ ] Open the saved JSON outside the app (Files/quick look): it is valid JSON
+      with the local-only scope (`local-watch-history-only`), a `count` matching
+      the entries, newest first, and per entry at least videoId, title,
+      channelTitle, watchedAt and the derived youtube.com/watch URL. It must
+      contain no tokens, passwords, cookies or authorization headers, and it
+      covers only this device's local history — not server/account history.
+- [ ] Export as CSV the same way: a header row plus one row per entry, and
+      commas/quotes inside a title do not break the columns (check against an
+      entry whose title contains a comma if one is available; otherwise note
+      that). With cleared/empty local history the export buttons should be
+      disabled/unavailable rather than producing an empty file silently.
+- Pass when: both files save cleanly and survive a basic content sanity check
+  outside the app.
+
+Takeout import (tiny sample file):
+
+- [ ] Prepare the sample *before* the on-device session: a tiny
+      `watch-history.json` in real Google Takeout shape with exactly two
+      entries — one video already in this device's local history and one new
+      video never watched on this device. Use the field names from a real
+      Takeout export rather than inventing a schema, and note both video ids.
+- [ ] Find the import action this build offers for watch history in
+      Diagnostics/About (note the exact label and place you found it — do not
+      confuse it with "Import Settings") and pick the sample file.
+- [ ] Expected: the import reports success (a count/message if this build shows
+      one) and the History tab gains **exactly one** net new entry — the new
+      video appears once, the duplicate is not duplicated — ordered sensibly by
+      watch date, and still present after relaunching the app.
+- [ ] Optional failure sanity: pick a malformed/wrong-type file instead.
+      Expected: an honest import-failed error, the existing history unchanged,
+      and no crash.
+- Pass when: the tiny sample merges with no duplicates and persists; a bad file
+  (if tested) is rejected cleanly.
+
+DeArrow local override (apply/remove):
+
+- [ ] Pick a test video and find the local DeArrow override action this build
+      offers on its card/watch page (note the menu/label where you found it). If
+      no such action exists on this build, mark N-A ("not in this build") and
+      say where you looked — community DeArrow on/off in Settings is a separate
+      control and is not this test.
+- [ ] Apply: set a custom local title for that one video (and a custom local
+      thumbnail only if this build's editor offers one), then save/apply.
+      Expected: that video now shows the custom title on the card/watch surface
+      where you applied it, and other videos are unchanged.
+- [ ] Persistence: navigate away and back (and relaunch if time permits): the
+      override is still applied to that video id only.
+- [ ] Remove: use the remove/clear local override action for the same video.
+      Expected: the original (or community DeArrow, per the Settings state)
+      title returns, other videos are still unchanged, and the removal persists
+      after relaunch. The override is local to this device — nothing should
+      claim it was published anywhere.
+- Pass when: apply and remove both work, stick across relaunch, and affect only
+  the one video.
+
+Translated captions:
+
+- [ ] Pick a video whose caption tracks offer translations (note the video id)
+      and reach a player surface with this build's own caption picker; record
+      the player path (AVPlayer vs TOS embed — TOS native caption menus are
+      YouTube's own and are not this test).
+- [ ] Open the caption picker and choose a **translated track** in a different
+      language from the original (e.g. original English → a Dutch/German
+      variant, listed via timedtext `tlang`). Expected: the translated track
+      shows as selected, captions render in the chosen language (spot-check
+      that the lines differ in meaning from the original where you can judge),
+      and playback continues uninterrupted.
+- [ ] Switch to another translated track, then back to the original track, then
+      Off: the selection changes each time, Off removes the captions, and the
+      choice is still shown selected when you reopen the picker in the same
+      viewing session.
+- [ ] If the first video offers no translated variants, that alone is not a
+      failure — try a second captioned video before marking N-A, and record the
+      ids tried.
+- Logs: if a selected translated track shows no captions, copy any
+  caption/timedtext error line from the log into your notes; the on-screen
+  result is the primary evidence for this sub-item.
+- Pass when: a translated track can be picked, renders in that language, and
+  switching back/off behaves as described.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -273,5 +539,16 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 5. Watch action bar + VoiceOver           | Pass/Fail/N-A    |                                          |
 | 6. W4-only items (Radio/Focus) — expected | N-A until W4     | present or absent on this build?             |
 | 7. PL-11 cross-reference                  | recorded in tos-ad-measurement.md | link/date of entry |
+| 8a. Downloads (personal build)            | Pass/Fail/N-A    | video id, Photos prompt?, size shown, `[download]` line |
+| 8b. Shorts PiP pop-up + restore           | Pass/Fail/N-A    | portrait? restore? close? `[pip]` fallback reason if any |
+| 8c. Shorts comments                       | Pass/Fail/N-A    | sheet found where, replies?, like offered? |
+| 8d. Transcript (search + tap-to-seek)      | Pass/Fail/N-A    | video id, player path, actual seek position |
+| 8e. Voice search (granted + denied)       | Pass/Fail/N-A    | prompts seen, denied alert?, `VoiceSearch` log line |
+| 8f. Queue management                      | Pass/Fail/N-A    | move/remove/clear-played/shuffle each persisted? |
+| 8g. Notification history                  | Pass/Fail/N-A    | tap opened right video? marked read? |
+| 8h. History export (JSON/CSV sanity)      | Pass/Fail/N-A    | file opened outside app? count/scope match? |
+| 8i. Takeout import (tiny sample)          | Pass/Fail/N-A    | net +1 entry? no duplicates? malformed rejected? |
+| 8j. DeArrow local override                | Pass/Fail/N-A    | applied/removed, persisted, single video only? |
+| 8k. Translated captions                   | Pass/Fail/N-A    | original → translated track picked, renders? |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>

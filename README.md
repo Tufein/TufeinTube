@@ -56,6 +56,14 @@ not on the App Store or TestFlight.
   Simulator cannot run PiP, so there the mini-player fallback (with Home return) is
   the expected result (see
   [`docs/how-to/device-smoke-checklist.md`](docs/how-to/device-smoke-checklist.md))
+- Shorts PiP pop-up: a swipe-down starting in the top zone of a playing Short
+  opens a portrait Picture-in-Picture pop-up first; tapping the pop-up restores
+  the Short inline, and paging between Shorts is unchanged. Where PiP cannot
+  start, the previous dismiss/mini-player fallback applies. Portrait PiP still
+  needs on-device verification — the Simulator cannot run PiP.
+- Transcript viewer on the watch page, where captions are available for the
+  video: timestamped caption lines in a sheet you can search, and tapping a
+  line seeks playback to that moment.
 - Orientation lock on iPhone, captions/subtitles, multi-track audio selection, and Now
   Playing metadata; iPad shows a two-column watch page in regular width / Stage Manager
 - SponsorBlock undo/report parity across TOS, AVPlayer and Shorts, with hidden-toast
@@ -81,6 +89,9 @@ not on the App Store or TestFlight.
   polls by continuation with backoff and hides cleanly when unavailable
 - Smart Queue: Start Radio and Play Next build a queue from related videos; Feed
   Focus modes (All / No Shorts / No Live / Calm) filter Home and subscriptions
+- Voice search: microphone button in Search dictates the query (on-device
+  speech recognition where supported), with an honest permission-denied
+  fallback to typing
 - Faster cold start (non-critical launch work deferred until first active), cached
   feed display lists, and token-consistent surfaces across browse, player, settings,
   channel and playlist screens
@@ -111,9 +122,12 @@ not on the App Store or TestFlight.
 - Safari Web Extension and Share Extension
 - Optional iCloud sync (off by default; requires iCloud capability configuration and a
   paid developer account)
-- **Downloads are not available in normal TufeinTube builds.** The source contains
-  download code behind `#if ENABLE_DOWNLOADS`, but `ENABLE_DOWNLOADS` is not enabled in
-  the project or build settings, so the Downloads UI is not compiled in.
+- **Downloads (personal builds, your responsibility):** downloads are compiled
+  in for this personal build (`ENABLE_DOWNLOADS` on for the SmartTube target) —
+  download from the player or a video card, play from Library → Downloads, and
+  swipe to delete. This is a personal Xcode / Personal Team build, not an App
+  Store build: only download content you have the rights or permission for, and
+  you are responsible for how you use the feature.
 
 ### Known limitations
 - **TOS embed limits:** YouTube's IFrame player controls quality/ABR, native
