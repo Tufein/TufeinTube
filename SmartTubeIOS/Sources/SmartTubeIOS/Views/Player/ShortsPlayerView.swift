@@ -117,7 +117,8 @@ public struct ShortsPlayerView: View {
                 #if os(iOS)
                 // W7 top-zone drag observer: records where a pan started and
                 // its translation/velocity, so a strong downward drag from
-                // the top zone can dismiss instead of paging (see
+                // the top zone can claim the release instead of paging (W11:
+                // PiP pop-up first, W7 dismiss as fallback; see
                 // ShortsSwipeDownDismissPolicy). Passthrough like the paging
                 // overlay below and registered first, so its began/changed
                 // callbacks arm the state before the paging recognizer acts,
@@ -146,8 +147,8 @@ public struct ShortsPlayerView: View {
                             startY: startY, translationY: ty, translationX: tx,
                             velocityY: vy, containerHeight: UIScreen.main.bounds.height)
                         {
-                            topZoneDismissLatched = true
-                            dismissShortsPlayer()
+                            // W11: PiP pop-up first, W7 dismiss as fallback.
+                            handleTopZoneSwipeDownRelease()
                         }
                     },
                     onCancelled: {}
@@ -173,10 +174,11 @@ public struct ShortsPlayerView: View {
                         }
                     },
                     onSwipeDown: {
-                        // W7: a downward drag that started in the top zone and
-                        // reached the dismiss threshold — or was latched by
-                        // the top-zone observer at lift-off — dismisses via
-                        // the back-button path instead of paging. Everything
+                        // W7/W11: a downward drag that started in the top zone
+                        // and reached the threshold — or was latched by the
+                        // top-zone observer at lift-off — claims the release
+                        // instead of paging: PiP pop-up first, back-button
+                        // dismiss as fallback. Everything
                         // else (including sub-threshold top-zone drags) falls
                         // through to legacy previous / load-more-at-start.
                         // The latch is kept (not cleared here) so the
@@ -197,8 +199,10 @@ public struct ShortsPlayerView: View {
                                     containerHeight: UIScreen.main.bounds.height)
                             } ?? false
                         if latched || topZoneShouldDismiss {
-                            topZoneDismissLatched = true
-                            dismissShortsPlayer()
+                            // W11: try the portrait PiP pop-up first; the
+                            // existing dismiss runs only when PiP cannot
+                            // start now (see handleTopZoneSwipeDownRelease).
+                            handleTopZoneSwipeDownRelease()
                             return
                         }
                         if let prev = ShortsNavigation.targetIndex(
@@ -399,7 +403,17 @@ public struct ShortsPlayerView: View {
                 switch phase {
                 case .background:
                     isInBackground = true
+                    #if os(iOS)
+                    // W11: a live PiP pop-up owns playback while backgrounded;
+                    // the background pause must not freeze the floating window.
+                    // (handleForeground then no-ops: wasPlayingBeforeSuspend
+                    // was never set.)
+                    if !vm.isShortsPiPActiveOrStarting {
+                        vm.handleBackground()
+                    }
+                    #else
                     vm.handleBackground()
+                    #endif
                 case .active:
                     isInBackground = false
                     vm.handleForeground()

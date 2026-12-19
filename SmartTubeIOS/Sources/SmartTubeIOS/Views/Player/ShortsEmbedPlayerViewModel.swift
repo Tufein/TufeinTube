@@ -179,6 +179,27 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     /// (ShortsEmbedPlayerViewModel+WebBridge.swift, Task 5).
     var embedFrameInfo: WKFrameInfo?
 
+    #if os(iOS)
+    /// W11 PiP pop-up controller for THIS (active) VM's web view — created
+    /// lazily by `shortsPiPControllerIfNeeded()`. Never created for a standby
+    /// VM (ADR-0008): `startShortsPiPPopup()` refuses standby before touching
+    /// it. See `ShortsPiPController.swift` for the transplant pattern.
+    var shortsPiPController: ShortsPiPController?
+    /// Mirrors the AVKit controller's active state for the view layer (scene
+    /// lifecycle must not pause/resume underneath a live PiP window).
+    var isShortsPiPActive: Bool = false
+    #endif
+
+    /// True while a Shorts PiP pop-up is active or its single start attempt is
+    /// in flight. Always false off-iOS (no AVKit video-call PiP there).
+    var isShortsPiPActiveOrStarting: Bool {
+        #if os(iOS)
+        return shortsPiPController?.isActiveOrStarting ?? false
+        #else
+        return false
+        #endif
+    }
+
     // MARK: - Init
 
     init(
@@ -202,14 +223,15 @@ final class ShortsEmbedPlayerViewModel: NSObject {
         // video player when the user taps play — mirrors TOSPlayerViewModel.swift:206-209.
         config.allowsInlineMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
-        // PL-08 PiP limitation (remaining work is device-blocked): TOS enables PiP
-        // because it ships a JS PiP bridge + AVKit reparenting fallback; the Shorts
-        // embed has neither, and `playerControlsHiderJS` hides the iframe's native
-        // <video> controls, so flipping this flag alone exposes no working PiP entry
-        // point. Reparenting a WKWebView into AVKit's PiP window is the same class of
-        // handoff disabled for Shorts by ADR-0008 (#279 black screen). Pin this to
-        // false explicitly rather than relying on OS-version-dependent defaults;
-        // re-enable only together with a real PiP bridge validated on device.
+        // PL-08 PiP limitation: this flag governs HTML5 <video> PiP, which the
+        // Shorts embed never uses (`playerControlsHiderJS` hides the iframe's
+        // native controls and `ShortsEmbedJS` has no PiP enter script or
+        // pipChange reporting). W11's Shorts pop-up is AVKit-only
+        // (`ShortsPiPController` transplants this web view into an AVKit
+        // video-call PiP window, mirroring TOS) and does not need this flag, so
+        // it stays pinned false explicitly rather than relying on OS-version-
+        // dependent defaults. Re-enable only together with a real JS PiP bridge
+        // validated on device.
         config.allowsPictureInPictureMediaPlayback = false
         #endif
 
@@ -575,6 +597,16 @@ final class ShortsEmbedPlayerViewModel: NSObject {
             "(function(){window.__tufeinPrefersMuted=\(flag);var v=document.querySelector('video');if(v){v.muted=\(flag);}var p=document.getElementById('movie_player');if(p){if(\(flag)&&typeof p.mute==='function'){p.mute();}else if(!\(flag)&&typeof p.unMute==='function'){p.unMute();}}return {found: !!v, muted: v?v.muted:null, prefMuted: window.__tufeinPrefersMuted};})();"
         eval(muted ? "setMuted(on)" : "setMuted(off)", js)
     }
+
+    // MARK: - Picture in Picture pop-up (W11, iOS)
+    //
+    // The PiP start/stop/resume methods live in the
+    // `ShortsEmbedPlayerViewModel` extension in `ShortsPiPController.swift`
+    // (mirroring TOS's `TOSPlayerViewModel+PictureInPicture.swift` layout):
+    // top-zone swipe-down release (`ShortsPlayerView`) calls
+    // `startShortsPiPPopup()` first; only a `false` return takes today's W7
+    // dismiss. No JS PiP path exists for Shorts (see the
+    // `allowsPictureInPictureMediaPlayback` note in `init`).
 
     // MARK: - Private helpers
 

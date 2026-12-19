@@ -96,8 +96,47 @@ extension ShortsPlayerView {
     /// fires `vm.stop()` (pause + `saveProgress()`) identically. No new
     /// player instance is created and no standby/prewarm path is touched
     /// (ADR-0008 stays in force).
+    ///
+    /// W11: if a PiP pop-up is currently up, it is stopped first (the close
+    /// path restores the web view inline and stops playback); when PiP was
+    /// never started this is a no-op and the dismiss is exactly as before.
     func dismissShortsPlayer() {
+        #if os(iOS)
+        vm.stopShortsPictureInPictureIfNeeded()
+        #endif
         dismiss()
+    }
+
+    /// Granted top-zone swipe-down release (past the W7 threshold): try the
+    /// W11 PiP pop-up first (`startShortsPiPPopup()`); only when PiP cannot
+    /// start now take the existing W7 dismiss (`dismissShortsPlayer()` —
+    /// back-button semantics, `stop()`/`saveProgress()` via `onDisappear`)
+    /// EXACTLY as before W11. Sub-threshold drags and drags starting outside
+    /// the top zone never reach here (W7 policy unchanged), so paging is
+    /// untouched.
+    ///
+    /// On PiP success the Shorts view STAYS presented underneath the floating
+    /// pop-up (no dismiss, no navigation): that is what lets tap-to-restore
+    /// return the transplanted web view to its Shorts host and resume, and
+    /// what keeps `onDisappear`/`stop()` from firing under a live PiP. The
+    /// drag offset springs back exactly like a cancelled drag. The dismiss
+    /// latch is set either way, so the sibling recognizer callback for the
+    /// same touch cannot resurrect paging (and its second pop-up attempt is
+    /// a no-op via the reducer's already-starting phase).
+    func handleTopZoneSwipeDownRelease() {
+        topZoneDismissLatched = true
+        #if os(iOS)
+        if vm.startShortsPiPPopup() {
+            DesignTokens.Motion.perform(
+                reduceMotion: reduceMotion,
+                animation: .spring(response: 0.3, dampingFraction: 0.7)
+            ) {
+                slideOffset = 0
+            }
+            return
+        }
+        #endif
+        dismissShortsPlayer()
     }
 
     /// Height of the surface the top-zone fraction is measured against.
