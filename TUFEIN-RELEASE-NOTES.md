@@ -1,5 +1,20 @@
 # TufeinTube — release notes
 
+## W12-ronde — Laatste versie-hoofdstuk 2.1.0 (19 december 2026)
+
+- **Live chat versturen:** berichten versturen naar livechat (geverifieerde endpointvorm uit publieke broncode; vereist SAPISID-sessie).
+- **Downloads-plus:** ondertitels als .vtt meedownloaden (“Subtitles · EN” badge), hele playlists in één keer (met annuleerbare voortgang) en audio-only-downloads (.m4a).
+- **Abonnementsgroepen:** organiseer kanalen in benoemde groepen en filter je feed per groep.
+- **Volledige backup:** één zip met instellingen/history/abonnementen/queue/downloads-index, met preview en bevestiging bij herstellen.
+- **Bookmarks & gast-playlists:** playlists bookmarken zonder account en lokale playlists maken.
+- **Zoekregio/-taal:** stel de taal/region voor zoek- en browse-resultaten in.
+- **Aanpasbare spelerknoppen:** AVPlayer-knoppenbalk verbergen/hervolgen naar eigen voorkeur.
+- **Updatecheck:** About → “Check for Updates” vergelijkt met de nieuwste GitHub-release.
+
+---
+
+# TufeinTube — release notes
+
 ## V2.0-ronde — Versie 2.0.0 (19 december 2026)
 
 - **Downloads (aan, persoonlijke build):** de downloadfunctie is nu in deze

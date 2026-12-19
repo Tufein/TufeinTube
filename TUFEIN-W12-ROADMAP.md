@@ -49,3 +49,20 @@
 Zeven agents (één per feature 1–7) + één onderzoeksagent (8), strikte bestandseigenaarschap zoals in W11, daarna `just ci` + alle builds + push + installatie. Versie blijft 2.0.0 tot de integrator een bump naar 2.1.0 doet bij de release.
 
 **Status:** voorstel — uitvoering start na akkoord.
+
+---
+
+## 5. Uitvoeringsstatus W12 (19 december 2026)
+
+Alle acht agents geïntegreerd op `main`; integrator heeft de centraal te registreren AccessibilityIDs bedraad (update-check, search-region, notificatie-/transcript-/DeArrow-/queue-identifiers) en de Settings-zoekindex aangevuld ("Check for Updates", "Search Region & Language", Player Buttons-sectie). i18n voor de nieuwe strings loopt; daarna definitieve poort + v2.1.0-release.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| sub-groups | Kanalgroepen (Core store + Home-chips + beheer-sheet), 12 tests | `f631cb0` |
+| downloads-plus | Ondertitel-.vtt, playlist-downloads (sequentieel, cap 500), audio-only (.m4a) + integrator-triggerknoppen | `1fbc16d` + `59b7f20` |
+| backup-restore | Handgerolde ZIP (CRC/dir-validatie), preview-restore met merge-regels, mediapad-index-only | `0e751a5` + IDs `3aeb623` |
+| playlist-bookmarks | Bookmarks + gast-lokale playlists (Library-sectie, URL→ID-extractie), 26 tests | `8682186` |
+| search-region | `searchRegion`-instelling stuurt hl/gl in web+TV-contexten (default byte-identiek) | `fd304ab` |
+| player-buttons | AVPlayer-knoppen aanpasbaar (9 knoppen, eigen sectie) | `59fe4ee` + registratie `39cf926` |
+| update-check | GitHub-releases-check in About met versievergelijking | `f324f70` + IDs `f232d77` |
+| livechat-send | **Versturen geïmplementeerd** uit 4 publieke bronnen (server-params replay, WEB+SAPISIDHASH); composer bedraad door integrator | `5391b33` + `a5def40` |
