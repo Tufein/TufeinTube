@@ -1,6 +1,70 @@
 import SmartTubeIOSCore
 import SwiftUI
 
+// MARK: - Double-tap-like policy (W15)
+//
+// Pure resolution logic for the double-tap-like gesture, kept free of UIKit
+// views so it is unit-testable. The gesture itself lives in
+// `SwipeGestureOverlay` (window-level double-tap recognizer; the single-tap
+// play/pause recognizer requires it to fail first — see that file and
+// ShortsPlayerView's `onDoubleTap` call site for the latency tradeoff).
+enum ShortsDoubleTapLikePolicy {
+
+    /// Fraction of screen height below which the embed's native HTML5
+    /// controls live (bottom ~12%). Single-tap play/pause already passed
+    /// taps there through to WKWebView while paused (`ShortsPlayerView`
+    /// `onTap`); double-tap-like honors the same zone so scrubbing/play
+    /// presses on the native controls never toggle a like. One definition —
+    /// both call sites read this constant.
+    static let nativeControlsTopFraction: CGFloat = 0.88
+
+    /// Snapshot of everything resolution depends on, gathered at the tap.
+    struct Inputs {
+        /// Tap location Y in window coords (same space as `screenHeight`).
+        let pointY: CGFloat
+        let screenHeight: CGFloat
+        let isPaused: Bool
+        let commentsPresented: Bool
+        let isSignedIn: Bool
+        let currentIndex: Int
+        let videoCount: Int
+    }
+
+    /// The Short a double-tap applies to: always the CURRENT index, and
+    /// only when it is in bounds. There is no target navigation — paging
+    /// remains swipe-only.
+    static func toggleTargetIndex(currentIndex: Int, videoCount: Int) -> Int? {
+        guard videoCount > 0, currentIndex >= 0, currentIndex < videoCount else { return nil }
+        return currentIndex
+    }
+
+    /// Whether a double-tap should toggle like right now:
+    /// - comments sheet presented → its scrim/sheet owns taps (same gate as
+    ///   paging/play-pause, via `ShortsCommentsPresenter`);
+    /// - signed out → no like call and no burst (mirrors the TOS/AVPlayer
+    ///   like rows, which are built only when `authService.isSignedIn`);
+    /// - paused inside the native-controls zone → WKWebView owns the tap;
+    /// - current index out of bounds → nothing to like.
+    static func shouldToggleLike(_ inputs: Inputs) -> Bool {
+        guard ShortsCommentsPresenter.allowsPaging(commentsPresented: inputs.commentsPresented),
+            inputs.isSignedIn,
+            inputs.screenHeight > 0,
+            toggleTargetIndex(currentIndex: inputs.currentIndex, videoCount: inputs.videoCount) != nil
+        else { return false }
+        if inputs.isPaused && inputs.pointY / inputs.screenHeight > nativeControlsTopFraction { return false }
+        return true
+    }
+}
+
+/// One in-flight heart-burst presentation (W15). `liked` is the Short's
+/// like state AFTER the toggle (optimistic), so the burst's filled/outline
+/// treatment reflects the new state immediately.
+struct ShortsLikeBurst: Equatable {
+    let id: UUID
+    let location: CGPoint
+    let liked: Bool
+}
+
 extension ShortsPlayerView {
 
     // MARK: - Always-visible index badge
@@ -201,6 +265,71 @@ extension ShortsPlayerView {
     }
     #endif  // !os(tvOS)
 
+    // MARK: - Double-tap-like heart burst (W15)
+
+    /// Window-level double-tap (from `SwipeGestureOverlay.onDoubleTap`):
+    /// toggles like on the CURRENT Short through the view model's shared
+    /// `LikeDislikeController` wiring (same optimistic/rollback path as the
+    /// TOS watch page), then shows a heart burst at the tap location.
+    /// Resolution (comments/signed-in/native-controls-zone/index bounds) is
+    /// pure policy — see `ShortsDoubleTapLikePolicy`. The extra
+    /// `vm.currentVideoId == videos[target].id` guard keeps a tap landing
+    /// mid-transition from liking a Short the VM has already moved past;
+    /// during the slide animation `currentIndex` and the VM still agree on
+    /// the outgoing Short, so a tap there likes what is on screen.
+    func handleShortsDoubleTap(_ point: CGPoint) {
+        #if os(iOS)
+        let isPaused = vm.playerState == .paused
+        #else
+        let isPaused = false
+        #endif
+        guard
+            ShortsDoubleTapLikePolicy.shouldToggleLike(
+                .init(
+                    pointY: point.y,
+                    screenHeight: shortsContainerHeight,
+                    isPaused: isPaused,
+                    commentsPresented: showCommentsSheet,
+                    isSignedIn: authService.isSignedIn,
+                    currentIndex: currentIndex,
+                    videoCount: videos.count
+                )),
+            let targetIndex = ShortsDoubleTapLikePolicy.toggleTargetIndex(
+                currentIndex: currentIndex, videoCount: videos.count),
+            videos.indices.contains(targetIndex),
+            vm.currentVideoId == videos[targetIndex].id
+        else { return }
+        vm.like()
+        showLikeBurst(location: point, liked: vm.likeStatus == .like)
+    }
+
+    /// Shows the burst and clears it after the animation window. Rapid
+    /// re-taps replace the burst; the id check stops an older clear from
+    /// removing a newer burst. No burst at all under Reduce Motion — the
+    /// like itself still toggles (motion-only affordance).
+    func showLikeBurst(location: CGPoint, liked: Bool) {
+        guard !reduceMotion else { return }
+        let burst = ShortsLikeBurst(id: UUID(), location: location, liked: liked)
+        likeBurst = burst
+        Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            if likeBurst?.id == burst.id { likeBurst = nil }
+        }
+    }
+
+    @ViewBuilder
+    var likeBurstOverlay: some View {
+        if let likeBurst, !reduceMotion {
+            ZStack {
+                Color.clear
+                ShortsLikeBurstView(liked: likeBurst.liked)
+                    .position(x: likeBurst.location.x, y: likeBurst.location.y)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     // MARK: - SponsorBlock toasts (PL-07)
 
     /// Shown independently of `controlsVisible` so an auto-skip's Undo toast and a
@@ -392,4 +521,29 @@ extension ShortsPlayerView {
             }
     }
     #endif
+}
+
+// MARK: - Heart burst view (W15)
+//
+// Simple pop-and-fade at the double-tap location: solid pink heart (the
+// comments "hearted" badge's treatment, PlayerView+AuxViews) when the
+// toggle liked, dimmer white when it unliked. Only ever presented when
+// Reduce Motion is off (the overlay gates on it), so the animation here is
+// unconditional. No haptic: Shorts has no nearby GestureHaptics usage to
+// follow (that helper is the watch-page seek/brightness one).
+private struct ShortsLikeBurstView: View {
+    let liked: Bool
+    @State private var animate = false
+
+    var body: some View {
+        Image(systemName: AppSymbol.heart)
+            .font(.system(size: 72))
+            .foregroundStyle(liked ? Color.pink : Color.white.opacity(0.75))
+            .shadow(color: .black.opacity(0.35), radius: 6)
+            .scaleEffect(animate ? 1.2 : 0.45)
+            .opacity(animate ? 0 : 1)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.55)) { animate = true }
+            }
+    }
 }

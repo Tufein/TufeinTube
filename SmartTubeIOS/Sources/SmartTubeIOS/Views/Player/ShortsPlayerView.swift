@@ -53,6 +53,10 @@ public struct ShortsPlayerView: View {
     /// Video id snapshotted when the comments button is tapped — the sheet
     /// always shows that Short's comments even if playback state moves on.
     @State var commentsSheetVideoId: String?
+    /// W15 double-tap-like heart burst (see ShortsPlayerView+Overlay).
+    /// Non-nil only briefly after a qualifying double-tap, and never set
+    /// under Reduce Motion.
+    @State var likeBurst: ShortsLikeBurst?
     /// True while the app is backgrounded — guards onDisappear from calling stop()
     /// when iOS fires it as a side-effect of backgrounding rather than navigation.
     @State var isInBackground = false
@@ -243,10 +247,16 @@ public struct ShortsPlayerView: View {
                         // passed through to WKWebView when paused so native controls work.
                         // Taps anywhere above that: toggle play/pause regardless of state.
                         let screenH = UIScreen.main.bounds.height
-                        let inNativeControlsArea = point.y / screenH > 0.88
+                        let inNativeControlsArea =
+                            point.y / screenH > ShortsDoubleTapLikePolicy.nativeControlsTopFraction
                         if vm.playerState == .paused && inNativeControlsArea { return }
                         vm.togglePlayPause()
                     },
+                    // W15 double-tap-like: fires INSTEAD of play/pause because
+                    // SwipeGestureOverlay's single tap requires this recognizer
+                    // to fail first — the accepted cost is single-tap latency
+                    // while UIKit waits for the double-tap to fail.
+                    onDoubleTap: { handleShortsDoubleTap($0) },
                     onTwoFingerTap: {},
                     onPanChanged: { dy in
                         guard !isTransitioning,
@@ -317,9 +327,12 @@ public struct ShortsPlayerView: View {
                 #endif
             }
             // Single-tap always toggles play/pause via the UIKit window-level tap
-            // recognizer inside SwipeGestureOverlay (onTap above). WKWebView absorbs
-            // UIKit touches before this SwiftUI view sees them, so .onTapGesture here
-            // would never fire — the window-level path is the only reliable one.
+            // recognizer inside SwipeGestureOverlay (onTap above); W15 adds a
+            // window-level double-tap recognizer there for like (onDoubleTap
+            // above), with the single tap requiring it to fail first. WKWebView
+            // absorbs UIKit touches before this SwiftUI view sees them, so
+            // .onTapGesture here would never fire — the window-level path is
+            // the only reliable one.
             .offset(y: slideOffset)
             // Subtle shrink while a top-zone drag follows the finger;
             // 1 (no scale) when idle or under Reduce Motion.
@@ -368,6 +381,8 @@ public struct ShortsPlayerView: View {
             .overlay {
                 sponsorToastOverlay
             }
+            // W15 heart burst for double-tap-like (Reduce-Motion-gated inside).
+            .overlay { likeBurstOverlay }
             #if !os(tvOS)
             // Comments bottom sheet (V2) — presented exactly like
             // TOSPlayerView's comments overlay: conditional in-hierarchy

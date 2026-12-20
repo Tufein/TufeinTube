@@ -100,6 +100,25 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     var lastLoggedToastSegment: SponsorSegment? = nil
     var lastLoggedNearEndSegment: SponsorSegment? = nil
 
+    // MARK: - Like / Dislike (W15, double-tap-like)
+    //
+    // Backed by the shared LikeDislikeController (PlayerFeatures/) also used by
+    // TOSPlayerViewModel and PlaybackViewModel — optimistic update + rollback
+    // over the proven InnerTubeAPI `like/like` / `like/removelike` TV endpoints.
+    // No new endpoint or request shape is introduced here; this VM previously
+    // had no like path at all, so wiring goes through that controller exactly
+    // as TOSPlayerViewModel.swift:192-195 does. Unlike the single-video VMs,
+    // this instance serves many Shorts in sequence, so `loadShort` resets and
+    // re-seeds the status per Short (see loadShort below).
+
+    /// Seeded per Short from cached `nextInfo.likeStatus` in `loadShort`.
+    let likeDislike: LikeDislikeController
+    var likeStatus: LikeStatus { likeDislike.likeStatus }
+    /// Toggles the like state of the CURRENT Short (the controller flips
+    /// optimistically and rolls back on failure — same semantics as TOS's
+    /// `like()`). No-op while `videoId` is empty (nothing loaded yet).
+    func like() { likeDislike.like(videoId: videoId.isEmpty ? nil : videoId) }
+
     // MARK: - Sleep Timer
     //
     // Mirrors TOSPlayerViewModel.swift:92-101 — the sleep timer calls pause() on
@@ -211,6 +230,10 @@ final class ShortsEmbedPlayerViewModel: NSObject {
         self.api = api
         self.sponsorService = sponsorService
         self.tracker = WatchtimeTracker(api: api)
+        self.likeDislike = LikeDislikeController(
+            api: api,
+            logError: { msg in shortsLog.error("[likeDislike] \(msg)") }
+        )
         self.mutePreferenceStore = mutePreferenceStore
         self.historyStore = historyStore
         ShortsEmbedPlayerViewModel.nextInstanceId += 1
@@ -341,6 +364,25 @@ final class ShortsEmbedPlayerViewModel: NSObject {
         pendingSkipLog = nil
         lastLoggedToastSegment = nil
         lastLoggedNearEndSegment = nil
+        likeDislike.setLikeStatus(.none)
+
+        // Seed the new Short's like status from cached nextInfo — mirrors
+        // TOSPlayerViewModel+WatchHistory.swift's beginWatchtimeTracking()
+        // consume, cache-only (no live fetch): a miss leaves `.none`, which is
+        // safe because like() toggles optimistically from the current value
+        // and rolls back on failure. `consume` is a non-destructive read, so
+        // this does not steal the trackingURLs read transitionWatchHistory
+        // already scheduled above. The still-current guard keeps a slow seed
+        // for an outgoing Short from overwriting its successor's status.
+        let seedVideoId = video.id
+        Task { [weak self] in
+            let cached = await VideoPreloadCache.shared.consume(videoId: seedVideoId)
+            guard let self, self.videoId == seedVideoId, let status = cached.nextInfo?.likeStatus else { return }
+            self.likeDislike.setLikeStatus(status)
+            shortsLog.notice(
+                "[\(self.logTag, privacy: .public)] [likeDislike] seeded likeStatus=\(String(describing: status), privacy: .public) from cached nextInfo"
+            )
+        }
 
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),

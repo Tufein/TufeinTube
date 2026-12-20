@@ -21,10 +21,15 @@ import UIKit
 /// - The `shouldRecognizeSimultaneouslyWith` delegate returns `true` so these
 ///   window-level recognizers don't block WKWebView's own touch handling.
 /// - `require(toFail:)` keeps the tap from firing until a vertical pan is ruled out.
+/// - W15: `tap.require(toFail: doubleTap)` as well — a single tap (Shorts
+///   play/pause) waits for the double-tap recognizer to fail (~300ms system
+///   window), the same arbitration `PlayerSwipeGestureOverlay` uses for
+///   seek-vs-tap. That delay is the documented cost of double-tap-like.
 struct SwipeGestureOverlay: UIViewRepresentable {
     var onSwipeUp: () -> Void
     var onSwipeDown: () -> Void
     var onTap: (CGPoint) -> Void
+    var onDoubleTap: (CGPoint) -> Void = { _ in }
     var onTwoFingerTap: () -> Void = {}
     var onPanChanged: ((CGFloat) -> Void)?
     var onSwipeCancelled: (() -> Void)?
@@ -39,10 +44,20 @@ struct SwipeGestureOverlay: UIViewRepresentable {
         pan.cancelsTouchesInView = false
         pan.delegate = context.coordinator
 
+        let doubleTap = UITapGestureRecognizer(
+            target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.cancelsTouchesInView = false
+        doubleTap.delegate = context.coordinator
+        doubleTap.require(toFail: pan)
+
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
         tap.require(toFail: pan)
+        // W15: single-tap play/pause waits for the double-tap recognizer to
+        // fail first, so a double-tap never also toggles playback.
+        tap.require(toFail: doubleTap)
 
         let twoFingerTap = UITapGestureRecognizer(
             target: context.coordinator,
@@ -51,7 +66,7 @@ struct SwipeGestureOverlay: UIViewRepresentable {
         twoFingerTap.cancelsTouchesInView = false
         twoFingerTap.delegate = context.coordinator
 
-        view.managedGestureRecognizers = [pan, tap, twoFingerTap]
+        view.managedGestureRecognizers = [pan, tap, doubleTap, twoFingerTap]
         return view
     }
 
@@ -94,6 +109,10 @@ struct SwipeGestureOverlay: UIViewRepresentable {
             // location(in: nil) returns window coordinates, same space as
             // UIScreen.main.bounds — used by the caller to distinguish tap zones.
             parent.onTap(gr.location(in: nil))
+        }
+        @MainActor @objc func handleDoubleTap(_ gr: UITapGestureRecognizer) {
+            guard gr.state == .ended else { return }
+            parent.onDoubleTap(gr.location(in: nil))
         }
         @MainActor @objc func handleTwoFingerTap() { parent.onTwoFingerTap() }
     }
