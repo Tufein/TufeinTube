@@ -184,7 +184,7 @@ struct CommentsOverlayView: View {
                     .font(.caption)
                     .buttonStyle(.plain)
                     // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("comment.showOriginalButton.\(comment.id)")
+                    .accessibilityIdentifier(AccessibilityID.Comments.showOriginalButton(comment.id))
                 } else {
                     Button("Translate") {
                         translateComment(comment, controller: controller, videoId: videoId)
@@ -192,7 +192,7 @@ struct CommentsOverlayView: View {
                     .font(.caption)
                     .buttonStyle(.plain)
                     // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("comment.translateButton.\(comment.id)")
+                    .accessibilityIdentifier(AccessibilityID.Comments.translateButton(comment.id))
                     if controller.hasTranslateFailed(comment.id) {
                         Text("Couldn't translate")
                             .font(.caption)

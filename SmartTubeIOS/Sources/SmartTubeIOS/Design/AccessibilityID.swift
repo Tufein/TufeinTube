@@ -831,6 +831,14 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let watchPageLoadMoreError = "tosWatchPage.loadMoreCommentsError"
         public static let watchPageLoadMoreRetryButton = "tosWatchPage.retryLoadMoreComments"
 
+        public static func translateButton(_ commentId: String) -> String {
+            "comment.translateButton.\(commentId)"
+        }
+
+        public static func showOriginalButton(_ commentId: String) -> String {
+            "comment.showOriginalButton.\(commentId)"
+        }
+
         public static func pinnedBadge(_ commentId: String) -> String {
             "comment.badge.pinned.\(commentId)"
         }
