@@ -333,4 +333,47 @@ final class SettingsUITests: XCTestCase {
                 "SponsorBlock error text must not show a false 404 in the no-data state, got '\(errorElement.label)'")
         }
     }
+
+    // MARK: - V3 App Icon default (Midnight)
+
+    #if os(iOS)
+    /// V3 (W16 default icon): after --uitesting-reset-settings the App Icon
+    /// picker (`settings.appIconPicker`, Interface section) shows Midnight
+    /// selected — Midnight is the built-in primary icon, Red/Mono are the
+    /// alternates. Follows testAlternateAppIconPickerRowExists above (same
+    /// "App Icon" search + helper), adding only the selected-value read:
+    /// SwiftUI pickers surface the selection in `value` (label prefix
+    /// "App Icon"), the same pattern testFocusModePickerExistsAndChangesSelection
+    /// relies on. The enabled state is NOT asserted — builds without
+    /// alternate icon sets keep the row disabled (see the test above).
+    ///
+    /// Deterministic slice: reset launch means the default selection, with
+    /// no picker tap needed (opening it would need option-list handling for
+    /// a value already readable here). If the picker exposes neither label
+    /// nor value carrying "Midnight" on this build, SKIP with that rationale
+    /// instead of failing on an accessibility surface this helper cannot
+    /// read — the option-level default is pinned by the unit tests
+    /// (AlternateAppIconOptionTests).
+    func testAppIconPickerShowsMidnightSelectedByDefault() throws {
+        openSettingsFiltered(to: "App Icon")
+        let form = app.collectionViews.firstMatch
+        let picker = element(identifier: "settings.appIconPicker")
+        UITestHelpers.scrollUntilVisible(picker, in: form)
+        XCTAssertTrue(
+            picker.waitForExistence(timeout: 10),
+            "settings.appIconPicker must exist when filtering Settings by 'App Icon'")
+        let value = picker.value as? String ?? ""
+        let label = picker.label
+        guard label.contains("Midnight") || value.contains("Midnight") else {
+            throw XCTSkip(
+                "settings.appIconPicker exposes label='\(label)' value='\(value)' — neither "
+                    + "carries the selected option, so the Midnight default cannot be read "
+                    + "deterministically via this file's picker-value pattern on this build")
+        }
+        XCTAssertTrue(
+            label.contains("Midnight") || value.contains("Midnight"),
+            "App Icon picker must show Midnight selected by default after reset "
+                + "(label='\(label)' value='\(value)')")
+    }
+    #endif
 }

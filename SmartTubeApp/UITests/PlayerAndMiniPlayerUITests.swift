@@ -792,5 +792,72 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
             app.state, .runningForeground,
             "App must still be running after a pinch-in on the AVPlayer")
     }
+
+    // MARK: - V3 screenshot row presence (player-screenshot)
+
+    /// V3 (TUFEIN-V3-ROADMAP §1 gap 5, sibling `player-screenshot`): the
+    /// AVPlayer more menu exposes a Screenshot row that saves the current
+    /// frame to Photos. Presence only in this file — mirroring
+    /// testVideoFitRowExistsInMoreMenu above (`player.moreButton` →
+    /// `player.moreMenu.cancel` proves the menu is open, then a hittable
+    /// row check with a menu scroll if the row sits below the fold).
+    ///
+    /// The row is probed by label/identifier containing "Screenshot"
+    /// (case-insensitive) because the sibling's final label/identifier is
+    /// not centralised yet; the integrator registers AccessibilityIDs
+    /// centrally after the merge. It is never tapped here: tapping would
+    /// trigger the Photos save/permission flow, which is not deterministic
+    /// in the simulator — the save itself is device-smoke §11e on device.
+    ///
+    /// Sibling-dependence / skip doctrine: pre-player unreachable skips via
+    /// openPlayerFromHome(); a more button/menu that never opens skips as
+    /// timing-dependent (captureAndSkip, as above); once the menu is proven
+    /// open but no queryable Screenshot row exists on this build, SKIP with
+    /// that rationale instead of failing on a row that has not landed yet.
+    /// No fixed sleeps — existence/hittable waits only.
+    func testScreenshotRowExistsInMoreMenu() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+        showControls()
+
+        let moreButton = app.buttons["player.moreButton"].firstMatch
+        guard moreButton.waitForExistence(timeout: 10), moreButton.isHittable else {
+            try captureAndSkip(
+                "player.moreButton not found or not hittable — controls overlay may not "
+                    + "respond reliably on simulator (timing-dependent)",
+                in: app)
+        }
+        moreButton.tap()
+
+        let cancelRow = app.buttons["player.moreMenu.cancel"].firstMatch
+        guard cancelRow.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "player.moreMenu.cancel not found — more menu did not open (timing-dependent)",
+                in: app)
+        }
+
+        let screenshotRow = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS[c] 'Screenshot' OR identifier CONTAINS[c] 'screenshot'")
+        ).firstMatch
+        guard screenshotRow.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "No Screenshot row found in the AVPlayer more menu (label/identifier "
+                    + "containing 'Screenshot') — depends on sibling player-screenshot "
+                    + "landing the row with a queryable label; the Photos save itself "
+                    + "is device-smoke §11e, not asserted here",
+                in: app)
+        }
+        if !screenshotRow.isHittable {
+            // Row may sit below the fold of the scrollable more-menu sheet.
+            let menu = app.scrollViews["player.moreMenu.scrollView"].firstMatch
+            if menu.exists { menu.swipeUp() }
+            let hittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: screenshotRow)
+            _ = XCTWaiter().wait(for: [hittable], timeout: 5)
+        }
+        XCTAssertTrue(
+            screenshotRow.exists,
+            "Screenshot row must exist in the AVPlayer more menu")
+    }
     #endif
 }

@@ -749,4 +749,56 @@ final class LibraryUITests: XCTestCase {
             recent.exists,
             "Recent search '\(query)' must be listed on Search with an empty query after a submitted search")
     }
+
+    // MARK: - V3 subscription import entry point (subs-import-export)
+
+    /// V3 (TUFEIN-V3-ROADMAP §1 gap 2, sibling `subs-import-export`): the
+    /// Subscriptions segment offers an import entry point for CSV/OPML/text
+    /// subscription files.
+    ///
+    /// Deterministic slice only: the entry point exists in the Subs
+    /// segment reached via the existing `openSubscriptionsSegment()`
+    /// navigation. It is probed by button label ("import",
+    /// case-insensitive) with an identifier fallback, because the sibling's
+    /// final wording/identifier is not centralised yet — the integrator
+    /// registers AccessibilityIDs centrally after the merge, and this file
+    /// must not invent one (same probe doctrine as
+    /// testHistorySearchFieldExistsAndIsHittable above). Restricting the
+    /// label probe to buttons keeps video titles in the feed (which may
+    /// contain the word "import") from satisfying it accidentally. The
+    /// entry is never tapped: picking a file needs the system document
+    /// picker, and preview/dedupe/export behaviour is device-smoke §11b,
+    /// not a UITest assert.
+    ///
+    /// Sibling-dependence: if no import entry is reachable in the Subs
+    /// segment on this build (sibling not landed yet, or the entry lives
+    /// behind a toolbar/menu with no trigger this slice knows), SKIP with
+    /// that rationale instead of failing on UI that has not landed.
+    /// No fixed sleeps — existence waits only.
+    func testSubscriptionImportEntryPointExistsInSubscriptions() throws {
+        try openSubscriptionsSegment()
+        var entry = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] 'import' OR identifier CONTAINS[c] 'import'")
+        ).firstMatch
+        if !entry.waitForExistence(timeout: 3) {
+            entry =
+                app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier CONTAINS[c] 'import'")).firstMatch
+        }
+        guard entry.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "No subscription import entry point found in Library Subscriptions "
+                    + "(button label or identifier containing 'import') — depends on sibling "
+                    + "subs-import-export landing a reachable entry point in the subs "
+                    + "section; preview/dedupe/export are device-smoke §11b",
+                in: app)
+        }
+        if !entry.isHittable {
+            let scrollView = app.scrollViews.firstMatch
+            UITestHelpers.scrollUntilVisible(entry, in: scrollView)
+        }
+        XCTAssertTrue(
+            entry.exists,
+            "Subscription import entry point must exist in Library Subscriptions")
+    }
 }

@@ -1,5 +1,70 @@
 # TufeinTube — release notes
 
+## V3.0-ronde — Casten, abonnementen-overdracht en de resterende concurrentie-features (20 december 2026)
+
+- **Chromecast-casten (waar ondersteund, als op deze build aanwezig):**
+  cast-knop in de speler voor de AVPlayer-media (of een via de TOS-pijplijn
+  opgeloste stream-URL), cast-toestellen op hetzelfde netwerk ontdekken,
+  de huidige video naar de Chromecast sturen, bedienen (spelen/pauzeren/
+  zoeken) vanaf de telefoon en de sessie weer stoppen/terugbrengen. Zonder
+  Chromecast in het netwerk of zonder cast-knop op deze build gebeurt er
+  bewust niets misleidends: er is dan geen nep-knop en dit deel is op de
+  toestel-smoke een eerlijke N-A (`docs/how-to/device-smoke-checklist.md`
+  §11a), geen stilzwijgende claim dat casten werkt.
+- **Abonnementen importeren en exporteren:** abonnementen importeren uit
+  een CSV-bestand (Takeout `subscriptions.csv`), een OPML-bestand of een
+  tekstlijst (één kanaal per regel), telkens met een preview vóór het
+  bevestigen — wat al bestaat wordt als duplicaat getoond in plaats van
+  stil opnieuw toegevoegd, en onoplosbare regels worden eerlijk
+  gerapporteerd in plaats van weggegooid. Exporteren kan vanuit
+  Abonnementen als OPML of CSV.
+- **SponsorBlock-segment insturen:** in beide spelers (TOS en AVPlayer) via
+  het meer-menu een segment markeren — in/out op de huidige positie zetten
+  en een categorie kiezen — en het met de Submit Segment-sheet indienen.
+  Annuleren stuurt niets in; alleen echte, zelf bekeken segmenten horen
+  ingestuurd te worden, geen test-inzendingen.
+- **Downloads met metadata + thumbnail opslaan:** audio-downloads dragen
+  nu de titel, het kanaal en het artwork van de video als metadata ín het
+  audiobestand zelf; een Save Thumbnail-actie bewaart de thumbnail van de
+  video als afbeelding. Ondertitels in een download blijven, tenzij
+  eerlijk gebleken is dat inbedden in één bestand betrouwbaar kan, de
+  bestaande losse `.vtt`-sidecar — dat is de gedocumenteerde grens van dit
+  deel, geen beweerde inbedding.
+- **Screenshot-knop in beide spelers:** de actie in het meer-menu bewaart
+  het huidige frame naar Foto's — in de TOS-speler via het bestaande
+  snapshot-pad, in de AVPlayer via een frame-grab — terwijl de weergave
+  gewoon doorloopt.
+- **Trending op Home:** een trending-shelf op Home met echte,
+  actuele video's plus een volledige trending-lijst via de bestaande
+  browse-infrastructuur. Levert de bron niets op dit netwerk/account, dan
+  hoort daar een eerlijke lege/foutstatus (of een afwezige shelf) te staan,
+  geen oude of verzonnen lijst die als trending wordt gepresenteerd.
+- **WS4 stap 2 — interne playback-engine-refactor, geen
+  gedragsverandering:** de WebView-HLS-extractie uit stap 1 is nu een
+  eigen `WKWebViewHLSStreamSource` waarlangs de racePathB-herschikking
+  delegeert. Er is geen nieuwe fallback-branch, geen andere
+  pogingvolgorde en geen nieuwe knop of instelling; de uitkomsten blijven
+  identiek aan stap 1. Dit is uitsluitend een onderhoudsverbetering van de
+  fallback-engine.
+- **Comment-pin en playlist-privacy (eerlijke status):** beide acties
+  worden alleen geïmplementeerd als de endpointvorm uit publieke
+  bronvormen (o.a. NewPipeExtractor/LibreTube) eindverifieerd is. Is die
+  vorm op deze build niet bewezen, dan blijven pin en
+  privacy-wijzigingen bewust afwezig en als gedocumenteerde blocker
+  beschreven — er worden geen nep-acties getoond die niets versturen.
+- **Nog te verifiëren op toestel (eerlijke kanttekening):** casten tegen
+  een echte Chromecast, importeren/exporteren met echte bestanden
+  (inclusief duplicaten en foute bestanden), een echte
+  SponsorBlock-inzending, metadata in een externe speler, de thumbnail en
+  screenshot in Foto's en de live trending-data zijn pas “geverifieerd”
+  na de toestel-smoke (`docs/how-to/device-smoke-checklist.md` §11); de
+  simulator kan geen Cast/PiP/VP9/AV1 draaien en bewijst dit deel dus
+  niet. Dit hoofdstuk noemt bewust geen definitieve versie/build: die
+  wordt bij de releasepoort door de integrator gebumpt en in de gebouwde
+  app geverifieerd vóór tagging.
+
+---
+
 ## W16-fix — Landschap-layout hersteld (20 december 2026, na v2.3.0)
 
 - **Video blijft na draaien schermgroot (regressie uit W15 hersteld).** In

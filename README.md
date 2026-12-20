@@ -78,6 +78,10 @@ not on the App Store or TestFlight.
   Playing metadata; iPad shows a two-column watch page in regular width / Stage Manager
 - SponsorBlock undo/report parity across TOS, AVPlayer and Shorts, with hidden-toast
   setting respected
+- Screenshot action in both players (TOS and AVPlayer more menus): saves the
+  current frame to Photos while playback continues uninterrupted
+- Chromecast casting (where supported): cast the current video from the player to a
+  Google Cast device on the same network and control/stop the session from the phone
 
 ### Content & feeds
 - Home, Subscriptions, Shorts, History, Search, Playlists, Library, and channel pages
@@ -103,6 +107,11 @@ not on the App Store or TestFlight.
   polls by continuation with backoff and hides cleanly when unavailable
 - Smart Queue: Start Radio and Play Next build a queue from related videos; Feed
   Focus modes (All / No Shorts / No Live / Calm) filter Home and subscriptions
+- Trending shelf on Home with a full trending list, backed by the existing browse
+  infrastructure (honest empty/error state when no trending data is returned)
+- Subscription import/export: import subscriptions from CSV (Takeout
+  `subscriptions.csv`), OPML or a plain-text list with a preview (duplicates and
+  unresolvable entries reported honestly), and export OPML/CSV from Subscriptions
 - Voice search: microphone button in Search dictates the query (on-device
   speech recognition where supported), with an honest permission-denied
   fallback to typing
@@ -128,13 +137,16 @@ not on the App Store or TestFlight.
 - **No first-party ads or tracking SDKs.** The iOS TOS embed can still show YouTube's own
   ads or playback limitations; the project tracks this honestly in the feature roadmap.
 - SponsorBlock with per-category skip/toast/nothing controls, undo, minimum length, and
-  excluded channels
+  excluded channels, plus submitting your own segment (in/out/category) from both
+  players' more menus
 - DeArrow community titles/thumbnails (off by default) and Return YouTube Dislike
   estimates (on by default, toggleable)
 - Settings include an analytics/crash-reporting toggle; **analytics and crash reporting
   are off by default**.
 
 ### Integrations
+- Chromecast casting (where supported): discover a Google Cast device on the same
+  network, cast the current AVPlayer playback, and stop/return from the phone
 - Safari Web Extension and Share Extension
 - Optional iCloud sync (off by default; requires iCloud capability configuration and a
   paid developer account)
@@ -143,7 +155,9 @@ not on the App Store or TestFlight.
   download from the player or a video card, play from Library → Downloads, and
   swipe to delete, with a download queue: pause/resume/retry per download (honest
   Range resume only when the server advertised it, otherwise a visible fresh
-  restart) and a max-concurrent setting (default 2, FIFO waiting queue). This is
+  restart) and a max-concurrent setting (default 2, FIFO waiting queue); audio
+  downloads carry embedded title/channel/artwork metadata, and a Save Thumbnail
+  action saves the video thumbnail. This is
   a personal Xcode / Personal Team build, not an App Store build: only download
   content you have the rights or permission for, and
   you are responsible for how you use the feature.
@@ -153,8 +167,10 @@ not on the App Store or TestFlight.
   caption/audio-track menus, audio-only and DVR windows; TufeinTube documents these as
   embed limitations instead of injecting unverified JS hacks. Live chat is read-only
   and experimental (falls back to "Chat unavailable" when the shape is unrecognised).
-- **Comment moderation:** edit/delete/pin endpoints are not verified against current
-  InnerTube payloads yet; like/dislike/reply/compose and badges are supported.
+- **Comment pinning / playlist privacy:** pinning a comment and changing playlist
+  privacy are not verified against current InnerTube payloads yet (documented
+  blocker); comment edit/delete/like/dislike/reply/compose and
+  pinned/creator/hearted badges are supported.
 - **Alternate app icons:** the persisted setting and picker are present, but real
   alternate icon assets/Info.plist/pbxproj build settings still require a maintainer
   action in Xcode UI (agents must not edit `project.pbxproj`).

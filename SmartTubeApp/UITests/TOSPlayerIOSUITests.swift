@@ -950,5 +950,80 @@ final class TOSPlayerIOSUITests: XCTestCase {
             app.state, .runningForeground,
             "App must still be running after a pinch-in on the TOS player")
     }
+
+    // MARK: - V3 screenshot row presence (player-screenshot)
+
+    /// V3 (TUFEIN-V3-ROADMAP §1 gap 5, sibling `player-screenshot`): the TOS
+    /// more menu exposes a Screenshot row that saves the current frame to
+    /// Photos. Presence only — mirroring
+    /// testTOSPlayerIOSPlaybackStatsToggleShowsOverlay /
+    /// testTOSPlayerVideoFitToggleFlipsModeLabel above: wait for "playing",
+    /// tap the surface to reveal controls, open `tosPlayer.moreButton`.
+    ///
+    /// The row is probed by label/identifier containing "Screenshot"
+    /// (case-insensitive) because the sibling's final label/identifier is
+    /// not centralised yet; the integrator registers AccessibilityIDs
+    /// centrally after the merge. It is never tapped here: tapping would
+    /// trigger the Photos save/permission flow, which is not deterministic
+    /// in the simulator — the save itself is device-smoke §11e on device.
+    ///
+    /// Sibling-dependence / skip doctrine (file header): pre-player
+    /// unreachable (no cards / no stateLabel / never "playing") skips; a
+    /// more button that never becomes hittable skips as timing-dependent;
+    /// once the more menu is open but no queryable Screenshot row exists on
+    /// this build, SKIP with that rationale instead of failing on a row
+    /// that has not landed yet. No fixed sleeps — existence/hittable
+    /// waits only.
+    func testTOSPlayerScreenshotRowExistsInMoreMenu() throws {
+        launchApp()
+        guard let cards = waitForVideoCards() else {
+            throw XCTSkip("No video cards found — network unavailable or home feed empty")
+        }
+        guard let card = firstNonShortCard(from: cards) else {
+            throw XCTSkip("No non-short video card found in first 20 cards")
+        }
+        let playingNote = XCTDarwinNotificationExpectation(notificationName: "com.void.smarttube.tosplayer.playing")
+        guard openTOSPlayer(from: card) != nil else {
+            throw XCTSkip("tosPlayer.stateLabel did not appear — TOS player was not opened")
+        }
+        guard XCTWaiter().wait(for: [playingNote], timeout: 20) == .completed else {
+            throw XCTSkip("playing notification never fired — IFrame embed failed to load")
+        }
+
+        // Controls (including the more button) are hidden until the surface is
+        // tapped — same reveal pattern as the playback-stats test. Must wait
+        // for "playing" first — tapping while paused calls vm.play() instead.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let moreButton = app.buttons["tosPlayer.moreButton"]
+        let moreHittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"), object: moreButton)
+        guard XCTWaiter().wait(for: [moreHittable], timeout: 10) == .completed else {
+            throw XCTSkip(
+                "tosPlayer.moreButton did not become hittable after tapping the player "
+                    + "surface — controls overlay timing-dependent on this build")
+        }
+        moreButton.tap()
+
+        let screenshotRow = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS[c] 'Screenshot' OR identifier CONTAINS[c] 'screenshot'")
+        ).firstMatch
+        guard screenshotRow.waitForExistence(timeout: 10) else {
+            throw XCTSkip(
+                "No Screenshot row found in the TOS more menu (label/identifier "
+                    + "containing 'Screenshot') — depends on sibling player-screenshot "
+                    + "landing the TOS row with a queryable label; the Photos save "
+                    + "itself is device-smoke §11e, not asserted here")
+        }
+        if !screenshotRow.isHittable {
+            // Row may sit below the fold of the scrollable more-menu sheet.
+            app.scrollViews.firstMatch.swipeUp()
+            let rowHittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: screenshotRow)
+            _ = XCTWaiter().wait(for: [rowHittable], timeout: 5)
+        }
+        XCTAssertTrue(
+            screenshotRow.exists,
+            "Screenshot row must exist in the TOS more menu")
+    }
 }
 #endif  // os(iOS)

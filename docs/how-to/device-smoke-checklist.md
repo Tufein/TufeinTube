@@ -1,6 +1,6 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -16,6 +16,10 @@ For a build claiming W13, also run §9 below; on older builds mark §9 N-A
 ("not in this build") rather than failing it.
 For a build claiming W15, also run §10 below; on older builds mark §10 N-A
 ("not in this build") rather than failing it.
+For a build claiming V3.0, also run §11 below; on older builds mark §11 N-A
+("not in this build") rather than failing it. Inside §11, cast (§11a) and
+comment-pin/playlist-privacy (§11h) carry their own honest N-A conditions —
+read those before judging an absence there.
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
 you saw, video id, account state). Copy the template at the bottom into the
@@ -812,6 +816,248 @@ Shorts double-tap like (conditional):
   with play/pause intact, or its absence is documented as N-A above with
   play/pause and paging sanity still passing.
 
+## 11. V3.0 additions — Cast, subscription transfer, SponsorBlock submission, download metadata/thumbnail, screenshot, trending, WS4 step 2, pin/privacy — on device only
+
+Run this section only on a build that claims to include V3.0. If a capability
+below is absent on this build (no cast button, no subscription import entry
+point, and so on), mark that sub-item N-A with "not in this build" and note
+where you looked — absence on an older build is not a failure, but absence on
+the V3.0 candidate build is. Two sub-items are exceptions to that rule and
+carry their own honest N-A conditions, stated in place: (a) cast without a
+Cast device on the network, and (h) comment-pin/playlist-privacy if those
+actions remain blocked on this build. Record the app version/build from
+*Before you start* plus the network path for the whole section — cast (a) and
+trending (f) in particular cannot be judged without them.
+
+Chromecast casting (conditional — only if present on this build):
+
+- [ ] **(a) Cast to a real Chromecast (if present on this build):** put the
+      phone and a Chromecast on the **same Wi-Fi/network** (note the device
+      name and network; turn a VPN off for this step if one is on, since VPNs
+      commonly break local discovery). Allow the Local Network permission
+      prompt if iOS shows one. Open a video on the AVPlayer path (note how
+      you reached that path, the video id and the account state; cast uses
+      the resolved stream URL, so note whether the TOS path offers cast on
+      this build at all). Look for the cast button on the player (note the
+      exact place/label where you found it).
+      **If present on this build:** tap it with a Cast device in range —
+      expected: a device list showing that device by name; select it and
+      expected: playback moves to the TV/Chromecast, the phone shows the
+      casting state, and play/pause and seek from the phone control the TV
+      playback. Stop/return cast from the phone: playback comes back locally
+      (or stops cleanly, per this build — record which) with no duplicate
+      audio and no orphaned TV session. **Honest N-A conditions:** if no Cast
+      device is on the network, or the discovery list is honestly empty, mark
+      N-A with "no Chromecast on network" instead of failing it; if there is
+      no cast button at all on this build, mark N-A with "cast not present on
+      this build" and say where you looked (AVPlayer top bar, TOS top bar) —
+      per §11's rule that absence alone is a failure only on a build that
+      claims this feature, and the integrator records the shipped/blocked
+      status in the release notes. A cast button that is visible but opens
+      nothing, or discovers nothing despite a device being in range, is a
+      Fail — a fake button is not an N-A.
+- Pass when: cast starts, controls and stops cleanly against a real device
+  on the same network, **or** the honest N-A condition above is recorded
+  with device/network state and the places looked — never a dead button.
+
+Subscription import/export:
+
+- [ ] **(b) Import CSV/OPML/text with preview + export OPML/CSV:** prepare
+      the sample files *before* the session: (i) a tiny Takeout-shaped
+      `subscriptions.csv` with exactly two channels — one already subscribed
+      on this device/account and one new — using real channel ids/handles
+      from a real export rather than invented ones; (ii) a tiny OPML file
+      with one other new channel; (iii) a plain-text list (one channel id,
+      handle or URL per line) with one more new channel. Note every id used
+      and whether you are signed in (local vs account subscriptions differ —
+      record which surface the imported channels land on). Find the import
+      entry point this build offers from **Subscriptions** (note the exact
+      label/place — Library → Subs section, and/or a Settings row findable
+      by searching "Import"; do not confuse it with the backup-zip restore
+      or the §8 Takeout watch-history import). Import the CSV first.
+      Expected: a **preview** lists what will be added before anything is
+      confirmed — the already-subscribed channel is marked/shown as a
+      duplicate rather than silently re-added, and the new channel is
+      offered. Cancel one preview attempt before confirming: nothing
+      changes. Then confirm: Subscriptions gains **exactly one** net new
+      channel, the duplicate is not duplicated, and the result persists
+      after relaunch. Repeat with the OPML and the text list the same way
+      (preview → confirm → net-new count matches → persists). Honest
+      failure reporting: import one malformed/wrong-type file — expected: a
+      readable error naming the problem, subscriptions unchanged, no crash;
+      any line/entry the build cannot resolve must be reported in the
+      preview/result, not silently dropped.
+- [ ] **Export:** from Subscriptions, export as **OPML** and as **CSV**
+      (note the exact labels/places), saving via the file exporter/share
+      sheet. Open both files outside the app: the OPML is well-formed XML
+      carrying the channel titles/ids/URLs, the CSV has a header row plus
+      one parseable row per channel (commas/quotes in a title do not break
+      the columns), and both counts match the subscriptions shown in the
+      app. Neither file may contain tokens, cookies or authorization
+      headers — only the subscription list itself.
+- Pass when: CSV, OPML and text imports each preview first, dedupe
+  honestly, land exactly the net-new channels, persist across relaunch and
+  report bad files/entries without crashing; and both exports save cleanly
+  and survive a content sanity check outside the app.
+
+SponsorBlock submission:
+
+- [ ] **(c) Submit Segment (in/out/category) in both players:** open a video
+      you have actually watched and that genuinely contains a segment worth
+      marking (note the video id, the segment you intend to mark and the
+      account state — never submit test/fake segments merely to probe the
+      endpoint). On the **TOS** player, open the more menu and find the
+      Submit Segment action this build offers (note the exact label/place).
+      Expected: a sheet opens the current position as the provisional start;
+      set the **in** point, scrub/play to the segment end and set the **out**
+      point, then pick a **category** from what this build offers (note the
+      labels). First cancel out of the sheet: playback resumes where it
+      left off and nothing was submitted. Validation sanity: try an invalid
+      combination this build is able to express (out at or before in, or no
+      category chosen) — expected: an honest blocked/validation message and
+      no submission, not a silent send. Then, only for the genuine segment,
+      submit once. Expected: an honest success confirmation if the
+      SponsorBlock API accepts it (record the exact response wording; the
+      segment may enter community review rather than appearing instantly —
+      do not re-submit in a loop to force visibility).
+      Repeat on the **AVPlayer** path if this build/device reaches it (note
+      how you got there): open the sheet, set in/out/category, cancel once
+      (nothing submitted); a second genuine submission is only needed if
+      this path's submit is not already proven by the TOS attempt — if not
+      performed, say so rather than claiming it. If AVPlayer is not
+      reachable, mark that path N-A with the reason.
+- Pass when: the sheet opens in each path tested with in/out setters and a
+  category choice, cancel submits nothing, invalid input is blocked
+  honestly, a genuine submission (where performed) gets an honest
+  success/error answer, and playback is intact afterwards.
+
+Download metadata + Save Thumbnail:
+
+- [ ] **(d) Audio downloads carry metadata/artwork; Save Thumbnail saves to
+      Photos:** prerequisite: Downloads compiled in as in §8/§10c, and only
+      download content you have the rights/permission to test with (note the
+      video ids). Download an **audio-only** version of a short video, then
+      inspect the resulting audio file with a *second* player outside the
+      app (Files/quick-look, a music player, or whatever this device offers
+      — note which player you used): expected: the file itself carries the
+      **video title** as its title metadata, the **channel** as
+      artist/author metadata, and the **video thumbnail as embedded
+      artwork** — not merely a sidecar image or a filename. If the first
+      inspecting player shows nothing, try a second one before concluding:
+      some players ignore embedded tags, and that alone is not a Fail of the
+      embedding — record both players tried either way. **Save Thumbnail:**
+      find the Save Thumbnail action this build offers for that download or
+      video (note the exact menu/label/place) and tap it, allowing the
+      Photos permission prompt if iOS shows one. Expected: the video's
+      thumbnail image is saved to **Photos** (open Photos and verify the
+      actual image is this video's thumbnail, and note the date shown); a
+      denied Photos permission produces an honest message and the download
+      itself keeps playing. **Subtitle boundary:** record what this build
+      actually does with subtitles in a download — embedded in the file, or
+      the separate `.vtt` sidecar as before. A sidecar-only result is the
+      documented boundary for this item, not a Fail here, but do not record
+      "embedded subtitles" unless a single downloaded file plays with
+      subtitles in a player that has no access to any sidecar.
+- Pass when: the audio file shows embedded title/channel/artwork in an
+  external player, Save Thumbnail lands the real thumbnail in Photos (or an
+  honest permission denial), and the subtitle state (embedded vs sidecar) is
+  recorded exactly as observed.
+
+Player screenshot:
+
+- [ ] **(e) Screenshot in both players saves the current frame to Photos:**
+      **TOS:** open a video and let it play (note the video id and roughly
+      where in the video you are). Open the more menu and tap the Screenshot
+      action this build offers (note the exact label/place), allowing the
+      Photos permission prompt if iOS shows one. Expected: a confirmation if
+      this build shows one, playback continues uninterrupted (not paused,
+      restarted or dismissed), and **Photos gains a new image that is the
+      frame at capture time** — open Photos and verify it is a recognisable
+      frame from this video at about that moment, not a black cover, splash
+      or unrelated image. **AVPlayer:** if this build/device reaches the
+      AVPlayer player (note how you got there, plus video id), repeat the
+      same action there: more-menu Screenshot → current frame in Photos →
+      playback uninterrupted. If AVPlayer is not reachable, mark that path
+      N-A with the reason instead of forcing a fallback mid-test. Denied
+      Photos permission (either path): an honest message, playback keeps
+      going, and no fake "saved" claim.
+- Pass when: each path tested saves a recognisable current frame to Photos
+  without interrupting playback, and a permission denial (if tested) is
+  honest.
+
+Trending / Explore:
+
+- [ ] **(f) Trending shelf on Home + full trending page:** cold-launch the
+      app (note the account state and, if this build shows them, the
+      search region/language in effect) and open **Home**. Find the Trending
+      shelf this build offers (note its exact title and where it sits in
+      the feed). Expected: the shelf shows real video cards (thumbnail,
+      title, channel) for currently trending videos — not placeholder
+      spinners forever and not a recycled/seeded list presented as trending.
+      Tap a shelf card: that exact video opens and plays. Then open the
+      full trending page/list this build offers ("see all" from the shelf,
+      or the Trending entry point — note which you used): expected: the
+      full list loads, scrolling reaches further entries without duplicates
+      or a stuck spinner, and going back returns to Home with playback/feed
+      state intact (a mini-player continuing is fine). **Honest empty
+      case:** if the trending source returns nothing on this network/account
+      state, expected is an honest empty/error-with-retry state (or a shelf
+      that is simply absent) — a fabricated list, a crash, or an endless
+      spinner is a Fail; record the state you actually saw and one retry.
+- Pass when: the shelf shows live trending cards that open the right
+  videos, the full page (where offered) browses cleanly, and an empty/error
+  outcome is honest rather than faked.
+
+WS4 step 2 (internal — no user-visible change expected):
+
+- [ ] **(g) Playback regression only:** this step is an internal
+      playback-engine refactor (the WKWebView HLS path delegated to its own
+      stream source) with **no new buttons, menus or behaviour** — there is
+      nothing new to tap. Run a short regression pass instead: on TOS, play
+      a normal video — it reaches ready/playing, the playhead advances,
+      pause/resume and seek work, and changing to another video works; if
+      this build/device reaches AVPlayer, do the same there (note how you
+      got there). Quick swipe-down sanity (§2): a past-threshold swipe-down
+      still lands on the mini-player/pop-up fallback with Home return on
+      this device, with no frozen frame or double audio. Compare against
+      your §2/§8 passes from this same run: any *new* dead player, stuck
+      buffering, lost fallback or error banner where those steps passed is
+      a Fail for this item — note the video id, player path and steps, and
+      copy any `[pip]`/playback error line from the log. Note explicitly:
+      "no user-visible change observed" is the expected Pass wording for
+      this item; this step cannot be proven beyond regression.
+- Pass when: the quick TOS (and AVPlayer, if reached) regression passes,
+  swipe-down fallback behaves as in §2, and no user-visible change is
+  observed.
+
+Comment pin + playlist privacy (conditional — may remain blocked):
+
+- [ ] **(h) Pin own comment / change own playlist privacy — only if present
+      on this build:** test only on content **you own** with a signed-in
+      creator/owner account (note the account state; never pin, unpin or
+      change privacy on anyone else's content). **Pin:** post or find your
+      own comment on a video of yours, open its actions, and look for a pin
+      action (note the exact label/place). **Playlist privacy:** open one of
+      your own playlists' settings/menu and look for a private/public (or
+      equivalent) privacy action (note the exact label/place and the state
+      it shows now). **If an action is present on this build:** pin your own
+      test comment — expected: the pinned comment is shown in the pinned
+      position/badge per this build, survives leaving and reopening the
+      comments, and unpinning restores the normal order; then change your
+      own test playlist's privacy — expected: the new state is shown in the
+      playlist/library UI and persists after a relaunch. **If absent on this
+      build:** mark N-A with "pin/privacy not in this build — documented
+      blocker" and list exactly where you looked (own-comment actions,
+      playlist settings/menu, watch-page playlist sheet) — that is the
+      honest outcome while the endpoint shapes remain unverified, and the
+      release notes carry the status; absence here is not a Fail of the
+      smoke pass on its own. Any visible pin/privacy control that does
+      nothing, or silently claims a change that did not persist, *is* a
+      Fail.
+- Pass when: either both actions work end-to-end on your own content and
+  persist, or their absence is recorded N-A above with the places looked
+  and no fake controls are shown.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -852,5 +1098,13 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 10d. History search/filter/bulk-delete (W15) | Pass/Fail/N-A | title+channel found?, date filters nest?, filtered delete subset only?, clear-all persisted? |
 | 10e. Search recents + Incognito (W15)     | Pass/Fail/N-A    | submit recorded/dedupe-to-front?, tap runs?, clear-all persisted?, Incognito recorded nothing? |
 | 10f. Shorts double-tap like (W15)         | Pass/Fail/N-A    | toggle exists on this build? like/unlike?, single-tap play/pause intact? or N-A "no toggle on this build" |
+| 11a. Chromecast cast (V3)                 | Pass/Fail/N-A    | cast button present on this build? device/network?, session start/stop clean? or N-A "no Chromecast on network"/"cast not present on this build" |
+| 11b. Subscription import/export (V3)      | Pass/Fail/N-A    | files used (CSV/OPML/text), preview + net-new counts?, duplicates honest?, export files opened outside app? |
+| 11c. SponsorBlock submit (V3)             | Pass/Fail/N-A    | TOS/AVPlayer?, video id + segment, in/out/category set?, cancel submitted nothing?, genuine submit answered? |
+| 11d. Download metadata/thumbnail (V3)     | Pass/Fail/N-A    | video id, external player used, title/channel/artwork embedded?, thumbnail in Photos?, subtitles embedded or sidecar? |
+| 11e. Player screenshot (V3)               | Pass/Fail/N-A    | TOS/AVPlayer?, frame in Photos recognisable?, playback uninterrupted? or N-A path reason |
+| 11f. Trending shelf + page (V3)           | Pass/Fail/N-A    | shelf title/place, live cards open right videos?, full page browses?, honest empty/error if any |
+| 11g. WS4 step 2 regression (V3, internal) | Pass/Fail/N-A    | TOS/AVPlayer quick play/seek/change?, swipe-down fallback as §2?, "no user-visible change observed"? |
+| 11h. Comment pin / playlist privacy (V3)  | Pass/Fail/N-A    | actions present on this build? own-content pin/privacy persisted? or N-A "pin/privacy not in this build — documented blocker" + places looked |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>
