@@ -548,6 +548,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
 
     public enum VideoCard {
         public static let liveBadge = "video.card.liveBadge"
+        public static let saveThumbnail = "video.menu.saveThumbnail"
     }
 
     // MARK: - Shared state views (UX-03)

@@ -588,7 +588,7 @@ public struct VideoCardView: View {
             Label("Save Thumbnail", systemImage: "photo")
         }
         // Literal flagged: integrator to register in AccessibilityID.
-        .accessibilityIdentifier("video.menu.saveThumbnail")
+        .accessibilityIdentifier(AccessibilityID.VideoCard.saveThumbnail)
         #endif
     }
 
