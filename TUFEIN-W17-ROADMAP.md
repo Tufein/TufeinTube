@@ -68,3 +68,20 @@
 - [ ] Comment-vertaling + livechat-replay: geïmplementeerd uit bronbewijs óf precieze gedocumenteerde grenzen.
 - [ ] AVPlayer-Fill toont ambient-achtergrond; Fit blijft zwart; TOS ongewijzigd.
 - [ ] CI + alle builds groen; app toont 3.1.0 (35); gepusht; release live; iPhone bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus W17 (20 december 2026)
+
+Alle acht agents geïntegreerd op `main`. Integratiewerk: AVPlayer-downloadformaatrij bedraad (formaatkiezer nu ook in de AV-speler; TOS blijft kaart-menu, heeft vandaag geen download-rij), replay-wiring in de watch page (`NextInfo.liveChatIsReplay` → VM → `LiveChatSectionMode.resolve`), centrale AccessibilityIDs (trending/screenshot/submit/download-format/transcript/replay/queue/translate). i18n loopt; daarna definitieve poort + v3.1.0-release.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| ws4-step3 ⭐ | BotGuardWVStreamSource bedraad (racePathA delegeert), log-pariteit | (zie gitlog) |
+| download-quality ⭐ | Formaatkiezer vóór download (kaart-menu + AVPlayer-rij door integrator) | (zie gitlog) |
+| transcript-export | Copy + SRT-export | `9dc327e` |
+| queue-to-playlist | Save Queue as Playlist (gast-lokaal, snapshot-semantiek) | `5790501` |
+| comment-translate | Translate geïmplementeerd (type-22 locally-built, YouTube.js-bewijs; overlay-surfaces) | `fadb169` |
+| livechat-replay | Replay geïmplementeerd (`get_live_chat_replay`, YouTube.js/yt-dlp-bewijs) + integrator-wiring | `d8087ab` + `628f6cf` |
+| av-ambient-fill | `.letterboxFill` + AVPlayer-host transparant in Fill | `3dd972a` |
+| docs-qa-w17 | Smoke §12, release-notes, XCUI-probes | `cca0dae` |
