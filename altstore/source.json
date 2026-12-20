@@ -32,10 +32,10 @@
           "version": "4.0.0",
           "buildVersion": "36",
           "date": "2026-12-20T00:00:00+00:00",
-          "localizedDescription": "PLACEHOLDER TEMPLATE: regenerate altstore/source.json from the real v4.0.0 IPA at release time (commands in the header of scripts/generate_altstore_source.py) before announcing this source. The sha256 (64 zeroes) and size (0) below are placeholders, not a real IPA.",
+          "localizedDescription": "V4 AltStore release: unsigned IPA + AltStore source, playlist M3U transfer, hashed SponsorBlock queries, download archive skip, verified search filters, WS4 complete.",
           "downloadURL": "https://github.com/Tufein/TufeinTube/releases/download/v4.0.0/TufeinTube-4.0.0.ipa",
-          "size": 0,
-          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "size": 12414631,
+          "sha256": "5f6994b4bbbcd689948281113e1006f25893855e817b58ee62e7556da81193dc",
           "minOSVersion": "17.0"
         }
       ]
