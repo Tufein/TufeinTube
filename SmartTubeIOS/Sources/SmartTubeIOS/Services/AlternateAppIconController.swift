@@ -15,35 +15,41 @@ private let appIconLog = Logger(subsystem: appSubsystem, category: "AlternateApp
 // `supportsAlternateIcons` is true on iOS builds and the picker is enabled.
 
 enum AlternateAppIconOption: String, CaseIterable, Identifiable {
-    case primary
+    // W16 (2.3.2): Midnight is promoted to the built-in primary icon
+    // (`ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Midnight`), so it is the
+    // `nil` (no alternate) option. The former vivid-red primary ships as the
+    // `AppIcon` alternate; Mono is unchanged.
     case midnight
+    case vividRed
     case mono
 
     var id: String { rawValue }
 
     var iconName: String? {
         switch self {
-        case .primary: return nil
-        case .midnight: return "AppIcon-Midnight"
+        case .midnight: return nil
+        case .vividRed: return "AppIcon"
         case .mono: return "AppIcon-Mono"
         }
     }
 
     var titleKey: LocalizedStringKey {
         switch self {
-        case .primary: return "Default"
         case .midnight: return "Midnight"
+        case .vividRed: return "Red"
         case .mono: return "Mono"
         }
     }
 
     /// Maps persisted icon names to the names declared in `CFBundleAlternateIcons`.
     /// Legacy pre-W4 values (`AppIcon-Dark`, `AppIcon-Light`) migrate to the
-    /// closest current variant so an existing selection keeps working.
+    /// closest current variant so an existing selection keeps working. Since
+    /// 2.3.2 Midnight is the built-in primary, a persisted `AppIcon-Midnight`
+    /// (or legacy `AppIcon-Dark`) normalizes to `nil` (no alternate).
     static func normalizedIconName(_ iconName: String?) -> String? {
         switch iconName {
-        case "AppIcon-Dark":
-            return "AppIcon-Midnight"
+        case "AppIcon-Midnight", "AppIcon-Dark":
+            return nil
         case "AppIcon-Light":
             return "AppIcon-Mono"
         default:

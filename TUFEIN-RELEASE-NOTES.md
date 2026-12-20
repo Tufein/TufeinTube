@@ -15,6 +15,11 @@
   pinch actief, portret-watchpage correct, AVPlayer-landschap ongewijzigd
   correct. Op toestel te bevestigen via `device-smoke-checklist.md` §10a.
   Projectversie **2.3.1 (build 32)**.
+- **Nieuw standaardicoon: Midnight.** Het gedempte bordeauxrode Midnight-icoon
+  is nu het ingebouwde primaire icoon; het felrode icoon blijft kiesbaar als
+  alternatief (Instellingen → Interface → App Icon: Midnight / Red / Mono),
+  net als Mono. Bestaande Midnight-selecties blijven correct werken.
+  Projectversie **2.3.2 (build 33)**.
 
 ---
 

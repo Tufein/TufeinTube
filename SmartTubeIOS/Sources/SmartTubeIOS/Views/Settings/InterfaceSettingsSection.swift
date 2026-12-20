@@ -256,7 +256,10 @@ private struct AppIconSettingsRow: View {
 
     private var appIconSelection: Binding<String?> {
         Binding(
-            get: { store.settings.appIconName },
+            // W16: normalize legacy persisted names (e.g. a pre-2.3.2 Midnight
+            // alternate now resolves to the built-in default) so the picker
+            // always has a matching tag.
+            get: { AlternateAppIconOption.normalizedIconName(store.settings.appIconName) },
             set: { newValue in
                 store.settings.appIconName = newValue
                 Task { await controller.select(iconName: newValue) }
