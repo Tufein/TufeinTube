@@ -263,6 +263,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let moreMenuScrollView = "player.moreMenu.scrollView"
         public static let screenshotRow = "player.moreMenu.screenshotRow"
         public static let submitSegmentRow = "player.moreMenu.submitSegmentRow"
+        public static let castButton = "player.castButton"
         public static let moreMenuSpeedRow = "player.moreMenu.speedRow"
         public static let moreMenuQualityRow = "player.moreMenu.qualityRow"
         public static let moreMenuLikeRow = "player.moreMenu.likeRow"
@@ -689,6 +690,23 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     }
 
     // MARK: - Mini player
+
+    // MARK: - Chromecast (V3; values byte-identical to former literals)
+
+    public enum Cast {
+        public static let errorLabel = "cast.errorLabel"
+        public static let searchingRow = "cast.searchingRow"
+        public static let noMediaLabel = "cast.noMediaLabel"
+        public static let sessionDeviceLabel = "cast.sessionDeviceLabel"
+        public static let playPauseButton = "cast.playPauseButton"
+        public static let seekSlider = "cast.seekSlider"
+        public static let stopButton = "cast.stopButton"
+        public static let disconnectButton = "cast.disconnectButton"
+
+        public static func device(_ id: String) -> String {
+            "cast.device.\(id)"
+        }
+    }
 
     // MARK: - Submit Segment (V3; values byte-identical to former literals)
 

@@ -435,8 +435,7 @@ private struct CastButtonView: View {
             .accessibilityValue(
                 castController.state.isActiveSession ? Text("Casting") : Text("Not casting")
             )
-            // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("player.castButton")
+            .accessibilityIdentifier(AccessibilityID.Player.castButton)
             .sheet(isPresented: $showDevicePicker) {
                 CastDevicePickerView(controller: castController, mediaProvider: mediaProvider)
             }
@@ -476,8 +475,7 @@ private struct CastDevicePickerView: View {
                     if case .failed(let message) = controller.state {
                         Section {
                             Label(message, systemImage: AppSymbol.warning)
-                                // swiftlint:disable:next raw_accessibility_identifier
-                                .accessibilityIdentifier("cast.errorLabel")
+                                .accessibilityIdentifier(AccessibilityID.Cast.errorLabel)
                         }
                     }
                     devicesSection
@@ -503,8 +501,7 @@ private struct CastDevicePickerView: View {
                     ProgressView()
                     Text("Looking for devices…")
                 }
-                // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("cast.searchingRow")
+                .accessibilityIdentifier(AccessibilityID.Cast.searchingRow)
                 Text("Make sure your Chromecast is on the same Wi-Fi network as this device.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -526,16 +523,14 @@ private struct CastDevicePickerView: View {
                             Spacer()
                         }
                     }
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("cast.device.\(device.id)")
+                    .accessibilityIdentifier(AccessibilityID.Cast.device(device.id))
                 }
             }
             if mediaProvider() == nil {
                 Text("This video has no castable stream yet.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("cast.noMediaLabel")
+                    .accessibilityIdentifier(AccessibilityID.Cast.noMediaLabel)
             }
         } header: {
             Text("Devices")
@@ -548,8 +543,7 @@ private struct CastDevicePickerView: View {
         Section {
             if let device = controller.activeDevice {
                 Label(device.displayName, systemImage: "airplayvideo")
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("cast.sessionDeviceLabel")
+                    .accessibilityIdentifier(AccessibilityID.Cast.sessionDeviceLabel)
             }
             if case .connecting = controller.state {
                 HStack(spacing: 12) {
@@ -568,8 +562,7 @@ private struct CastDevicePickerView: View {
                         controller.isRemotePlaying ? "Pause" : "Play",
                         systemImage: controller.isRemotePlaying ? "pause.fill" : "play.fill")
                 }
-                // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("cast.playPauseButton")
+                .accessibilityIdentifier(AccessibilityID.Cast.playPauseButton)
                 if controller.remoteDuration > 0 {
                     VStack(alignment: .leading, spacing: 4) {
                         Slider(
@@ -582,8 +575,7 @@ private struct CastDevicePickerView: View {
                                 }
                             }
                         )
-                        // swiftlint:disable:next raw_accessibility_identifier
-                        .accessibilityIdentifier("cast.seekSlider")
+                        .accessibilityIdentifier(AccessibilityID.Cast.seekSlider)
                         Text(seekTimeLabel(seekPosition))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -594,8 +586,7 @@ private struct CastDevicePickerView: View {
                 } label: {
                     Label("Stop", systemImage: "stop.fill")
                 }
-                // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("cast.stopButton")
+                .accessibilityIdentifier(AccessibilityID.Cast.stopButton)
             }
             Button(role: .destructive) {
                 controller.disconnect()
@@ -603,8 +594,7 @@ private struct CastDevicePickerView: View {
             } label: {
                 Label("Stop Casting", systemImage: "airplayvideo")
             }
-            // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("cast.disconnectButton")
+            .accessibilityIdentifier(AccessibilityID.Cast.disconnectButton)
         } header: {
             Text("Now casting")
         }
