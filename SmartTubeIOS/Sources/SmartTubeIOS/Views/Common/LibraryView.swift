@@ -2181,7 +2181,7 @@ private struct PlaylistImportPreviewView: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .disabled(isApplying)
-                    .accessibilityIdentifier("library.playlists.importCancelButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.playlistsImportCancelButton)
             }
             .padding(.horizontal)
             .padding(.vertical, DesignTokens.Spacing.sm)
@@ -2193,14 +2193,14 @@ private struct PlaylistImportPreviewView: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal)
-            .accessibilityIdentifier("library.playlists.importSummary")
+            .accessibilityIdentifier(AccessibilityID.Library.playlistsImportSummary)
 
             if !didApply {
                 TextField("Playlist Name", text: $playlistName)
                     .textFieldStyle(.roundedBorder)
                     .disabled(isApplying)
                     .accessibilityLabel(Text("Playlist Name", bundle: .module))
-                    .accessibilityIdentifier("library.playlists.importNameField")
+                    .accessibilityIdentifier(AccessibilityID.Library.playlistsImportNameField)
                     .padding(.horizontal)
                     .padding(.top, DesignTokens.Spacing.sm)
 
@@ -2212,7 +2212,7 @@ private struct PlaylistImportPreviewView: View {
                     .pickerStyle(.segmented)
                     .disabled(isApplying)
                     .accessibilityLabel(Text("Import destination", bundle: .module))
-                    .accessibilityIdentifier("library.playlists.importDestinationPicker")
+                    .accessibilityIdentifier(AccessibilityID.Library.playlistsImportDestinationPicker)
                     .padding(.horizontal)
                     .padding(.top, DesignTokens.Spacing.sm)
                 }
@@ -2227,7 +2227,7 @@ private struct PlaylistImportPreviewView: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, DesignTokens.Spacing.sm)
-                .accessibilityIdentifier("library.playlists.importProgress")
+                .accessibilityIdentifier(AccessibilityID.Library.playlistsImportProgress)
             }
 
             List {
@@ -2264,7 +2264,7 @@ private struct PlaylistImportPreviewView: View {
                                 .foregroundStyle(.red)
                         }
                     }
-                    .accessibilityIdentifier("library.playlists.importResult")
+                    .accessibilityIdentifier(AccessibilityID.Library.playlistsImportResult)
                 }
             }
 
@@ -2276,7 +2276,7 @@ private struct PlaylistImportPreviewView: View {
                 .buttonStyle(.borderedProminent)
                 .frame(minHeight: DesignTokens.Layout.minTapTarget)
                 .padding(.bottom, DesignTokens.Spacing.md)
-                .accessibilityIdentifier("library.playlists.importDoneButton")
+                .accessibilityIdentifier(AccessibilityID.Library.playlistsImportDoneButton)
             } else {
                 Button("Import \(preview.toImport.count) Video\(preview.toImport.count == 1 ? "" : "s")") {
                     apply()
@@ -2285,10 +2285,10 @@ private struct PlaylistImportPreviewView: View {
                 .disabled(isApplying || preview.toImport.isEmpty || trimmedName.isEmpty)
                 .frame(minHeight: DesignTokens.Layout.minTapTarget)
                 .padding(.bottom, DesignTokens.Spacing.md)
-                .accessibilityIdentifier("library.playlists.importApplyButton")
+                .accessibilityIdentifier(AccessibilityID.Library.playlistsImportApplyButton)
             }
         }
-        .accessibilityIdentifier("library.playlists.importPreview")
+        .accessibilityIdentifier(AccessibilityID.Library.playlistsImportPreview)
     }
 
     private func candidateRow(_ candidate: PlaylistTransfer.Candidate) -> some View {
@@ -2387,13 +2387,13 @@ private struct PlaylistExportShareView: View {
             }
             .buttonStyle(.borderedProminent)
             .accessibilityLabel(Text("Share playlist file", bundle: .module))
-            .accessibilityIdentifier("library.playlists.exportShareButton")
+            .accessibilityIdentifier(AccessibilityID.Library.playlistsExportShareButton)
 
             Button("Cancel", role: .cancel) { dismiss() }
-                .accessibilityIdentifier("library.playlists.exportCancelButton")
+                .accessibilityIdentifier(AccessibilityID.Library.playlistsExportCancelButton)
         }
         .padding(DesignTokens.Spacing.lg)
-        .accessibilityIdentifier("library.playlists.exportSheet")
+        .accessibilityIdentifier(AccessibilityID.Library.playlistsExportSheet)
     }
 }
 // swiftlint:enable raw_accessibility_identifier

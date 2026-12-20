@@ -649,6 +649,19 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let subscriptionsImportApplyButton = "library.subscriptions.importApplyButton"
         public static let subscriptionsImportCancelButton = "library.subscriptions.importCancelButton"
         public static let subscriptionsImportDoneButton = "library.subscriptions.importDoneButton"
+        // W17/V4 playlist transfer (values byte-identical to former literals)
+        public static let playlistsImportPreview = "library.playlists.importPreview"
+        public static let playlistsImportSummary = "library.playlists.importSummary"
+        public static let playlistsImportNameField = "library.playlists.importNameField"
+        public static let playlistsImportDestinationPicker = "library.playlists.importDestinationPicker"
+        public static let playlistsImportProgress = "library.playlists.importProgress"
+        public static let playlistsImportResult = "library.playlists.importResult"
+        public static let playlistsImportApplyButton = "library.playlists.importApplyButton"
+        public static let playlistsImportCancelButton = "library.playlists.importCancelButton"
+        public static let playlistsImportDoneButton = "library.playlists.importDoneButton"
+        public static let playlistsExportSheet = "library.playlists.exportSheet"
+        public static let playlistsExportShareButton = "library.playlists.exportShareButton"
+        public static let playlistsExportCancelButton = "library.playlists.exportCancelButton"
 
         public static func chip(_ sectionRawValue: String) -> String {
             "library.chip.\(sectionRawValue.lowercased())"
