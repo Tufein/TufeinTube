@@ -597,5 +597,43 @@ extension TOSPlayerViewModel {
             )
         }
     }
+
+    /// PNG data of the WKWebView's currently rendered surface, for the
+    /// user-facing Screenshot menu action (V3). Thin async sibling of
+    /// `takeSnapshot(to:completion:)`: same `webView.takeSnapshot` capture
+    /// and platform PNG conversion, but returns bytes instead of writing a
+    /// test file (and does not post the test Darwin notification).
+    ///
+    /// Semantics — an honest "screenshot", not a clean video-only frame:
+    /// the whole rendered web surface is captured, so YouTube's own chrome
+    /// (title/controls), captions/subtitles and any other page content
+    /// visible at capture time are included. There is no way to grab just
+    /// the embedded `<video>` pixels through `WKWebView.takeSnapshot`.
+    ///
+    /// - Returns: PNG bytes, or `nil` when the snapshot fails or yields no
+    ///   image — callers surface that as a capture failure, never a crash.
+    func captureScreenshotPNGData() async -> Data? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
+            webView.takeSnapshot(with: nil) { image, error in
+                if let error {
+                    tosLog.error("[screenshot] takeSnapshot failed: \(error.localizedDescription, privacy: .public)")
+                    continuation.resume(returning: nil)
+                    return
+                }
+                #if os(iOS)
+                continuation.resume(returning: image?.pngData())
+                #else
+                if let image,
+                    let tiff = image.tiffRepresentation,
+                    let rep = NSBitmapImageRep(data: tiff)
+                {
+                    continuation.resume(returning: rep.representation(using: .png, properties: [:]))
+                } else {
+                    continuation.resume(returning: nil)
+                }
+                #endif
+            }
+        }
+    }
 }
 #endif  // !os(tvOS)

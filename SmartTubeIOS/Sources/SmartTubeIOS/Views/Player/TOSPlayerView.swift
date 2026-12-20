@@ -1538,6 +1538,20 @@ public struct TOSPlayerView: View {
             .accessibilityValue(store.settings.videoFitMode.fillFitLabel)
             .accessibilityIdentifier(AccessibilityID.TOSPlayer.videoFitRow)
 
+            // V3 Screenshot: saves the current frame (whole WKWebView
+            // surface — see `captureScreenshotPNGData`) to Photos. iOS only:
+            // PhotoSaver's Photos write is iOS-only (mirrors downloads).
+            // Literal ID pending centralization in AccessibilityID.swift.
+            #if os(iOS)
+            Button {
+                saveScreenshot(vm: vm)
+            } label: {
+                Label("Screenshot", systemImage: "camera")
+            }
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("tosPlayer.moreMenu.screenshotRow")
+            #endif
+
             Button {
                 showPlaybackStats.toggle()
             } label: {
@@ -1695,6 +1709,50 @@ public struct TOSPlayerView: View {
         .accessibilityLabel(Text("Report Incorrect Segment", bundle: .module))
         .accessibilityIdentifier(AccessibilityID.TOSPlayer.reportSegmentButton)
     }
+
+    /// V3 Screenshot (iOS): captures the current WKWebView surface via the
+    /// existing snapshot path (`captureScreenshotPNGData` — includes
+    /// YouTube chrome/captions when visible; see that method's doc) and
+    /// saves it to Photos via `PhotoSaver`. Feedback reuses the
+    /// `reportSegmentAlert` alert, following `reportSegment`'s precedent.
+    #if os(iOS)
+    private func saveScreenshot(vm: TOSPlayerViewModel) {
+        tosViewLog.notice("[screenshot] requested")
+        let title = currentVideo.title
+        Task { @MainActor in
+            guard vm.isReady, let data = await vm.captureScreenshotPNGData() else {
+                tosViewLog.error("[screenshot] ❌ capture failed (ready=\(vm.isReady, privacy: .public))")
+                reportSegmentAlert = DownloadAlertItem(
+                    title: String(localized: "Screenshot Failed", bundle: .module),
+                    message: String(
+                        localized: "Couldn't take a screenshot right now. Please try again once the video is playing.",
+                        bundle: .module))
+                return
+            }
+            do {
+                try await PhotoSaver().save(imageData: data)
+                reportSegmentAlert = DownloadAlertItem(
+                    title: String(localized: "Saved to Gallery", bundle: .module),
+                    message: String(
+                        localized: "\"\(title)\" has been saved to your Photos library.", bundle: .module))
+            } catch PhotoSaverError.accessDenied {
+                reportSegmentAlert = DownloadAlertItem(
+                    title: String(localized: "Screenshot Failed", bundle: .module),
+                    message: String(
+                        localized:
+                            "Could not save to Photos. Please check Settings → Privacy & Security → Photos and allow SmartTube to add photos.",
+                        bundle: .module))
+            } catch {
+                tosViewLog.error("[screenshot] ❌ save failed: \(error.localizedDescription, privacy: .public)")
+                reportSegmentAlert = DownloadAlertItem(
+                    title: String(localized: "Screenshot Failed", bundle: .module),
+                    message: String(
+                        localized: "Couldn't take a screenshot right now. Please try again once the video is playing.",
+                        bundle: .module))
+            }
+        }
+    }
+    #endif
 
     /// #67: submits a downvote to SponsorBlock for this segment and shows a brief
     /// confirmation. Wired from both sponsorToast and undoAutoSkipToast's report button.

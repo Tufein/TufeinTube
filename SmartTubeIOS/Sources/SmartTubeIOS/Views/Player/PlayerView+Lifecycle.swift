@@ -1093,6 +1093,108 @@ extension PlayerView {
         swipeLog.notice("[PlayerView] videoFitMode changed → \(mode) gravity=\(mode.avGravity.rawValue)")
     }
 
+    // MARK: - Screenshot (V3, iOS)
+    //
+    // More-menu row + handler live here; the row is referenced by the
+    // one-line `moreMenuScreenshotRow` insertion in `moreMenuItems`
+    // (PlayerView+Overlays.swift, where the AVPlayer more-menu list is
+    // actually assembled — Video Fit's row lives in TOSPlayerView, its
+    // AVPlayer-side *handling* above). iOS only: `PhotoSaver`'s Photos
+    // write is iOS-only (mirrors downloads); literal accessibility ID
+    // pending centralization in AccessibilityID.swift.
+    @ViewBuilder var moreMenuScreenshotRow: some View {
+        #if os(iOS)
+        Button {
+            saveScreenshotToPhotos()
+        } label: {
+            Label("Screenshot", systemImage: "camera")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        // swiftlint:disable:next raw_accessibility_identifier
+        .accessibilityIdentifier("player.moreMenu.screenshotRow")
+        Divider()
+        #endif
+    }
+
+    /// Grabs the current video frame with `AVAssetImageGenerator` at the
+    /// player's current time (zero tolerance) and saves it to Photos via
+    /// `PhotoSaver`. Semantics: video-only pixels — no player chrome, no
+    /// letterbox, and the Video Fit Fill crop is *not* applied to the
+    /// saved frame. No-item / transitioning / not-ready states fail with
+    /// honest alert feedback (reusing `sponsorReportAlertItem`, the
+    /// Lifecycle alert precedent) instead of crashing or saving black.
+    private func saveScreenshotToPhotos() {
+        showMoreMenu = false
+        #if os(iOS)
+        swipeLog.notice("[screenshot] requested")
+        Task { @MainActor in
+            guard !isTransitioning, let item = vm.player.currentItem, item.status == .readyToPlay else {
+                swipeLog.error("[screenshot] ❌ no ready frame to capture")
+                showScreenshotFeedback(
+                    title: String(localized: "Screenshot Failed", bundle: .module),
+                    message: String(
+                        localized: "Couldn't take a screenshot right now. Please try again once the video is playing.",
+                        bundle: .module))
+                return
+            }
+            let asset = item.asset
+            let time = vm.player.currentTime()
+            // copyCGImage decodes synchronously — keep it off the main actor.
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                let generator = AVAssetImageGenerator(asset: asset)
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                generator.appliesPreferredTrackTransform = true
+                guard let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) else {
+                    return nil
+                }
+                return UIImage(cgImage: cgImage).pngData()
+            }.value
+            guard let data, !data.isEmpty else {
+                swipeLog.error("[screenshot] ❌ frame grab produced no image data")
+                showScreenshotFeedback(
+                    title: String(localized: "Screenshot Failed", bundle: .module),
+                    message: String(
+                        localized: "Couldn't take a screenshot right now. Please try again once the video is playing.",
+                        bundle: .module))
+                return
+            }
+            do {
+                try await PhotoSaver().save(imageData: data)
+                let title = vm.playerInfo?.video.title ?? video.title
+                showScreenshotFeedback(
+                    title: String(localized: "Saved to Gallery", bundle: .module),
+                    message: String(
+                        localized: "\"\(title)\" has been saved to your Photos library.", bundle: .module))
+            } catch PhotoSaverError.accessDenied {
+                showScreenshotFeedback(
+                    title: String(localized: "Screenshot Failed", bundle: .module),
+                    message: String(
+                        localized:
+                            "Could not save to Photos. Please check Settings → Privacy & Security → Photos and allow SmartTube to add photos.",
+                        bundle: .module))
+            } catch {
+                swipeLog.error("[screenshot] ❌ save failed: \(error.localizedDescription)")
+                showScreenshotFeedback(
+                    title: String(localized: "Screenshot Failed", bundle: .module),
+                    message: String(
+                        localized: "Couldn't take a screenshot right now. Please try again once the video is playing.",
+                        bundle: .module))
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private func showScreenshotFeedback(title: String, message: String) {
+        sponsorReportAlertItem = DownloadAlertItem(title: title, message: message)
+    }
+    #endif
+
     // MARK: - W15 AVPlayer pinch-zoom (iOS surface)
     //
     // Depends-on: `PinchZoomPolicy` (SmartTubeIOSCore `GesturePolicy.swift`,

@@ -229,6 +229,7 @@ extension PlayerView {
             #endif
             moreMenuQueueShuffleRow
             moreMenuDownloadRow
+            moreMenuScreenshotRow
             moreMenuCaptionsRow
             moreMenuAudioTrackRow
             moreMenuDescriptionRow
