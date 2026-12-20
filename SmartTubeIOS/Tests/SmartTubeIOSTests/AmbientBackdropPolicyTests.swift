@@ -1,4 +1,5 @@
 import Foundation
+import SmartTubeIOSCore
 import Testing
 
 @testable import SmartTubeIOS
@@ -140,5 +141,76 @@ struct AmbientBackdropPolicyTests {
             url: sampleURL, requestedMaxPixelSize: AmbientBackdropPolicy.targetPixelSize)
         #expect(key.maxPixelSize == 480)
         #expect(key.url == sampleURL)
+    }
+
+    // MARK: - W17 letterboxFill constants (separate from halo, halo pinned above)
+
+    @Test("letterboxFill opacity is stronger than halo and within its own 0...1 ceiling")
+    func letterboxFillOpacityStronger() {
+        #expect(AmbientBackdropPolicy.letterboxFillOpacity == 0.85)
+        #expect(AmbientBackdropPolicy.letterboxFillOpacity > AmbientBackdropPolicy.imageOpacity)
+        #expect(AmbientBackdropPolicy.letterboxFillOpacity <= AmbientBackdropPolicy.letterboxFillMaxOpacity)
+        #expect(AmbientBackdropPolicy.letterboxFillMaxOpacity == 1.0)
+        #expect(AmbientBackdropPolicy.letterboxFillMaxOpacity > AmbientBackdropPolicy.maxOpacity)
+    }
+
+    @Test("letterboxFill blur is stronger than halo and within its ceiling")
+    func letterboxFillBlurStronger() {
+        #expect(AmbientBackdropPolicy.letterboxFillBlurRadius == 40)
+        #expect(AmbientBackdropPolicy.letterboxFillBlurRadius > AmbientBackdropPolicy.blurRadius)
+        #expect(AmbientBackdropPolicy.letterboxFillBlurRadius <= AmbientBackdropPolicy.letterboxFillMaxBlurRadius)
+    }
+
+    @Test("letterboxFill expansion bleeds wider than halo and within its ceiling")
+    func letterboxFillExpansionWider() {
+        #expect(AmbientBackdropPolicy.letterboxFillExpansion == 40)
+        #expect(AmbientBackdropPolicy.letterboxFillExpansion > AmbientBackdropPolicy.expansion)
+        #expect(AmbientBackdropPolicy.letterboxFillExpansion <= AmbientBackdropPolicy.letterboxFillMaxExpansion)
+    }
+
+    @Test("letterboxFill clamps use their own ceilings, halo clamps unchanged")
+    func letterboxFillClamps() {
+        #expect(AmbientBackdropPolicy.clampedLetterboxFillOpacity(-1) == 0)
+        #expect(AmbientBackdropPolicy.clampedLetterboxFillOpacity(AmbientBackdropPolicy.letterboxFillOpacity) == 0.85)
+        #expect(AmbientBackdropPolicy.clampedLetterboxFillOpacity(42) == AmbientBackdropPolicy.letterboxFillMaxOpacity)
+        // A value the halo would cap at 0.6 passes through for letterboxFill.
+        #expect(AmbientBackdropPolicy.clampedLetterboxFillOpacity(0.85) == 0.85)
+        #expect(AmbientBackdropPolicy.clampedLetterboxFillBlurRadius(-8) == 0)
+        #expect(
+            AmbientBackdropPolicy.clampedLetterboxFillBlurRadius(AmbientBackdropPolicy.letterboxFillBlurRadius) == 40)
+        #expect(
+            AmbientBackdropPolicy.clampedLetterboxFillBlurRadius(10_000)
+                == AmbientBackdropPolicy.letterboxFillMaxBlurRadius)
+        #expect(AmbientBackdropPolicy.clampedLetterboxFillExpansion(-24) == 0)
+        #expect(AmbientBackdropPolicy.clampedLetterboxFillExpansion(AmbientBackdropPolicy.letterboxFillExpansion) == 40)
+        #expect(
+            AmbientBackdropPolicy.clampedLetterboxFillExpansion(10_000)
+                == AmbientBackdropPolicy.letterboxFillMaxExpansion)
+    }
+
+    @Test("Per-style resolved values: halo resolves to its pinned constants, letterboxFill to its own")
+    func perStyleResolvedValues() {
+        #expect(AmbientBackdropPolicy.opacity(for: .halo) == AmbientBackdropPolicy.imageOpacity)
+        #expect(AmbientBackdropPolicy.opacity(for: .letterboxFill) == AmbientBackdropPolicy.letterboxFillOpacity)
+        #expect(AmbientBackdropPolicy.blurRadius(for: .halo) == AmbientBackdropPolicy.blurRadius)
+        #expect(AmbientBackdropPolicy.blurRadius(for: .letterboxFill) == AmbientBackdropPolicy.letterboxFillBlurRadius)
+        #expect(AmbientBackdropPolicy.expansion(for: .halo) == AmbientBackdropPolicy.expansion)
+        #expect(AmbientBackdropPolicy.expansion(for: .letterboxFill) == AmbientBackdropPolicy.letterboxFillExpansion)
+    }
+
+    // MARK: - W17 AVPlayer style selection (pure)
+
+    @Test("AVPlayer style: Fill → letterboxFill, Fit → none")
+    func avPlayerStyleSelection() {
+        #expect(AmbientBackdropPolicy.avPlayerBackdropStyle(for: .fill) == .letterboxFill)
+        #expect(AmbientBackdropPolicy.avPlayerBackdropStyle(for: .fit) == nil)
+    }
+
+    @Test("AVPlayer backdrop shows only in Fill with a thumbnail URL")
+    func avPlayerBackdropGate() {
+        #expect(AmbientBackdropPolicy.shouldShowAVPlayerBackdrop(videoFitMode: .fill, thumbnailURL: sampleURL))
+        #expect(!AmbientBackdropPolicy.shouldShowAVPlayerBackdrop(videoFitMode: .fill, thumbnailURL: nil))
+        #expect(!AmbientBackdropPolicy.shouldShowAVPlayerBackdrop(videoFitMode: .fit, thumbnailURL: sampleURL))
+        #expect(!AmbientBackdropPolicy.shouldShowAVPlayerBackdrop(videoFitMode: .fit, thumbnailURL: nil))
     }
 }

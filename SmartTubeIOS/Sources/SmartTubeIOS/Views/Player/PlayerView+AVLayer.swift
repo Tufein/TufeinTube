@@ -28,6 +28,14 @@ import AppKit
 // The mapping is unconditional: iOS, macOS and tvOS all share it through
 // the same `playerContentView` call sites.
 // `avGravity` mapping lives in PlayerView+AuxViews.swift (single definition).
+//
+// W17 ambient Fill: in `.fill` the iOS/macOS host surfaces above clear
+// their layer backgrounds (see `videoFitMode` on
+// `FullScreenPlayerLayerView`/`PlayerNSLayerView`) so the SwiftUI
+// `.letterboxFill` backdrop behind them shows through the letterbox —
+// both modes keep `.resizeAspect`, so Fill never crops. tvOS keeps its
+// black layer (no `AmbientBackdropView` there) and Shorts'
+// `PlayerAVLayerView` is untouched.
 
 // MARK: - W15 AVPlayer pinch-zoom state + transform
 //
@@ -189,10 +197,33 @@ final class AVPlayerPinchZoomState {
 struct FullScreenPlayerLayerView: UIViewRepresentable {
     let hostView: PersistentPlayerHostView
     var videoGravity: AVLayerVideoGravity
+    /// W17: persisted Video Fit mode. `.fill` clears both black backgrounds
+    /// this surface paints (the representable container and the persistent
+    /// host's `AVPlayerLayer`, whose black `backgroundColor` is set in
+    /// `PlayerStateStore.PersistentPlayerHostView.init`) so the SwiftUI
+    /// `.letterboxFill` ambient backdrop behind this view shows through
+    /// the letterbox area; `.fit` restores both to black. Applied in
+    /// `makeUIView` + `updateUIView` (live on settings change, no reload)
+    /// and mirrored by the settings `onChange` sync in
+    /// `PlayerView+Lifecycle.applyVideoFitGravity`, exactly like
+    /// `videoGravity` above. Clearing the persistent layer is safe for
+    /// mini/PiP: the mini container paints black (`MiniPlayerView`) and
+    /// PiP's window is system-backed — neither shows this backdrop.
+    var videoFitMode: AppSettings.VideoFitMode = .fit
+
+    /// Fill → transparent (container + host layer), Fit → black (both).
+    private func applyVideoFitBackground(container: UIView) {
+        if videoFitMode == .fill {
+            container.backgroundColor = .clear
+            hostView.playerLayer.backgroundColor = nil
+        } else {
+            container.backgroundColor = .black
+            hostView.playerLayer.backgroundColor = UIColor.black.cgColor
+        }
+    }
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
-        container.backgroundColor = .black
         container.isAccessibilityElement = false
         container.accessibilityElementsHidden = true
         hostView.videoGravity = videoGravity
@@ -204,11 +235,13 @@ struct FullScreenPlayerLayerView: UIViewRepresentable {
             hostView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             hostView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
+        applyVideoFitBackground(container: container)
         return container
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
         hostView.videoGravity = videoGravity
+        applyVideoFitBackground(container: uiView)
     }
 }
 #endif
@@ -587,17 +620,30 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
 struct PlayerNSLayerView: NSViewRepresentable {
     let player: AVPlayer?
     var videoGravity: AVLayerVideoGravity = .resizeAspect
+    /// W17: macOS twin of `FullScreenPlayerLayerView.videoFitMode` — here
+    /// the `AVPlayerLayer` *is* the view's layer, so Fill clears its
+    /// background (letting the SwiftUI `.letterboxFill` backdrop behind
+    /// this view show through the letterbox area) and Fit paints it black.
+    /// Live via `updateNSView` on settings change, no reload.
+    var videoFitMode: AppSettings.VideoFitMode = .fit
+
+    private func applyVideoFitBackground(to view: _PlayerNSView) {
+        view.playerLayer.backgroundColor =
+            videoFitMode == .fill ? nil : NSColor.black.cgColor
+    }
 
     func makeNSView(context: Context) -> _PlayerNSView {
         let view = _PlayerNSView()
         view.playerLayer.player = player
         view.playerLayer.videoGravity = videoGravity
+        applyVideoFitBackground(to: view)
         return view
     }
 
     func updateNSView(_ nsView: _PlayerNSView, context: Context) {
         nsView.playerLayer.player = player
         nsView.playerLayer.videoGravity = videoGravity
+        applyVideoFitBackground(to: nsView)
     }
 
     final class _PlayerNSView: NSView {

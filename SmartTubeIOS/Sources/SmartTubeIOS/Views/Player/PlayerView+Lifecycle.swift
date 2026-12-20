@@ -138,16 +138,53 @@ extension PlayerView {
         #if os(iOS)
         let pinchZoom = AVPlayerPinchZoomState.shared
         #endif
+        // W17 ambient Fill thumbnail source: the same already-owned
+        // current-video thumbnail AVPlayer uses elsewhere in this surface
+        // (audio-only overlay reads `vm.playerInfo?.video.thumbnailURL`;
+        // TOS's `displayThumbnailURL` is that VM's DeArrow-aware twin and
+        // has no AVPlayer counterpart — `vm.currentVideo` is set at
+        // `load()` start and follows next/previous within a presentation,
+        // so it leads the chain; `video` is the presented-video fallback,
+        // mirroring the title overlay's `vm.playerInfo?.video ?? video`).
+        // No new fetch: `AmbientBackdropView` loads via the shared W3
+        // `CachedAsyncImage` pipeline like TOS.
+        #if !os(tvOS)
+        let avAmbientThumbnailURL =
+            vm.currentVideo?.thumbnailURL ?? vm.playerInfo?.video.thumbnailURL ?? video.thumbnailURL
+        #endif
         return GeometryReader { geo in
             ZStack {
                 Color.black.ignoresSafeArea()
+
+                // W17: AVPlayer Fill ambient letterbox — blurred thumbnail
+                // behind the player layer, replacing the black above in
+                // Fill's letterbox/pillarbox area (Fit keeps black). Lives
+                // only here in the fullscreen content, never on the
+                // persistent host view, so mini-player transplant and PiP
+                // are unaffected by construction; the host layer is made
+                // transparent in Fill by the representables below (and the
+                // `applyVideoFitGravity` onChange sync), live with no
+                // reload. Audio-only: the thumbnail overlay further down
+                // paints its own opaque black, covering this backdrop
+                // entirely — its behaviour is unchanged.
+                #if !os(tvOS)
+                if AmbientBackdropPolicy.shouldShowAVPlayerBackdrop(
+                    videoFitMode: store.settings.videoFitMode,
+                    thumbnailURL: avAmbientThumbnailURL),
+                    let avAmbientThumbnailURL
+                {
+                    AmbientBackdropView(thumbnailURL: avAmbientThumbnailURL, style: .letterboxFill)
+                        .ignoresSafeArea()
+                }
+                #endif
 
                 #if os(iOS)
                 // FullScreenPlayerLayerView: wraps PersistentPlayerHostView so the AVPlayerLayer
                 // survives PlayerView dismiss/re-present cycles (mini-player feature).
                 FullScreenPlayerLayerView(
                     hostView: playerState.playerHostView,
-                    videoGravity: store.settings.videoFitMode.avGravity
+                    videoGravity: store.settings.videoFitMode.avGravity,
+                    videoFitMode: store.settings.videoFitMode
                 )
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
@@ -167,9 +204,12 @@ extension PlayerView {
                     audioOnlyThumbnailOverlay
                 }
                 #elseif os(macOS)
-                PlayerNSLayerView(player: vm.player, videoGravity: store.settings.videoFitMode.avGravity)
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
+                PlayerNSLayerView(
+                    player: vm.player, videoGravity: store.settings.videoFitMode.avGravity,
+                    videoFitMode: store.settings.videoFitMode
+                )
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
                 if vm.isAudioOnlyMode {
                     audioOnlyThumbnailOverlay
                 }
@@ -1112,9 +1152,20 @@ extension PlayerView {
     /// backdrop keeps its existing fill logic (W13 roadmap §1), and
     /// re-expanding to full screen re-applies this setting via
     /// `FullScreenPlayerLayerView.updateUIView`.
+    ///
+    /// W17: alongside gravity, Fill clears the persistent host layer's
+    /// black `backgroundColor` (Fit restores it) so the `.letterboxFill`
+    /// ambient backdrop in `playerContentView` shows through; the
+    /// representable's container background is synced in its
+    /// `updateUIView` from the same setting. Both fire live from the
+    /// settings `onChange` below — no reload, no representable recreation.
+    /// A cleared layer left behind by a Fill→minimize is harmless: the
+    /// mini container paints black and PiP's window is system-backed.
     private func applyVideoFitGravity(_ mode: AppSettings.VideoFitMode) {
         #if os(iOS)
         playerState.playerHostView.videoGravity = mode.avGravity
+        playerState.playerHostView.playerLayer.backgroundColor =
+            mode == .fill ? nil : UIColor.black.cgColor
         #endif
         swipeLog.notice("[PlayerView] videoFitMode changed → \(mode) gravity=\(mode.avGravity.rawValue)")
     }

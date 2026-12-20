@@ -1,5 +1,26 @@
 #if !os(tvOS)
+import SmartTubeIOSCore
 import SwiftUI
+
+// MARK: - AmbientBackdropStyle
+
+/// Visual style of `AmbientBackdropView`.
+///
+/// - `halo` (default): the V2 TOS treatment — a modest blurred glow spilling
+///   ~24pt past the player frame, clipped concentrically and faded at the
+///   edges into the theme background. Used only by TOS (`TOSPlayerView`);
+///   its constants and rendering path below are unchanged by W17.
+/// - `letterboxFill`: the W17 AVPlayer-Fill treatment — a stronger,
+///   full-bleed blurred thumbnail behind the (transparent-background) AV
+///   player layer, filling the letterbox/pillarbox area edge-to-edge with
+///   no clip and no edge fade. Mirrors the TOS in-page Fill backdrop
+///   (blur 40 / saturate 1.35 / opacity 0.85 / 40px bleed in
+///   `TOSPlayerStateDetectionJS`), which is the visual-parity reference;
+///   the TOS path itself is untouched.
+enum AmbientBackdropStyle: Equatable, Sendable {
+    case halo
+    case letterboxFill
+}
 
 // MARK: - AmbientBackdropPolicy (pure decisions)
 
@@ -42,8 +63,36 @@ enum AmbientBackdropPolicy {
 
     /// Fraction of the frame width/height over which the edges fade to the
     /// theme background (top/bottom for the vertical gradient,
-    /// leading/trailing for the horizontal one).
+    /// leading/trailing for the horizontal one). Halo style only —
+    /// `letterboxFill` has no edge fade (edge-to-edge by design).
     static let edgeFadeFraction: CGFloat = 0.22
+
+    // MARK: letterboxFill constants (W17, AVPlayer Fill — separate from halo)
+
+    /// Opacity of the `letterboxFill` layer. Stronger than the halo's 0.5:
+    /// in AVPlayer Fill the blurred thumbnail *is* the letterbox area
+    /// (visible, not just a spill past an opaque surface), matching the
+    /// TOS in-page Fill backdrop's 0.85.
+    static let letterboxFillOpacity: Double = 0.85
+    /// Ceiling for `clampedLetterboxFillOpacity(_:)` — the letterbox may be
+    /// fully opaque, unlike the halo's subtle 0.6 ceiling.
+    static let letterboxFillMaxOpacity: Double = 1.0
+
+    /// Fixed blur radius (points) for `letterboxFill`. Stronger than the
+    /// halo's 32 (a full-bleed fill must not read as a recognisable still),
+    /// matching the TOS in-page Fill backdrop's `blur(40px)`.
+    static let letterboxFillBlurRadius: CGFloat = 40
+    /// Ceiling for `clampedLetterboxFillBlurRadius(_:)`.
+    static let letterboxFillMaxBlurRadius: CGFloat = 64
+
+    /// How far (points) the `letterboxFill` image extends past the frame on
+    /// every side (negative padding inside overlay content, like the halo).
+    /// 40pt of bleed keeps the blur's transparent falloff outside the
+    /// visible frame so the fill stays edge-to-edge opaque-looking;
+    /// matches the TOS in-page backdrop's −40px inset.
+    static let letterboxFillExpansion: CGFloat = 40
+    /// Ceiling for `clampedLetterboxFillExpansion(_:)`.
+    static let letterboxFillMaxExpansion: CGFloat = 64
 
     /// Crossfade duration (seconds) when the thumbnail changes. Routed
     /// through `DesignTokens.Motion.animation(reduceMotion:…)`, so Reduce
@@ -93,6 +142,63 @@ enum AmbientBackdropPolicy {
         let start = min(max(edgeFadeFraction, 0), 0.5)
         return (start: start, end: 1 - start)
     }
+
+    // MARK: letterboxFill clamps + per-style resolved values
+
+    static func clampedLetterboxFillOpacity(_ value: Double) -> Double {
+        min(max(value, 0), letterboxFillMaxOpacity)
+    }
+
+    static func clampedLetterboxFillBlurRadius(_ value: CGFloat) -> CGFloat {
+        min(max(value, 0), letterboxFillMaxBlurRadius)
+    }
+
+    static func clampedLetterboxFillExpansion(_ value: CGFloat) -> CGFloat {
+        min(max(value, 0), letterboxFillMaxExpansion)
+    }
+
+    /// Resolved (clamped) opacity for a style. `.halo` resolves to the
+    /// pinned halo value above (unchanged); `.letterboxFill` to its own.
+    static func opacity(for style: AmbientBackdropStyle) -> Double {
+        switch style {
+        case .halo: clampedOpacity(imageOpacity)
+        case .letterboxFill: clampedLetterboxFillOpacity(letterboxFillOpacity)
+        }
+    }
+
+    /// Resolved (clamped) blur radius for a style.
+    static func blurRadius(for style: AmbientBackdropStyle) -> CGFloat {
+        switch style {
+        case .halo: clampedBlurRadius(blurRadius)
+        case .letterboxFill: clampedLetterboxFillBlurRadius(letterboxFillBlurRadius)
+        }
+    }
+
+    /// Resolved (clamped) expansion for a style.
+    static func expansion(for style: AmbientBackdropStyle) -> CGFloat {
+        switch style {
+        case .halo: clampedExpansion(expansion)
+        case .letterboxFill: clampedLetterboxFillExpansion(letterboxFillExpansion)
+        }
+    }
+
+    // MARK: AVPlayer Video-Fit → style selection (pure)
+
+    /// The ambient style AVPlayer shows for a persisted Video Fit mode:
+    /// `.fill` → `.letterboxFill`, `.fit` → none (black letterbox, today's
+    /// behaviour). TOS never consults this — it keeps its halo + in-page
+    /// Fill backdrop.
+    static func avPlayerBackdropStyle(for mode: AppSettings.VideoFitMode) -> AmbientBackdropStyle? {
+        mode == .fill ? .letterboxFill : nil
+    }
+
+    /// Whether the AVPlayer fullscreen surface shows the ambient letterbox
+    /// fill: Fill mode *and* a thumbnail URL (same display gate as halo).
+    static func shouldShowAVPlayerBackdrop(
+        videoFitMode: AppSettings.VideoFitMode, thumbnailURL: URL?
+    ) -> Bool {
+        avPlayerBackdropStyle(for: videoFitMode) != nil && shouldDisplay(thumbnailURL: thumbnailURL)
+    }
 }
 
 // MARK: - AmbientBackdropView (V2 ambient player)
@@ -128,9 +234,21 @@ enum AmbientBackdropPolicy {
 // the watch-page layout, where it spills past the player frame — above
 // it into the safe-area strip, and below it underneath the watch page,
 // whose opaque theme background paints over the bottom spill.
+//
+// W17 `letterboxFill` is the AVPlayer counterpart: rendered by
+// `PlayerView+Lifecycle` behind the AV layer only in Video Fit Fill,
+// where the host layer background is cleared (see
+// `PlayerView+AVLayer.swift`) so the fill shows through the letterbox
+// area. It never appears in Fit (black, unchanged), in the mini-player
+// or PiP (it lives in the fullscreen SwiftUI content, not on the
+// persistent host view), or on tvOS (this file is `!os(tvOS)`).
 
 struct AmbientBackdropView: View {
     let thumbnailURL: URL?
+    /// Visual style; `.halo` default keeps the TOS call site
+    /// (`AmbientBackdropView(thumbnailURL:)`) byte-identical in behaviour.
+    /// AVPlayer Fill passes `.letterboxFill` (W17).
+    var style: AmbientBackdropStyle = .halo
 
     @Environment(\.appTheme) private var appTheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -158,6 +276,43 @@ struct AmbientBackdropView: View {
 
     @ViewBuilder
     private func ambientImage(url: URL) -> some View {
+        switch style {
+        case .halo:
+            haloImage(url: url)
+        case .letterboxFill:
+            letterboxFillImage(url: url)
+        }
+    }
+
+    /// W17 `letterboxFill`: full-bleed blurred thumbnail for AVPlayer Fill.
+    /// Same cheap static recipe as the halo (W3 `CachedAsyncImage` at the
+    /// 480px bucket — the stored thumbnail's own resolution, so no larger
+    /// decode is needed under a 40pt blur — saturation, fixed blur, video-
+    /// change crossfade from `body`), but stronger and edge-to-edge: wider
+    /// negative-padding bleed so the blur falloff lands outside the frame,
+    /// no concentric clip and no edge fade (there is no page background to
+    /// melt into — the AV surface behind it is black, and the fill must
+    /// reach the screen edges). Saturation reuses the single halo constant
+    /// (same 1.35 in the TOS in-page Fill backdrop). Layout-neutral like
+    /// the halo: lives in `body`'s overlay, never sizes its host.
+    @ViewBuilder
+    private func letterboxFillImage(url: URL) -> some View {
+        CachedAsyncImage(
+            url: url,
+            targetPixelSize: AmbientBackdropPolicy.targetPixelSize
+        ) {
+            Color.clear
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(-AmbientBackdropPolicy.expansion(for: .letterboxFill))
+        .saturation(AmbientBackdropPolicy.saturation)
+        .blur(radius: AmbientBackdropPolicy.blurRadius(for: .letterboxFill))
+        .opacity(AmbientBackdropPolicy.opacity(for: .letterboxFill))
+    }
+
+    /// The original V2 halo image — unchanged by W17 (TOS only).
+    @ViewBuilder
+    private func haloImage(url: URL) -> some View {
         CachedAsyncImage(
             url: url,
             targetPixelSize: AmbientBackdropPolicy.targetPixelSize
