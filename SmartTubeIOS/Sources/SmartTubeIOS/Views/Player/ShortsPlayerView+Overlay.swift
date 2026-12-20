@@ -46,7 +46,15 @@ enum ShortsDoubleTapLikePolicy {
     /// - paused inside the native-controls zone → WKWebView owns the tap;
     /// - current index out of bounds → nothing to like.
     static func shouldToggleLike(_ inputs: Inputs) -> Bool {
-        guard ShortsCommentsPresenter.allowsPaging(commentsPresented: inputs.commentsPresented),
+        // `ShortsCommentsPresenter` lives in the `!os(tvOS)` comments sheet;
+        // on tvOS there is no comments presentation, so paging is only ever
+        // blocked by the presented flag itself.
+        #if os(tvOS)
+        let commentsAllowPaging = !inputs.commentsPresented
+        #else
+        let commentsAllowPaging = ShortsCommentsPresenter.allowsPaging(commentsPresented: inputs.commentsPresented)
+        #endif
+        guard commentsAllowPaging,
             inputs.isSignedIn,
             inputs.screenHeight > 0,
             toggleTargetIndex(currentIndex: inputs.currentIndex, videoCount: inputs.videoCount) != nil
