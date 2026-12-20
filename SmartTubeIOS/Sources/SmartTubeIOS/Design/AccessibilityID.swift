@@ -263,6 +263,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let moreMenuScrollView = "player.moreMenu.scrollView"
         public static let screenshotRow = "player.moreMenu.screenshotRow"
         public static let submitSegmentRow = "player.moreMenu.submitSegmentRow"
+        public static let moreMenuDownloadFormatsRow = "player.moreMenu.downloadFormatsRow"
         public static let castButton = "player.castButton"
         public static let moreMenuSpeedRow = "player.moreMenu.speedRow"
         public static let moreMenuQualityRow = "player.moreMenu.qualityRow"
@@ -552,6 +553,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     public enum VideoCard {
         public static let liveBadge = "video.card.liveBadge"
         public static let saveThumbnail = "video.menu.saveThumbnail"
+        public static let downloadFormats = "video.menu.downloadFormats"
     }
 
     // MARK: - Shared state views (UX-03)
@@ -692,6 +694,17 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     }
 
     // MARK: - Mini player
+
+    // MARK: - Download format picker (W17; values byte-identical to former literals)
+
+    public enum DownloadFormat {
+        public static let picker = "download.formatPicker"
+        public static let audioOnly = "download.formatPicker.audioOnly"
+
+        public static func video(_ height: Int) -> String {
+            "download.formatPicker.video.\(height)"
+        }
+    }
 
     // MARK: - Chromecast (V3; values byte-identical to former literals)
 

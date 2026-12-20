@@ -669,6 +669,21 @@ extension PlayerView {
         .foregroundStyle(.primary)
         .disabled(downloadService.state.isActive)
         .accessibilityIdentifier(AccessibilityID.Player.moreMenuDownloadButton)
+        // W17 integrator wiring: format picker before downloading (the
+        // instant row above keeps the historic behavior).
+        Button {
+            showMoreMenu = false
+            showDownloadFormatPicker = true
+        } label: {
+            Label("Download…", systemImage: AppSymbol.download)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .disabled(downloadService.state.isActive)
+        .accessibilityIdentifier(AccessibilityID.Player.moreMenuDownloadFormatsRow)
         Divider()
         #endif
     }

@@ -35,6 +35,9 @@ public struct PlayerView: View {
     @State var showSpeedPicker = false
     @State var showQualityPicker = false
     @State var showCaptionPicker = false
+    /// W17 integrator wiring: per-download format picker (card menu shipped it
+    /// first). Presented from `applyNavigationAndDownloads`.
+    @State var showDownloadFormatPicker = false
     @State var showAudioTrackPicker = false
     @State var showSleepTimerPicker = false
     @State var showMoreMenu = false

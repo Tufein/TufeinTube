@@ -575,7 +575,7 @@ public struct VideoCardView: View {
         }
         .disabled(downloadService.state.isActive)
         // Literal flagged: integrator to register in AccessibilityID.
-        .accessibilityIdentifier("video.menu.downloadFormats")
+        .accessibilityIdentifier(AccessibilityID.VideoCard.downloadFormats)
         Button {
             downloadService.download(video: video, mode: .audioOnly)
         } label: {

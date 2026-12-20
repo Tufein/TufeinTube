@@ -1552,6 +1552,13 @@ extension PlayerView {
             .alert(item: $downloadAlertItem) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
             }
+            // W17 integrator wiring: "Download…" format picker (card menu has
+            // the same sheet; the service is the player-owned instance here).
+            .sheet(isPresented: $showDownloadFormatPicker) {
+                DownloadFormatPickerView(
+                    video: vm.playerInfo?.video ?? video,
+                    downloadService: downloadService)
+            }
         #else
         return withNavigation
         #endif

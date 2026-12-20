@@ -64,7 +64,7 @@ struct DownloadFormatPickerView: View {
             }
         }
         // Literal flagged: integrator to register in AccessibilityID.
-        .accessibilityIdentifier("download.formatPicker")
+        .accessibilityIdentifier(AccessibilityID.DownloadFormat.picker)
         .task(id: video.id) {
             availability = await downloadService.fetchDownloadFormatOptions(videoId: video.id)
             isLoading = false
@@ -78,7 +78,7 @@ struct DownloadFormatPickerView: View {
                     ForEach(videoOptions) { option in
                         optionRow(option)
                             // Literals flagged: integrator to register in AccessibilityID.
-                            .accessibilityIdentifier("download.formatPicker.video.\(option.height ?? 0)")
+                            .accessibilityIdentifier(AccessibilityID.DownloadFormat.video(option.height ?? 0))
                     }
                 } header: {
                     Text(String(localized: "Video", bundle: .module))
@@ -90,7 +90,7 @@ struct DownloadFormatPickerView: View {
                 Section {
                     optionRow(audioOption)
                         // Literal flagged: integrator to register in AccessibilityID.
-                        .accessibilityIdentifier("download.formatPicker.audioOnly")
+                        .accessibilityIdentifier(AccessibilityID.DownloadFormat.audioOnly)
                 } header: {
                     Text(String(localized: "Audio", bundle: .module))
                 }
