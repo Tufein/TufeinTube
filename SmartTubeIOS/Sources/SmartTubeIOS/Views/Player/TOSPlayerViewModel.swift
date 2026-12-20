@@ -324,6 +324,8 @@ final class TOSPlayerViewModel: NSObject {
     var liveStreamInfo: LiveStreamInfo?
     /// Read-only live chat continuation token from `/next`; nil for VODs / chat off.
     var liveChatContinuation: String?
+    /// Whether `liveChatContinuation` came from a replay-flagged renderer (W17).
+    var liveChatIsReplay: Bool = false
     /// Current subscription state for the playing video's channel (optimistic after tap).
     var channelSubscribed: Bool = false
     /// True while subscribe/unsubscribe is in flight.

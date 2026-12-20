@@ -173,13 +173,13 @@ public struct QueueManagementView: View {
         }
         .alert("Save Queue as Playlist", isPresented: $showSaveQueueAlert) {
             TextField("Playlist Name", text: $saveQueueTitle)
-                .accessibilityIdentifier("queueManagement.saveAsPlaylistTitleField")
+                .accessibilityIdentifier(AccessibilityID.QueueManagement.saveAsPlaylistTitleField)
             Button("Save") { saveQueueAsLocalPlaylist() }
                 .disabled(
                     isSavingQueue || pendingSaveVideoIds.isEmpty
                         || saveQueueTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 )
-                .accessibilityIdentifier("queueManagement.saveAsPlaylistConfirmButton")
+                .accessibilityIdentifier(AccessibilityID.QueueManagement.saveAsPlaylistConfirmButton)
             Button("Cancel", role: .cancel) { pendingSaveVideoIds = [] }
         } message: {
             Text(
@@ -531,7 +531,7 @@ private extension QueueManagementView {
             .disabled(isMutating || isSavingQueue || !isLoaded || videos.isEmpty)
             .accessibilityLabel(Text("Save Queue as Playlist", bundle: .module))
             .accessibilityHint(Text(saveQueueHint, bundle: .module))
-            .accessibilityIdentifier("queueManagement.saveAsPlaylistButton")
+            .accessibilityIdentifier(AccessibilityID.QueueManagement.saveAsPlaylistButton)
             Spacer(minLength: DesignTokens.Spacing.sm)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

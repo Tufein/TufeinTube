@@ -97,8 +97,19 @@ struct TOSWatchPageView: View {
 
     private var showsLiveChat: Bool { isLiveVideo && liveChatContinuation != nil }
 
+    /// W17: live vs recorded-chat replay vs hidden, from the verified
+    /// `isReplay` flag on the continuation's renderer.
+    private var liveChatSectionMode: LiveChatSectionMode {
+        LiveChatSectionMode.resolve(
+            isLive: isLiveVideo,
+            isReplay: vm?.liveChatIsReplay ?? false,
+            continuation: liveChatContinuation)
+    }
+
+    private var showsChatSection: Bool { liveChatSectionMode != .unavailable }
+
     private var liveChatTaskID: String {
-        "\(vm?.videoId ?? currentVideo.id)|\(liveChatContinuation ?? "")|\(isLiveVideo)"
+        "\(vm?.videoId ?? currentVideo.id)|\(liveChatContinuation ?? "")|\(isLiveVideo)|\(liveChatSectionMode)"
     }
 
     private var metaViewCount: String? {
@@ -264,7 +275,7 @@ struct TOSWatchPageView: View {
         VStack(alignment: .leading, spacing: 18) {
             primaryContent
             playlistUpNextSection
-            if showsLiveChat { liveChatPanel }
+            if showsChatSection { liveChatPanel }
             if store.settings.watchPageShowComments { commentsSection }
             if store.settings.watchPageShowRelated { relatedSection }
         }
@@ -284,7 +295,7 @@ struct TOSWatchPageView: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 playlistUpNextSection
-                if showsLiveChat { liveChatPanel }
+                if showsChatSection { liveChatPanel }
                 if store.settings.watchPageShowRelated { relatedSection }
             }
             .frame(minWidth: 280, idealWidth: 330, maxWidth: 380, alignment: .topLeading)
@@ -315,6 +326,8 @@ struct TOSWatchPageView: View {
             mint: mint,
             onRefresh: { refreshLiveChat() },
             api: api,
+            mode: liveChatSectionMode == .replay ? .replay : .live,
+            replayVideoId: vm?.videoId ?? currentVideo.id,
             onAppear: { startLiveChatPolling() },
             onDisappear: { liveChat.stopPolling() }
         )

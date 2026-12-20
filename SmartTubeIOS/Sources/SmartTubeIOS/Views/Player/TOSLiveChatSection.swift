@@ -271,7 +271,7 @@ struct TOSLiveChatSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 // Literal flagged for AccessibilityID centralisation.
-                .accessibilityIdentifier("tosWatchPage.liveChatReplayNote")
+                .accessibilityIdentifier(AccessibilityID.WatchPage.liveChatReplayNote)
             replayContent
         }
     }
@@ -304,7 +304,7 @@ struct TOSLiveChatSection: View {
             .disabled(replayRefreshDisabled)
             .accessibilityLabel("Refresh chat replay")
             // Literal flagged for AccessibilityID centralisation.
-            .accessibilityIdentifier("tosWatchPage.liveChatReplayRefreshButton")
+            .accessibilityIdentifier(AccessibilityID.WatchPage.liveChatReplayRefreshButton)
         }
     }
 
@@ -331,7 +331,7 @@ struct TOSLiveChatSection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     // Literal flagged for AccessibilityID centralisation.
-                    .accessibilityIdentifier("tosWatchPage.liveChatReplayEnd")
+                    .accessibilityIdentifier(AccessibilityID.WatchPage.liveChatReplayEnd)
             }
         }
     }

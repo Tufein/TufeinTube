@@ -48,6 +48,9 @@ public struct NextInfo: Sendable, Codable {
     /// `/next` live-chat panel / `liveChatRenderer` shape. Nil when chat is off or
     /// the response has no recognisable token.
     public let liveChatContinuation: String?
+    /// Whether the continuation's renderer was flagged `isReplay` (W17): a
+    /// finished stream's recorded chat, fetched via the replay endpoint.
+    public let liveChatIsReplay: Bool
 
     public init(
         relatedVideos: [Video],
@@ -61,7 +64,8 @@ public struct NextInfo: Sendable, Codable {
         ownerSubscriberCountText: String? = nil,
         isChannelSubscribed: Bool? = nil,
         liveStreamInfo: LiveStreamInfo? = nil,
-        liveChatContinuation: String? = nil
+        liveChatContinuation: String? = nil,
+        liveChatIsReplay: Bool = false
     ) {
         self.relatedVideos = relatedVideos
         self.likeStatus = likeStatus
@@ -75,6 +79,7 @@ public struct NextInfo: Sendable, Codable {
         self.isChannelSubscribed = isChannelSubscribed
         self.liveStreamInfo = liveStreamInfo
         self.liveChatContinuation = liveChatContinuation
+        self.liveChatIsReplay = liveChatIsReplay
     }
 }
 

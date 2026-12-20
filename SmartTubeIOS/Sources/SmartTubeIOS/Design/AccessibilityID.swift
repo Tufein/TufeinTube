@@ -435,6 +435,10 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let clearPlayedButton = "queueManagement.clearPlayedButton"
         public static let shuffleButton = "queueManagement.shuffleButton"
 
+        public static let saveAsPlaylistButton = "queueManagement.saveAsPlaylistButton"
+        public static let saveAsPlaylistTitleField = "queueManagement.saveAsPlaylistTitleField"
+        public static let saveAsPlaylistConfirmButton = "queueManagement.saveAsPlaylistConfirmButton"
+
         public static func row(_ videoId: String) -> String { "queueManagement.row.\(videoId)" }
         public static func moveUpButton(_ videoId: String) -> String { "queueManagement.moveUp.\(videoId)" }
         public static func moveDownButton(_ videoId: String) -> String { "queueManagement.moveDown.\(videoId)" }
@@ -492,6 +496,9 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let liveChatMessage = "tosWatchPage.liveChatMessage"
         public static let liveChatRefreshButton = "tosWatchPage.liveChatRefreshButton"
         public static let liveChatRetryButton = "tosWatchPage.liveChatRetryButton"
+        public static let liveChatReplayNote = "tosWatchPage.liveChatReplayNote"
+        public static let liveChatReplayRefreshButton = "tosWatchPage.liveChatReplayRefreshButton"
+        public static let liveChatReplayEnd = "tosWatchPage.liveChatReplayEnd"
         public static let channelNotificationMenu = "tosWatchPage.channelNotificationMenu"
         public static let playlistPanel = "tosWatchPage.playlistPanel"
         public static let playlistCurrentRow = "tosWatchPage.playlistCurrentRow"

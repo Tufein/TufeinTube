@@ -297,6 +297,7 @@ extension TOSPlayerViewModel {
             if liveInfo.isLive { applyLiveMetadataHint(true) }
         }
         liveChatContinuation = info.liveChatContinuation
+        liveChatIsReplay = info.liveChatIsReplay
     }
 
     /// Removes the current video and any already-seen videos from a candidate list.

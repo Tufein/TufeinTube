@@ -222,8 +222,11 @@ extension InnerTubeAPI {
             let chapters = parseChapters(from: webData)
             let meta = parseWatchMetadata(from: webData)
             let liveInfo = parseLiveStreamInfo(from: webData) ?? parseLiveStreamInfo(from: tvData)
+            let liveChatInfo =
+                parseLiveChatContinuationInfo(from: webData) ?? parseLiveChatContinuationInfo(from: tvData)
             let liveChatContinuation =
                 parseLiveChatContinuation(from: webData) ?? parseLiveChatContinuation(from: tvData)
+                ?? liveChatInfo?.token
             tubeLog.notice(
                 "fetchNextInfo (auth) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public) live=\(liveInfo?.isLive ?? false, privacy: .public) chat=\(liveChatContinuation != nil, privacy: .public)"
             )
@@ -233,7 +236,8 @@ extension InnerTubeAPI {
                 publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
                 likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText,
                 isChannelSubscribed: meta.isChannelSubscribed,
-                liveStreamInfo: liveInfo, liveChatContinuation: liveChatContinuation
+                liveStreamInfo: liveInfo, liveChatContinuation: liveChatContinuation,
+                liveChatIsReplay: liveChatInfo?.isReplay ?? false
             )
         } else {
             let data = try await post(endpoint: "next", body: tvBody)
@@ -241,7 +245,8 @@ extension InnerTubeAPI {
             let chapters = parseChapters(from: data)
             let meta = parseWatchMetadata(from: data)
             let liveInfo = parseLiveStreamInfo(from: data)
-            let liveChatContinuation = parseLiveChatContinuation(from: data)
+            let liveChatInfo = parseLiveChatContinuationInfo(from: data)
+            let liveChatContinuation = parseLiveChatContinuation(from: data) ?? liveChatInfo?.token
             tubeLog.notice(
                 "fetchNextInfo (anon) → related=\(videos.count, privacy: .public) chapters=\(chapters.count, privacy: .public) live=\(liveInfo?.isLive ?? false, privacy: .public) chat=\(liveChatContinuation != nil, privacy: .public)"
             )
@@ -251,7 +256,8 @@ extension InnerTubeAPI {
                 publishedTimeText: meta.publishedTimeText, ownerAvatarURL: meta.ownerAvatarURL,
                 likeCountText: meta.likeCountText, ownerSubscriberCountText: meta.ownerSubscriberCountText,
                 isChannelSubscribed: meta.isChannelSubscribed,
-                liveStreamInfo: liveInfo, liveChatContinuation: liveChatContinuation
+                liveStreamInfo: liveInfo, liveChatContinuation: liveChatContinuation,
+                liveChatIsReplay: liveChatInfo?.isReplay ?? false
             )
         }
     }
