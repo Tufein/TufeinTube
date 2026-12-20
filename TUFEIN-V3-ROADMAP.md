@@ -62,7 +62,7 @@ Al overgenomen (geen actie): achtergrond/PiP-pop-up, downloads (+subs/playlist/a
 
 ## 5. Uitvoeringsstatus V3 (20 december 2026)
 
-Alle negen agents geïntegreerd op `main`. Integratiewerk: centrale AccessibilityID-registraties (Trending, Screenshot, SubmitSegment, SaveThumbnail, Subscriptions-transfer, Cast). i18n loopt; daarna definitieve poort + v3.0.0-release.
+Alle negen agents geïntegreerd op `main`. Integratiewerk: centrale AccessibilityID-registraties (Trending, Screenshot, SubmitSegment, SaveThumbnail, Subscriptions-transfer, Cast). Definitieve poort: CI 2509/387 groen, alle builds groen (incl. tvOS-timestampfix + lintfix), versie 3.0.0 (34) bewezen, daarna push + tag + release.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
