@@ -33,6 +33,9 @@ public struct LibraryView: View {
     @State private var isCreatingPlaylist = false
     @State private var createPlaylistError: String?
     @State private var showClearHistoryConfirm = false
+    @State private var historySearchQuery = ""
+    @State private var historyDateBucket: LocalWatchHistoryDateBucket = .all
+    @State private var showDeleteFilteredHistoryConfirm = false
     @State private var networkMonitor = NetworkStatusMonitor.shared
     @State private var reconnectRetryPolicy = ReconnectRetryPolicy()
     @ScaledMetric(relativeTo: .largeTitle) private var emptyStateIconSize: CGFloat = 56
@@ -119,35 +122,23 @@ public struct LibraryView: View {
         .alert("Clear Watch History?", isPresented: $showClearHistoryConfirm) {
             Button("Clear", role: .destructive) {
                 browseVM.clearHistory()
+                resetHistoryFilter()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This removes your on-device watch history and saved resume positions from Continue watching.")
         }
+        .alert("Delete Matching History?", isPresented: $showDeleteFilteredHistoryConfirm) {
+            Button("Delete", role: .destructive) { deleteFilteredHistory() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let count = filteredHistoryCount
+            Text(
+                "This removes \(count) matching video\(count == 1 ? "" : "s") from your on-device watch history and saved resume positions."
+            )
+        }
         .sheet(isPresented: $showQueueManagement) { QueueManagementView(onQueueChanged: { refreshQueueCount() }) }
         .onChange(of: showQueueManagement) { _, isShown in if !isShown { refreshQueueCount() } }
-    }
-
-    private func createEmptyPlaylist() {
-        let title = newPlaylistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard auth.isSignedIn, !title.isEmpty, !isCreatingPlaylist else { return }
-        isCreatingPlaylist = true
-        Task {
-            defer { isCreatingPlaylist = false }
-            do {
-                _ = try await api.createPlaylist(title: title, videoIds: [])
-                browseVM.loadContent(
-                    for: BrowseSection(
-                        id: LibrarySection.playlists.id,
-                        title: LibrarySection.playlists.rawValue,
-                        type: .playlists
-                    ),
-                    refresh: true
-                )
-            } catch {
-                createPlaylistError = error.localizedDescription
-            }
-        }
     }
 
     private var libraryContent: some View {
@@ -293,6 +284,8 @@ public struct LibraryView: View {
                     let filterPolicy = ContentFilterPolicy(settings: store.settings)
                     let videos = filterPolicy.filter(
                         browseVM.flattenedVideos.filter { !applyHideShorts || !$0.isShort })
+                    // W15: History grid shows the search/bucket-filtered list.
+                    let displayedVideos = selectedSection == .history ? historyVideos(from: videos) : videos
                     ScrollView {
                         // KVO reader — always present; writes to ScrollOffsetStore
                         // without triggering SwiftUI re-renders on every scroll tick.
@@ -316,44 +309,31 @@ public struct LibraryView: View {
                             currentQueueRow
                         }
                         if selectedSection == .history, !videos.isEmpty {
-                            HStack {
-                                Spacer()
-                                Button(role: .destructive) {
-                                    showClearHistoryConfirm = true
-                                } label: {
-                                    Label {
-                                        Text("Clear History", bundle: .module)
-                                    } icon: {
-                                        Image(systemName: "trash")
-                                    }
-                                    .font(DesignTokens.Typography.captionSemibold)
-                                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
-                                }
-                                .buttonStyle(.bordered)
-                                .accessibilityIdentifier(AccessibilityID.Library.clearHistoryButton)
-                            }
-                            .padding(.horizontal)
-                            .padding(.top, 8)
+                            historySearchControls
                         }
-                        VideoGridSection(
-                            videos: videos,
-                            onSelect: { video in
-                                if video.playlistId == video.id {
-                                    selectedPlaylist = video
-                                } else {
-                                    openVideo(video)
-                                }
-                            },
-                            loadMore: {
-                                if let last = videos.last {
-                                    browseVM.loadMoreIfNeeded(lastVideo: last)
-                                }
-                            },
-                            onRemoveFromHistory: selectedSection == .history
-                                ? { video in browseVM.removeHistoryItem(videoId: video.id) }
-                                : nil
-                        )
-                        .environment(\.isLandscapeLayout, usesLandscapeVideoGrid)
+                        if selectedSection == .history && isHistoryFilterActive && displayedVideos.isEmpty {
+                            historyNoMatchesState
+                        } else {
+                            VideoGridSection(
+                                videos: displayedVideos,
+                                onSelect: { video in
+                                    if video.playlistId == video.id {
+                                        selectedPlaylist = video
+                                    } else {
+                                        openVideo(video)
+                                    }
+                                },
+                                loadMore: {
+                                    if let last = videos.last {
+                                        browseVM.loadMoreIfNeeded(lastVideo: last)
+                                    }
+                                },
+                                onRemoveFromHistory: selectedSection == .history
+                                    ? { video in browseVM.removeHistoryItem(videoId: video.id) }
+                                    : nil
+                            )
+                            .environment(\.isLandscapeLayout, usesLandscapeVideoGrid)
+                        }
                         // Offset restorer — always present; no-op when restoreOffset is nil.
                         #if os(iOS) || os(tvOS)
                         ScrollOffsetRestorer(targetOffset: restoreOffset) {
@@ -480,6 +460,28 @@ extension LibraryView {
         browseVM.reload(section: currentBrowseSection)
     }
 
+    private func createEmptyPlaylist() {
+        let title = newPlaylistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard auth.isSignedIn, !title.isEmpty, !isCreatingPlaylist else { return }
+        isCreatingPlaylist = true
+        Task {
+            defer { isCreatingPlaylist = false }
+            do {
+                _ = try await api.createPlaylist(title: title, videoIds: [])
+                browseVM.loadContent(
+                    for: BrowseSection(
+                        id: LibrarySection.playlists.id,
+                        title: LibrarySection.playlists.rawValue,
+                        type: .playlists
+                    ),
+                    refresh: true
+                )
+            } catch {
+                createPlaylistError = error.localizedDescription
+            }
+        }
+    }
+
     /// Auto-retry the main browse load exactly once per offline → online
     /// transition. RSS/Downloads/Liked render their own content (not the shared
     /// browse load), so they are skipped. An errored/empty section reloads via
@@ -586,6 +588,184 @@ extension LibraryView {
         #else
         selectedVideo = video
         #endif
+    }
+
+    // MARK: - History search/filter (W15)
+
+    /// Whether the History list is currently narrowed by the search query
+    /// and/or the date bucket.
+    private var isHistoryFilterActive: Bool {
+        historyDateBucket != .all || !ContentFilterPolicy.normalize(historySearchQuery).isEmpty
+    }
+
+    /// Applies the history search query (normalized with the same
+    /// case/diacritic folding the store query uses) and date bucket to the
+    /// displayed History list. Buckets match on the local entry's
+    /// `watchedAt`; videos with no local entry (account-only rows appended
+    /// by `BrowseViewModel`) carry no timestamp and only match `.all`.
+    private func historyVideos(from videos: [Video]) -> [Video] {
+        guard isHistoryFilterActive else { return videos }
+        let normalizedQuery = ContentFilterPolicy.normalize(historySearchQuery)
+        let watchedAtByID = Dictionary(
+            LocalWatchHistoryStore.shared.entries.map { ($0.video.id, $0.watchedAt) },
+            uniquingKeysWith: { first, _ in first })
+        let referenceDate = Date()
+        let calendar = Calendar.current
+        return videos.filter { video in
+            if !normalizedQuery.isEmpty {
+                let matchesTitle = ContentFilterPolicy.normalize(video.title).contains(normalizedQuery)
+                let matchesChannel =
+                    ContentFilterPolicy.normalize(video.channelTitle).contains(normalizedQuery)
+                guard matchesTitle || matchesChannel else { return false }
+            }
+            if historyDateBucket != .all {
+                guard let watchedAt = watchedAtByID[video.id],
+                    historyDateBucket.contains(
+                        watchedAt, referenceDate: referenceDate, calendar: calendar)
+                else { return false }
+            }
+            return true
+        }
+    }
+
+    /// The History list as displayed before search/bucket filtering,
+    /// recomputed for the bulk-delete confirmation scope.
+    private var displayedHistoryVideos: [Video] {
+        ContentFilterPolicy(settings: store.settings).filter(browseVM.flattenedVideos)
+    }
+
+    private var filteredHistoryCount: Int {
+        historyVideos(from: displayedHistoryVideos).count
+    }
+
+    private func resetHistoryFilter() {
+        historySearchQuery = ""
+        historyDateBucket = .all
+    }
+
+    /// Filtered-to-empty state, distinct from no history at all (the latter
+    /// renders `emptyLibraryView`). The identifier is a W15 literal —
+    /// integrator: centralize it in `AccessibilityID.Library`.
+    private var historyNoMatchesState: some View {
+        LoadStateView(
+            title: "No History Matches",
+            systemImage: AppSymbol.search,
+            message: "Try a different search or date range.",
+            tone: .neutral,
+            accessibilityID: "library.history.noMatchesState"
+        )
+        .padding(.top, DesignTokens.Spacing.lg)
+    }
+
+    /// Deletes exactly the videos currently shown under the active filter,
+    /// through the existing per-item history delete path (local entry +
+    /// open-list drop + resume-position cleanup), then resets the filter
+    /// so the remaining unfiltered list is what the user sees next.
+    /// Account-only rows have no local entry to delete and only leave this
+    /// list until the next account refresh.
+    private func deleteFilteredHistory() {
+        for video in historyVideos(from: displayedHistoryVideos) {
+            browseVM.removeHistoryItem(videoId: video.id)
+        }
+        resetHistoryFilter()
+    }
+
+    @ViewBuilder private func historyBucketTitle(_ bucket: LocalWatchHistoryDateBucket) -> some View {
+        switch bucket {
+        case .all:
+            Text("All Dates", bundle: .module)
+        case .today:
+            Text("Today", bundle: .module)
+        case .thisWeek:
+            Text("This Week", bundle: .module)
+        case .thisMonth:
+            Text("This Month", bundle: .module)
+        }
+    }
+
+    /// Search field + date-bucket picker + bulk-delete/clear actions for
+    /// the History section. Accessibility identifiers below are W15
+    /// literals — integrator: centralize them in `AccessibilityID.Library`
+    /// (this change must not edit `AccessibilityID.swift`).
+    @ViewBuilder private var historySearchControls: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: AppSymbol.search)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Search history", text: $historySearchQuery)
+                    #if !os(tvOS)
+                .textFieldStyle(.roundedBorder)
+                    #endif
+                    #if os(iOS)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                #endif
+                .accessibilityLabel(Text("Search history", bundle: .module))
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("library.history.searchField")
+                if !historySearchQuery.isEmpty {
+                    Button {
+                        historySearchQuery = ""
+                    } label: {
+                        Image(systemName: AppSymbol.xmarkCircle)
+                            .frame(
+                                width: DesignTokens.Layout.minTapTarget,
+                                height: DesignTokens.Layout.minTapTarget
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("Clear Search", bundle: .module))
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("library.history.clearSearchButton")
+                }
+            }
+            Picker("Date range", selection: $historyDateBucket) {
+                ForEach(LocalWatchHistoryDateBucket.allCases, id: \.self) { bucket in
+                    historyBucketTitle(bucket)
+                        .tag(bucket)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel(Text("Date range", bundle: .module))
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("library.history.dateFilter")
+            HStack {
+                if isHistoryFilterActive {
+                    Button(role: .destructive) {
+                        showDeleteFilteredHistoryConfirm = true
+                    } label: {
+                        Label {
+                            Text("Delete Matching", bundle: .module)
+                        } icon: {
+                            Image(systemName: "trash")
+                        }
+                        .font(DesignTokens.Typography.captionSemibold)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    }
+                    .buttonStyle(.bordered)
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("library.history.deleteMatchingButton")
+                }
+                Spacer()
+                Button(role: .destructive) {
+                    showClearHistoryConfirm = true
+                } label: {
+                    Label {
+                        Text("Clear History", bundle: .module)
+                    } icon: {
+                        Image(systemName: "trash")
+                    }
+                    .font(DesignTokens.Typography.captionSemibold)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier(AccessibilityID.Library.clearHistoryButton)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
     }
 
     private var segmentSignInPrompt: some View {

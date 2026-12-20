@@ -387,6 +387,50 @@ extension GoogleTakeoutWatchHistoryParser.ParseError: LocalizedError {
     }
 }
 
+/// Calendar date bucket for filtering local watch-history entries (W15
+/// history-search). Buckets are half-open calendar intervals
+/// `[start, nextStart)` containing the reference date, evaluated with the
+/// caller's calendar — so tests can inject a fixed calendar/timezone and
+/// production uses `Calendar.current` (whose `firstWeekday` defines the
+/// week boundary for `.thisWeek`).
+public enum LocalWatchHistoryDateBucket: String, CaseIterable, Hashable, Equatable, Sendable {
+    case all
+    case today
+    case thisWeek
+    case thisMonth
+
+    /// The calendar interval this bucket spans for `referenceDate`, or
+    /// `nil` for `.all` (unbounded).
+    public func dateInterval(containing referenceDate: Date, calendar: Calendar) -> DateInterval? {
+        let component: Calendar.Component?
+        switch self {
+        case .all:
+            component = nil
+        case .today:
+            component = .day
+        case .thisWeek:
+            component = .weekOfYear
+        case .thisMonth:
+            component = .month
+        }
+        guard let component else { return nil }
+        return calendar.dateInterval(of: component, for: referenceDate)
+    }
+
+    /// Whether `date` falls inside this bucket's interval around
+    /// `referenceDate`. The interval is half-open (`start <= date < end`)
+    /// so a timestamp exactly on a boundary belongs to the bucket that
+    /// starts there — `DateInterval.contains` is closed on both ends and
+    /// would count midnight in two buckets. `.all` contains every date.
+    public func contains(_ date: Date, referenceDate: Date, calendar: Calendar) -> Bool {
+        if self == .all { return true }
+        guard let interval = dateInterval(containing: referenceDate, calendar: calendar) else {
+            return false
+        }
+        return date >= interval.start && date < interval.end
+    }
+}
+
 /// Outcome of merging Takeout records into `LocalWatchHistoryStore`.
 public struct LocalWatchHistoryImportResult: Equatable, Sendable {
     /// Records inserted as new entries, plus records that replaced an
@@ -670,5 +714,86 @@ extension LocalWatchHistoryStore {
             video.thumbnailURL = video.highQualityThumbnailURL
         }
         return LocalWatchHistoryEntry(video: video, watchedAt: record.watchedAt)
+    }
+}
+
+// MARK: - LocalWatchHistoryStore search/filter (W15 history-search)
+//
+// Pure, local-only querying over the stored entries: title/channel substring
+// search (case/diacritic-insensitive, reusing `ContentFilterPolicy.normalize`
+// — the same folding the keyword filter uses) plus calendar date buckets
+// derived from each entry's `watchedAt`. No network and no account data are
+// involved, and this extension never reads `AppSettings`: incognito /
+// history-disabled suppression happens at the recording call sites
+// (`HistoryRecordingPolicy`), so searching or deleting here cannot record
+// anything. The 300-entry cap and persistence behaviour are unchanged.
+
+extension LocalWatchHistoryStore {
+
+    /// Entries matching `query` (title or channel substring, normalized via
+    /// `ContentFilterPolicy.normalize`; an empty/whitespace-only query
+    /// matches everything) and falling in `bucket` around `referenceDate`,
+    /// in stored order (newest first).
+    public func matchingEntries(
+        query: String = "",
+        bucket: LocalWatchHistoryDateBucket = .all,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [LocalWatchHistoryEntry] {
+        Self.matchingEntries(
+            in: entries,
+            query: query,
+            bucket: bucket,
+            referenceDate: referenceDate,
+            calendar: calendar)
+    }
+
+    /// Pure form of `matchingEntries(query:bucket:referenceDate:calendar:)`
+    /// over an arbitrary entry array — the testable core of the search.
+    public static func matchingEntries(
+        in allEntries: [LocalWatchHistoryEntry],
+        query: String = "",
+        bucket: LocalWatchHistoryDateBucket = .all,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [LocalWatchHistoryEntry] {
+        let normalizedQuery = ContentFilterPolicy.normalize(query)
+        return allEntries.filter { entry in
+            guard bucket.contains(entry.watchedAt, referenceDate: referenceDate, calendar: calendar)
+            else { return false }
+            guard !normalizedQuery.isEmpty else { return true }
+            return ContentFilterPolicy.normalize(entry.video.title).contains(normalizedQuery)
+                || ContentFilterPolicy.normalize(entry.video.channelTitle).contains(normalizedQuery)
+        }
+    }
+
+    /// Removes every entry matching `query`/`bucket` (same scope as
+    /// `matchingEntries(query:bucket:referenceDate:calendar:)`) in one
+    /// persist + `removeMatching` change notification, and returns how many
+    /// entries were removed. When nothing matches the store is left
+    /// completely untouched (no persist, no notification) — mirroring
+    /// `remove(videoId:)` and `import(...)`. Bulk clear-all remains
+    /// `clear()`.
+    @discardableResult
+    public func removeEntries(
+        matching query: String = "",
+        bucket: LocalWatchHistoryDateBucket = .all,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Int {
+        let targets = matchingEntries(
+            query: query,
+            bucket: bucket,
+            referenceDate: referenceDate,
+            calendar: calendar)
+        guard !targets.isEmpty else { return 0 }
+        let targetIDs = Set(targets.map(\.video.id))
+        let before = entries.count
+        entries.removeAll { targetIDs.contains($0.video.id) }
+        let removed = before - entries.count
+        guard removed > 0 else { return 0 }
+        persist()
+        postChange(action: "removeMatching")
+        return removed
     }
 }
