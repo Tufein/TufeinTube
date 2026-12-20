@@ -597,7 +597,7 @@ extension LibraryView {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel(Text("Import Subscriptions", bundle: .module))
-                .accessibilityIdentifier("library.subscriptions.importButton")
+                .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportButton)
 
                 if let opmlURL = subscriptionExportOPMLURL {
                     ShareLink(item: opmlURL) {
@@ -607,7 +607,7 @@ extension LibraryView {
                     }
                     .buttonStyle(.bordered)
                     .accessibilityLabel(Text("Export Subscriptions as OPML", bundle: .module))
-                    .accessibilityIdentifier("library.subscriptions.exportOPMLButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.subscriptionsExportOPMLButton)
                 }
                 if let csvURL = subscriptionExportCSVURL {
                     ShareLink(item: csvURL) {
@@ -617,7 +617,7 @@ extension LibraryView {
                     }
                     .buttonStyle(.bordered)
                     .accessibilityLabel(Text("Export Subscriptions as CSV", bundle: .module))
-                    .accessibilityIdentifier("library.subscriptions.exportCSVButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.subscriptionsExportCSVButton)
                 }
                 if subscriptionExportOPMLURL == nil {
                     Text("No subscriptions to export yet")
@@ -1744,7 +1744,7 @@ private struct SubscriptionImportPreviewView: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .disabled(isApplying)
-                    .accessibilityIdentifier("library.subscriptions.importCancelButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportCancelButton)
             }
             .padding(.horizontal)
             .padding(.vertical, DesignTokens.Spacing.sm)
@@ -1756,7 +1756,7 @@ private struct SubscriptionImportPreviewView: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal)
-            .accessibilityIdentifier("library.subscriptions.importSummary")
+            .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportSummary)
 
             if isApplying {
                 HStack(spacing: DesignTokens.Spacing.sm) {
@@ -1767,7 +1767,7 @@ private struct SubscriptionImportPreviewView: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, DesignTokens.Spacing.sm)
-                .accessibilityIdentifier("library.subscriptions.importProgress")
+                .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportProgress)
             }
 
             List {
@@ -1809,7 +1809,7 @@ private struct SubscriptionImportPreviewView: View {
                                 .foregroundStyle(.red)
                         }
                     }
-                    .accessibilityIdentifier("library.subscriptions.importResult")
+                    .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportResult)
                 }
             }
 
@@ -1821,7 +1821,7 @@ private struct SubscriptionImportPreviewView: View {
                 .buttonStyle(.borderedProminent)
                 .frame(minHeight: DesignTokens.Layout.minTapTarget)
                 .padding(.bottom, DesignTokens.Spacing.md)
-                .accessibilityIdentifier("library.subscriptions.importDoneButton")
+                .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportDoneButton)
             } else {
                 Button("Import \(preview.toImport.count) Subscription\(preview.toImport.count == 1 ? "" : "s")") {
                     apply()
@@ -1830,10 +1830,10 @@ private struct SubscriptionImportPreviewView: View {
                 .disabled(isApplying || preview.toImport.isEmpty)
                 .frame(minHeight: DesignTokens.Layout.minTapTarget)
                 .padding(.bottom, DesignTokens.Spacing.md)
-                .accessibilityIdentifier("library.subscriptions.importApplyButton")
+                .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportApplyButton)
             }
         }
-        .accessibilityIdentifier("library.subscriptions.importPreview")
+        .accessibilityIdentifier(AccessibilityID.Library.subscriptionsImportPreview)
     }
 
     private func candidateRow(_ candidate: SubscriptionTransfer.Candidate) -> some View {

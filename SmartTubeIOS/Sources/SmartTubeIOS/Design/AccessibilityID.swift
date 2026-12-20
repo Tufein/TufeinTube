@@ -626,6 +626,17 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let historyDateFilter = "library.history.dateFilter"
         public static let historyDeleteMatchingButton = "library.history.deleteMatchingButton"
         public static let historyNoMatchesState = "library.history.noMatchesState"
+        // W15/V3 subscriptions transfer (values byte-identical to former literals)
+        public static let subscriptionsImportButton = "library.subscriptions.importButton"
+        public static let subscriptionsExportOPMLButton = "library.subscriptions.exportOPMLButton"
+        public static let subscriptionsExportCSVButton = "library.subscriptions.exportCSVButton"
+        public static let subscriptionsImportPreview = "library.subscriptions.importPreview"
+        public static let subscriptionsImportSummary = "library.subscriptions.importSummary"
+        public static let subscriptionsImportProgress = "library.subscriptions.importProgress"
+        public static let subscriptionsImportResult = "library.subscriptions.importResult"
+        public static let subscriptionsImportApplyButton = "library.subscriptions.importApplyButton"
+        public static let subscriptionsImportCancelButton = "library.subscriptions.importCancelButton"
+        public static let subscriptionsImportDoneButton = "library.subscriptions.importDoneButton"
 
         public static func chip(_ sectionRawValue: String) -> String {
             "library.chip.\(sectionRawValue.lowercased())"
