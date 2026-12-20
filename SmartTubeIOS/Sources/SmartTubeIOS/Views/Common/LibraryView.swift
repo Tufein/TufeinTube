@@ -1093,6 +1093,17 @@ private struct LibraryBookmarksContent: View {
     @State private var renameText = ""
     @State private var pendingLocalDeletion: LocalPlaylist?
     @State private var metadataFetchesInFlight: Set<String> = []
+    #if !os(tvOS)
+    // V4 playlist import/export (playlists/bookmarks sections only). The
+    // accessibility identifiers for these controls are string literals —
+    // integrator: centralize them in `AccessibilityID.Library`
+    // (this change must not edit `AccessibilityID.swift`).
+    @State private var showPlaylistImporter = false
+    @State private var playlistImportPreview: PlaylistTransfer.Preview?
+    @State private var playlistTransferError: String?
+    @State private var playlistExportShare: PlaylistExportFile?
+    @State private var playlistExportError: String?
+    #endif
 
     var body: some View {
         ScrollView {
@@ -1147,6 +1158,31 @@ private struct LibraryBookmarksContent: View {
         .task(id: bookmarksStore.bookmarks.map(\.playlistId).joined(separator: ",")) {
             await fetchMissingBookmarkMetadata()
         }
+        #if !os(tvOS)
+        .modifier(
+            PlaylistTransferModifier(
+                showImporter: $showPlaylistImporter,
+                preview: $playlistImportPreview,
+                transferError: $playlistTransferError,
+                store: bookmarksStore,
+                onImportResult: handlePlaylistImportResult,
+                onApplied: { playlistImportPreview = nil }
+            )
+        )
+        .sheet(item: $playlistExportShare) { file in
+            PlaylistExportShareView(file: file)
+        }
+        .alert(
+            "Playlist Export Failed",
+            isPresented: Binding(
+                get: { playlistExportError != nil },
+                set: { if !$0 { playlistExportError = nil } })
+        ) {
+            Button("OK", role: .cancel) { playlistExportError = nil }
+        } message: {
+            Text(playlistExportError ?? "")
+        }
+        #endif
     }
 
     // MARK: - Bookmarks
@@ -1234,6 +1270,18 @@ private struct LibraryBookmarksContent: View {
             )
             .accessibilityIdentifier("library.bookmarks.row.\(bookmark.playlistId)")
             .contextMenu {
+                #if !os(tvOS)
+                Button {
+                    exportBookmarkedPlaylist(bookmark, format: .m3u)
+                } label: {
+                    Label("Export as M3U", systemImage: "square.and.arrow.up")
+                }
+                Button {
+                    exportBookmarkedPlaylist(bookmark, format: .text)
+                } label: {
+                    Label("Export as Text List", systemImage: "square.and.arrow.up")
+                }
+                #endif
                 Button(role: .destructive) {
                     bookmarksStore.removeBookmark(bookmark.playlistId)
                 } label: {
@@ -1305,6 +1353,10 @@ private struct LibraryBookmarksContent: View {
                     .disabled(isBlank(newLocalPlaylistTitle))
                     .accessibilityIdentifier("library.localPlaylists.createButton")
             }
+
+            #if !os(tvOS)
+            playlistImportButtonRow
+            #endif
 
             if bookmarksStore.localPlaylists.isEmpty {
                 Text("No local playlists yet", bundle: .module)
@@ -1389,6 +1441,18 @@ private struct LibraryBookmarksContent: View {
 
     @ViewBuilder
     private func localPlaylistMenuActions(_ playlist: LocalPlaylist) -> some View {
+        #if !os(tvOS)
+        Button {
+            exportLocalPlaylist(playlist, format: .m3u)
+        } label: {
+            Label("Export as M3U", systemImage: "square.and.arrow.up")
+        }
+        Button {
+            exportLocalPlaylist(playlist, format: .text)
+        } label: {
+            Label("Export as Text List", systemImage: "square.and.arrow.up")
+        }
+        #endif
         Button {
             renameText = playlist.title
             renamingLocalPlaylist = playlist
@@ -1430,6 +1494,10 @@ private struct LibraryBookmarksContent: View {
     private func isBlank(_ value: String) -> Bool {
         value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    // Playlist export/import actions (V4) live in the
+    // `LibraryBookmarksContent` extension at the bottom of this file, so
+    // this struct stays under the type-body-length lint limit.
 
     // MARK: - Bookmark metadata (best-effort)
 
@@ -1887,6 +1955,445 @@ private struct SubscriptionImportPreviewView: View {
             didApply = true
             isApplying = false
         }
+    }
+}
+// swiftlint:enable raw_accessibility_identifier
+#endif
+
+// MARK: - Playlist import/export (V4)
+
+#if !os(tvOS)
+extension UTType {
+    /// M3U playlist files have no predefined system type.
+    static var playlistM3U: UTType { UTType(filenameExtension: "m3u") ?? .plainText }
+    static var playlistM3U8: UTType { UTType(filenameExtension: "m3u8") ?? .plainText }
+}
+
+private enum PlaylistExportFormat {
+    case m3u
+    case text
+}
+
+/// Playlist export/import actions for `LibraryBookmarksContent` (V4).
+/// Export writes a temp file (M3U or plain-text URLs) and hands it to the
+/// share sheet via `ShareLink`, mirroring the subscription export above.
+/// Guest-local entries are known by ID only; bookmarked remote playlists
+/// are fetched page-by-page (`fetchPlaylistVideos` continuations,
+/// cycle-guarded) so titles/durations ride along. Import parses the
+/// picked file into a preview; applying it lives in
+/// `PlaylistImportPreviewView` (guest bulk-create, or — signed in only —
+/// the account create+add path Library already uses).
+private extension LibraryBookmarksContent {
+    // swiftlint:disable raw_accessibility_identifier
+    var playlistImportButtonRow: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                Button {
+                    showPlaylistImporter = true
+                } label: {
+                    Label("Import Playlist", systemImage: "square.and.arrow.down")
+                        .font(DesignTokens.Typography.captionSemibold)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(Text("Import Playlist", bundle: .module))
+                .accessibilityIdentifier("library.localPlaylists.importButton")
+                Spacer()
+            }
+            Text("Import an M3U or text URL list as a new playlist.", bundle: .module)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+    // swiftlint:enable raw_accessibility_identifier
+
+    func exportLocalPlaylist(_ playlist: LocalPlaylist, format: PlaylistExportFormat) {
+        presentPlaylistExport(
+            entries: PlaylistTransfer.exportEntries(from: playlist),
+            baseName: playlist.title,
+            format: format)
+    }
+
+    func exportBookmarkedPlaylist(_ bookmark: PlaylistBookmark, format: PlaylistExportFormat) {
+        Task { @MainActor in
+            do {
+                var videos: [Video] = []
+                var token: String?
+                var seenTokens = Set<String>()
+                while true {
+                    let group = try await api.fetchPlaylistVideos(
+                        playlistId: bookmark.playlistId, continuationToken: token)
+                    videos.append(contentsOf: group.videos)
+                    guard let next = group.nextPageToken, !next.isEmpty,
+                        seenTokens.insert(next).inserted
+                    else { break }
+                    token = next
+                }
+                presentPlaylistExport(
+                    entries: PlaylistTransfer.exportEntries(from: videos),
+                    baseName: bookmark.title ?? bookmark.playlistId,
+                    format: format)
+            } catch {
+                playlistExportError = error.localizedDescription
+            }
+        }
+    }
+
+    func presentPlaylistExport(
+        entries: [PlaylistTransfer.ExportEntry], baseName: String, format: PlaylistExportFormat
+    ) {
+        let content =
+            format == .m3u
+            ? PlaylistTransfer.exportM3U(entries: entries)
+            : PlaylistTransfer.exportPlainText(entries: entries)
+        let fileName = playlistExportFileName(baseName: baseName, format: format)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            playlistExportShare = PlaylistExportFile(url: url, fileName: fileName)
+        } catch {
+            playlistExportError = error.localizedDescription
+        }
+    }
+
+    func playlistExportFileName(baseName: String, format: PlaylistExportFormat) -> String {
+        let masked = String(baseName.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        let stem = String(masked.trimmingCharacters(in: CharacterSet(charactersIn: "-")).prefix(60))
+        let safeStem = stem.isEmpty ? "playlist" : stem
+        return "TufeinTube-\(safeStem).\(format == .m3u ? "m3u" : "txt")"
+    }
+
+    func handlePlaylistImportResult(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            let didStart = url.startAccessingSecurityScopedResource()
+            defer {
+                if didStart { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                let parsed = try PlaylistTransfer.parse(data: data)
+                playlistImportPreview = PlaylistTransfer.preview(parsed)
+            } catch {
+                playlistTransferError = error.localizedDescription
+            }
+        case .failure(let error):
+            if (error as? CocoaError)?.code == .userCancelled { return }
+            playlistTransferError = error.localizedDescription
+        }
+    }
+}
+
+/// A written export temp file awaiting the share sheet.
+private struct PlaylistExportFile: Identifiable {
+    let url: URL
+    let fileName: String
+
+    var id: String { url.absoluteString }
+}
+
+// swiftlint:disable raw_accessibility_identifier
+/// File importer + preview sheet + error alert for playlist import,
+/// extracted as its own modifier (mirroring `SubscriptionTransferModifier`)
+/// so the bookmarks section body stays within the type-checker's limits.
+private struct PlaylistTransferModifier: ViewModifier {
+    @Binding var showImporter: Bool
+    @Binding var preview: PlaylistTransfer.Preview?
+    @Binding var transferError: String?
+    let store: PlaylistBookmarksStore
+    let onImportResult: (Result<URL, Error>) -> Void
+    let onApplied: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .fileImporter(
+                isPresented: $showImporter,
+                allowedContentTypes: [.plainText, .playlistM3U, .playlistM3U8]
+            ) { result in
+                onImportResult(result)
+            }
+            .sheet(
+                isPresented: Binding(
+                    get: { preview != nil },
+                    set: { if !$0 { preview = nil } })
+            ) {
+                if let preview {
+                    PlaylistImportPreviewView(preview: preview, store: store, onApplied: onApplied)
+                }
+            }
+            .alert(
+                "Playlist Import Failed",
+                isPresented: Binding(
+                    get: { transferError != nil },
+                    set: { if !$0 { transferError = nil } })
+            ) {
+                Button("OK", role: .cancel) { transferError = nil }
+            } message: {
+                Text(transferError ?? "")
+            }
+    }
+}
+
+/// Preview sheet shown before any playlist is created. The name prompt and
+/// destination picker sit above the parsed/skipped lists. Applying mirrors
+/// the existing creation paths exactly:
+///   • On This Device (always available): one bulk
+///     `PlaylistBookmarksStore.createLocalPlaylist(title:videoIds:)` call.
+///   • YouTube Account (signed in only): the Library UI's own creation —
+///     `createPlaylist(title:videoIds: [])` — followed by per-video
+///     `addToPlaylist(playlistId:videoId:)` so failures are reported
+///     per item instead of aborting the whole import (the subscription
+///     preview's apply loop, same pattern).
+/// Accessibility identifiers below are literals — integrator: centralize
+/// them in `AccessibilityID.Library`.
+private struct PlaylistImportPreviewView: View {
+    @Environment(AuthService.self) private var auth
+    @Environment(\.innerTubeAPI) private var api
+    @Environment(\.dismiss) private var dismiss
+
+    let preview: PlaylistTransfer.Preview
+    let store: PlaylistBookmarksStore
+    let onApplied: () -> Void
+
+    private enum Destination {
+        case local
+        case account
+    }
+
+    @State private var playlistName = "Imported Playlist"
+    @State private var destination: Destination = .local
+    @State private var isApplying = false
+    @State private var completedCount = 0
+    @State private var importedCount = 0
+    @State private var failures: [String] = []
+    @State private var resultMessage: String?
+    @State private var didApply = false
+
+    private var trimmedName: String {
+        playlistName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Import Playlist", bundle: .module)
+                    .font(DesignTokens.Typography.headline)
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .disabled(isApplying)
+                    .accessibilityIdentifier("library.playlists.importCancelButton")
+            }
+            .padding(.horizontal)
+            .padding(.vertical, DesignTokens.Spacing.sm)
+
+            Text(
+                "\(preview.toImport.count) videos to import · \(preview.duplicateCount) duplicates removed · \(preview.skipped.count) skipped"
+            )
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .accessibilityIdentifier("library.playlists.importSummary")
+
+            if !didApply {
+                TextField("Playlist Name", text: $playlistName)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(isApplying)
+                    .accessibilityLabel(Text("Playlist Name", bundle: .module))
+                    .accessibilityIdentifier("library.playlists.importNameField")
+                    .padding(.horizontal)
+                    .padding(.top, DesignTokens.Spacing.sm)
+
+                if auth.isSignedIn {
+                    Picker("Import destination", selection: $destination) {
+                        Text("On This Device", bundle: .module).tag(Destination.local)
+                        Text("YouTube Account", bundle: .module).tag(Destination.account)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(isApplying)
+                    .accessibilityLabel(Text("Import destination", bundle: .module))
+                    .accessibilityIdentifier("library.playlists.importDestinationPicker")
+                    .padding(.horizontal)
+                    .padding(.top, DesignTokens.Spacing.sm)
+                }
+            }
+
+            if isApplying {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    ProgressView(value: Double(completedCount), total: Double(max(preview.toImport.count, 1)))
+                    Text("Importing \(completedCount) of \(preview.toImport.count)…")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal)
+                .padding(.vertical, DesignTokens.Spacing.sm)
+                .accessibilityIdentifier("library.playlists.importProgress")
+            }
+
+            List {
+                if !preview.toImport.isEmpty {
+                    Section("Videos (\(preview.toImport.count))") {
+                        ForEach(preview.toImport) { candidate in
+                            candidateRow(candidate)
+                        }
+                    }
+                }
+                if !preview.skipped.isEmpty {
+                    Section("Skipped (\(preview.skipped.count))") {
+                        ForEach(Array(preview.skipped.enumerated()), id: \.offset) { _, skipped in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(skipped.source.isEmpty ? skipped.reason : skipped.source)
+                                    .font(DesignTokens.Typography.caption)
+                                    .lineLimit(2)
+                                Text(skipped.reason)
+                                    .font(DesignTokens.Typography.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if didApply {
+                    Section("Result") {
+                        if let resultMessage {
+                            Text(resultMessage)
+                                .font(DesignTokens.Typography.subheadline)
+                        }
+                        ForEach(Array(failures.enumerated()), id: \.offset) { _, failure in
+                            Text(failure)
+                                .font(DesignTokens.Typography.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .accessibilityIdentifier("library.playlists.importResult")
+                }
+            }
+
+            if didApply {
+                Button("Done") {
+                    onApplied()
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .padding(.bottom, DesignTokens.Spacing.md)
+                .accessibilityIdentifier("library.playlists.importDoneButton")
+            } else {
+                Button("Import \(preview.toImport.count) Video\(preview.toImport.count == 1 ? "" : "s")") {
+                    apply()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isApplying || preview.toImport.isEmpty || trimmedName.isEmpty)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .padding(.bottom, DesignTokens.Spacing.md)
+                .accessibilityIdentifier("library.playlists.importApplyButton")
+            }
+        }
+        .accessibilityIdentifier("library.playlists.importPreview")
+    }
+
+    private func candidateRow(_ candidate: PlaylistTransfer.Candidate) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(candidate.displayTitle)
+                .font(DesignTokens.Typography.subheadlineSemibold)
+                .lineLimit(2)
+            Text(candidate.videoId)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func apply() {
+        guard !isApplying, !didApply, !trimmedName.isEmpty, !preview.toImport.isEmpty else { return }
+        let name = trimmedName
+        let target = destination
+        isApplying = true
+        completedCount = 0
+        Task { @MainActor in
+            var succeeded = 0
+            var collectedFailures: [String] = []
+            var message: String?
+            switch target {
+            case .local:
+                // Bulk create: one store call, one persist.
+                if store.createLocalPlaylist(title: name, videoIds: preview.toImport.map(\.videoId)) != nil {
+                    succeeded = preview.toImport.count
+                    message =
+                        "Imported \(succeeded) video\(succeeded == 1 ? "" : "s") into \"\(name)\" on this device."
+                } else {
+                    collectedFailures.append("Couldn't create the local playlist.")
+                    message = "No playlist was created."
+                }
+                completedCount = preview.toImport.count
+            case .account:
+                do {
+                    guard auth.isSignedIn else {
+                        throw APIError.unavailable("Sign in to import into a YouTube playlist.")
+                    }
+                    // Mirrors LibraryView.createEmptyPlaylist exactly, then
+                    // adds per video so each failure is reported by name.
+                    guard let playlistId = try await api.createPlaylist(title: name, videoIds: []),
+                        !playlistId.isEmpty
+                    else {
+                        throw APIError.unavailable("Playlist could not be created.")
+                    }
+                    for candidate in preview.toImport {
+                        do {
+                            try await api.addToPlaylist(playlistId: playlistId, videoId: candidate.videoId)
+                            succeeded += 1
+                        } catch {
+                            collectedFailures.append(
+                                "\(candidate.displayTitle): \(error.localizedDescription)")
+                        }
+                        completedCount += 1
+                    }
+                    NotificationCenter.default.post(
+                        name: .playlistsDidChange, object: nil, userInfo: ["playlistId": playlistId])
+                    message =
+                        "Imported \(succeeded) of \(preview.toImport.count) videos into account playlist \"\(name)\"."
+                } catch {
+                    collectedFailures.append(error.localizedDescription)
+                    message =
+                        "No account playlist was created. Import again and choose \"On This Device\" to keep it locally."
+                    completedCount = preview.toImport.count
+                }
+            }
+            importedCount = succeeded
+            failures = collectedFailures
+            resultMessage = message
+            didApply = true
+            isApplying = false
+        }
+    }
+}
+
+/// Share sheet for a written playlist export file. The file is written to
+/// the temp directory by the row menu actions before this sheet appears,
+/// mirroring the subscription export's temp-file + `ShareLink` pattern.
+private struct PlaylistExportShareView: View {
+    let file: PlaylistExportFile
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: DesignTokens.Spacing.md) {
+            Text(file.fileName)
+                .font(DesignTokens.Typography.headline)
+                .lineLimit(1)
+            ShareLink(item: file.url) {
+                Label("Share", systemImage: AppSymbol.share)
+                    .font(DesignTokens.Typography.buttonLabel)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel(Text("Share playlist file", bundle: .module))
+            .accessibilityIdentifier("library.playlists.exportShareButton")
+
+            Button("Cancel", role: .cancel) { dismiss() }
+                .accessibilityIdentifier("library.playlists.exportCancelButton")
+        }
+        .padding(DesignTokens.Spacing.lg)
+        .accessibilityIdentifier("library.playlists.exportSheet")
     }
 }
 // swiftlint:enable raw_accessibility_identifier
