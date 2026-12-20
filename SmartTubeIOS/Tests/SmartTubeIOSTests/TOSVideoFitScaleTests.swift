@@ -174,9 +174,11 @@ struct TOSVideoFitJSWiringTests {
         #expect(js.contains("document.querySelector('.html5-video-container')"))
         #expect(js.contains(TOSPlayerStateDetectionJS.videoContainCSS))
         #expect(js.contains(TOSPlayerStateDetectionJS.fillTransparentBackgroundCSS))
+        // W14 clear survives only as the scale ≤ 1.001 branch (W15 zoom
+        // replaced the unconditional clear — see TOSPinchZoomTests).
         #expect(js.contains("target.style.transform = ''"))
-        // Legacy W13 cover-scaling math must be gone.
-        #expect(!js.contains("transformOrigin = 'center center'"))
+        #expect(js.contains("target.style.transformOrigin = 'center center'"))
+        // Legacy W13 cover-scaling math must stay gone (W15 uses zoomScale).
         #expect(!js.contains("'scale(' + scale + ')'"))
         #expect(!js.contains("Math.min(scale, 2)"))
         #expect(!js.contains("surfaceAspect / videoAspect"))

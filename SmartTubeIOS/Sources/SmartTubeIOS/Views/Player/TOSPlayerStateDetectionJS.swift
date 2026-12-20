@@ -68,6 +68,25 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
             + "return {videoFitMode: window.__tufeinVideoFitMode};})();"
     }
 
+    /// W15 pinch-zoom push, mirroring `setVideoFitJS`: stores the zoom state
+    /// in `window.__tufeinVideoZoom` (read by `applyVideoFit` on every poll,
+    /// resize and push) and applies immediately when that script is already
+    /// installed. The scale is clamped through the shared
+    /// `PinchZoomPolicy` (non-finite → 1) and non-finite offsets collapse to
+    /// 0, so a bad sample can never emit invalid JS or a runaway transform.
+    /// At the clamped scale ≤ `PinchZoomPolicy.zoomThreshold` (1.001)
+    /// `applyVideoFit` clears the container transform — byte-identical to
+    /// the W14 no-transform behaviour. Instant application, no CSS
+    /// transition — Reduce Motion is therefore irrelevant here.
+    static func setVideoZoomJS(scale: Double, x: Double, y: Double) -> String {
+        let clampedScale = PinchZoomPolicy.clampScale(scale)
+        let clampedX = x.isFinite ? x : 0
+        let clampedY = y.isFinite ? y : 0
+        return "(function(){window.__tufeinVideoZoom={scale:\(clampedScale),x:\(clampedX),y:\(clampedY)};"
+            + "if(typeof window.__tufeinApplyVideoFit==='function'){window.__tufeinApplyVideoFit();}"
+            + "return {videoZoomScale: window.__tufeinVideoZoom.scale};})();"
+    }
+
     /// Injected at atDocumentStart into every frame BEFORE blockVisibilityChangeScript.
     /// Hides window.webkit before any page script runs so YouTube's player can't detect
     /// the WKWebView environment. Stores the native ytCallback reference as
@@ -227,7 +246,11 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
     /// injected style, mirroring `TOSPlayerStateDetectionJS.fillTransparentBackgroundCSS`)
     /// and injects an in-page blurred thumbnail backdrop so the letterbox area
     /// is filled with ambient color; it never scales or crops the video.
-    /// Unset/other values keep the Fit black letterbox.
+    /// Unset/other values keep the Fit black letterbox. W15 exception: an
+    /// explicit pinch zoom (`window.__tufeinVideoZoom`, see `setVideoZoomJS`)
+    /// scales/pans the video container on top of the intact contain CSS —
+    /// only at scale > 1.001, and only on `.html5-video-container`, never on
+    /// the separate Fill backdrop element.
     static let stateDetectionJS: String = """
         (function() {
             try {
@@ -354,10 +377,21 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
             // W13/W14 Video Fit (Fit/Fill, no-crop) — see the stateDetectionJS
             // doc comment. Swift pushes the mode via setVideoFitJS into
             // window.__tufeinVideoFitMode; undefined means 'fit'. Both modes
-            // keep the whole video visible: we always use object-fit:contain
-            // and clear any legacy scaling transform. Fill additionally makes
-            // the YouTube page/player containers transparent and injects an
-            // in-page blurred thumbnail backdrop that fills the letterbox area.
+            // keep the whole video visible: we always use object-fit:contain.
+            // Fill additionally makes the YouTube page/player containers
+            // transparent and injects an in-page blurred thumbnail backdrop
+            // that fills the letterbox area.
+            //
+            // W15 pinch-zoom: Swift pushes {scale, x, y} via setVideoZoomJS
+            // into window.__tufeinVideoZoom (undefined/invalid means scale
+            // 1). While scale > 1.001 (mirrors PinchZoomPolicy.zoomThreshold)
+            // the transform below zooms/pans ONLY .html5-video-container
+            // (centre origin; translate first, in unscaled px, so Swift's
+            // clamped pan offset applies 1:1) on top of the intact contain
+            // CSS — the Fill backdrop is a separate body-level element
+            // (#tufein-fill-backdrop, inserted by applyFillBackdrop) outside
+            // that container, so it never zooms. At scale <= 1.001 the
+            // transform is cleared, restoring the exact W14 state.
             var _videoFitContainCSS =
                 'video{object-fit:contain!important;background:transparent!important;}';
             var _videoFitFillCSS =
@@ -366,8 +400,20 @@ enum TOSPlayerStateDetectionJS {  // swiftlint:disable:this type_body_length
                 try {
                     var target = document.querySelector('.html5-video-container');
                     if (target) {
-                        target.style.transform = '';
-                        target.style.transformOrigin = '';
+                        var zoom = window.__tufeinVideoZoom || {};
+                        var zoomScale = (typeof zoom.scale === 'number' && isFinite(zoom.scale))
+                            ? zoom.scale : 1;
+                        if (zoomScale < 1) zoomScale = 1;
+                        if (zoomScale > 4) zoomScale = 4;
+                        var zoomX = (typeof zoom.x === 'number' && isFinite(zoom.x)) ? zoom.x : 0;
+                        var zoomY = (typeof zoom.y === 'number' && isFinite(zoom.y)) ? zoom.y : 0;
+                        if (zoomScale > 1.001) {
+                            target.style.transformOrigin = 'center center';
+                            target.style.transform = 'translate(' + zoomX + 'px, ' + zoomY + 'px) scale(' + zoomScale + ')';
+                        } else {
+                            target.style.transform = '';
+                            target.style.transformOrigin = '';
+                        }
                     }
                     var style = document.getElementById('tufein-video-fit-style');
                     if (!style) {

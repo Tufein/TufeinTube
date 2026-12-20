@@ -158,6 +158,27 @@ public struct TOSPlayerView: View {
     @State private var hudDismissTask: Task<Void, Never>?
     /// Previous effective rate captured while a hold-for-speed gesture is active.
     @State private var holdSpeedPreviousRate: Double?
+
+    // MARK: - W15 pinch-to-zoom state (iOS)
+    //
+    // `zoomScale`/`zoomOffset` are the committed zoom applied to the embed
+    // via `setVideoZoomJS` (see `pushVideoZoom`). Default 1.0/.zero is the
+    // exact W14 state: the JS clears the container transform at scale
+    // ≤ `PinchZoomPolicy.zoomThreshold`, so nothing is cropped until the
+    // user pinches. All scales/offsets pass through the shared Core
+    // `PinchZoomPolicy` (also used by AVPlayer): scale clamped 1...4, pan
+    // offset clamped so zoomed edges never pass the viewport edges.
+    // Updates are direct state writes with no animation anywhere on this
+    // path (pinch, pan and reset alike), so Reduce Motion has nothing to
+    // collapse or slow — it is irrelevant to zoom by construction.
+    @State private var zoomScale: Double = PinchZoomPolicy.resetScale
+    @State private var zoomOffset: CGPoint = .zero
+    /// Committed scale captured at pinch start (MagnificationGesture values
+    /// are relative to gesture start, so the live scale is base × value).
+    @GestureState private var pinchGestureBaseScale: Double?
+    /// Committed offset captured at pan start (DragGesture translations are
+    /// relative to gesture start, so the live offset is base + translation).
+    @GestureState private var pinchGestureBaseOffset: CGPoint?
     #endif
 
     #if os(iOS)
@@ -218,7 +239,92 @@ public struct TOSPlayerView: View {
 
     // MARK: - VX-05 double-tap seek & hold-for-speed
 
+    // MARK: - W15 pinch-to-zoom helpers
+    //
+    // Pushes the committed zoom into the embed page (`setVideoZoomJS` →
+    // `window.__tufeinVideoZoom` → `applyVideoFit`). Instant, unanimated.
+    private func pushVideoZoom(vm: TOSPlayerViewModel) {
+        vm.eval(
+            "setVideoZoom(\(zoomScale))",
+            TOSPlayerStateDetectionJS.setVideoZoomJS(
+                scale: zoomScale, x: Double(zoomOffset.x), y: Double(zoomOffset.y)))
+    }
+
+    /// Instant reset to the W14 whole-frame state (scale 1, offset zero).
+    /// No-op push when already reset, so video/layout changes at scale 1
+    /// stay eval-silent.
+    private func resetPinchZoom(vm: TOSPlayerViewModel) {
+        let wasZoomed = PinchZoomPolicy.isZoomed(zoomScale) || zoomOffset != .zero
+        zoomScale = PinchZoomPolicy.resetScale
+        zoomOffset = .zero
+        if wasZoomed { pushVideoZoom(vm: vm) }
+    }
+
+    /// Pan clamp for a candidate offset at `scale` over a viewport of
+    /// `viewportSize` (the geo-derived player frame): zoomed size is the
+    /// viewport times the scale, per the shared policy.
+    private func clampedPinchOffset(
+        _ offset: CGPoint, scale: Double, viewportSize: CGSize
+    ) -> CGPoint {
+        PinchZoomPolicy.clampOffset(
+            offset,
+            zoomedSize: CGSize(
+                width: viewportSize.width * scale, height: viewportSize.height * scale),
+            viewportSize: viewportSize)
+    }
+
+    /// Two-finger pinch: live magnification is relative to the scale at
+    /// gesture start (captured via GestureState), clamped by the policy on
+    /// every sample and pushed to the page immediately (no animation).
+    /// Pinching back to ≤ threshold lands on scale 1 with a zero offset —
+    /// the JS then clears the transform (exact W14 state).
+    private func pinchMagnificationGesture(vm: TOSPlayerViewModel, viewportSize: CGSize) -> some Gesture {
+        MagnificationGesture()
+            .updating($pinchGestureBaseScale) { _, state, _ in
+                if state == nil { state = zoomScale }
+            }
+            .onChanged { magnification in
+                let base = pinchGestureBaseScale ?? zoomScale
+                zoomScale = PinchZoomPolicy.clampScale(base * Double(magnification))
+                zoomOffset = clampedPinchOffset(zoomOffset, scale: zoomScale, viewportSize: viewportSize)
+                pushVideoZoom(vm: vm)
+            }
+    }
+
+    /// One-finger pan, active only while zoomed (scale > threshold): the
+    /// candidate offset is the offset at drag start plus the drag
+    /// translation, clamped by the policy. While unzoomed this observes
+    /// touches simultaneously and does nothing — YouTube's own controls,
+    /// swipe navigation and brightness/volume keep the surface exactly as
+    /// before. Attached with `simultaneousGesture` for the same reason.
+    private func pinchPanGesture(vm: TOSPlayerViewModel, viewportSize: CGSize) -> some Gesture {
+        DragGesture()
+            .updating($pinchGestureBaseOffset) { _, state, _ in
+                if state == nil { state = zoomOffset }
+            }
+            .onChanged { value in
+                guard PinchZoomPolicy.isZoomed(zoomScale) else { return }
+                let base = pinchGestureBaseOffset ?? zoomOffset
+                let candidate = CGPoint(
+                    x: base.x + value.translation.width,
+                    y: base.y + value.translation.height)
+                zoomOffset = clampedPinchOffset(candidate, scale: zoomScale, viewportSize: viewportSize)
+                pushVideoZoom(vm: vm)
+            }
+    }
+
     private func handleDoubleTap(normalizedX: CGFloat, policy: GesturePolicy, vm: TOSPlayerViewModel) {
+        // W15 double-tap arbitration: while zoomed, double-tap resets the
+        // zoom instead of seeking — the overlay recognizer stays the single
+        // double-tap source (no second recognizer races it), and seek is
+        // untouched whenever unzoomed. `doubleTapEnabled` at the overlay
+        // call site is widened to also fire while zoomed, so the reset works
+        // even when double-tap seek is disabled in settings; unzoomed with
+        // seek disabled still yields `.none` below (no seek, no reset).
+        if PinchZoomPolicy.isZoomed(zoomScale) {
+            resetPinchZoom(vm: vm)
+            return
+        }
         switch policy.doubleTapAction(normalizedX: Double(normalizedX)) {
         case .seekBack:
             let seconds = store.settings.seekBackSeconds
@@ -412,6 +518,18 @@ public struct TOSPlayerView: View {
                 let contentPadding = metrics.contentPadding
                 let overlayInsets = metrics.overlayInsets
                 let watchPageActivationHeight = metrics.watchPageActivationHeight
+                #if os(iOS)
+                // W15 pinch viewport: the geo-derived player frame (full geo
+                // size in immersive fullscreen; the 16:9 strip above the
+                // watch page in portrait). Pan clamping multiplies this by
+                // the live scale (see `clampedPinchOffset`).
+                let playerViewportSize: CGSize =
+                    watchPageLayout
+                    ? CGSize(
+                        width: metrics.watchPageWidth,
+                        height: metrics.watchPageWidth * 9.0 / 16.0)
+                    : geo.size
+                #endif
                 VStack(spacing: 0) {
                     ZStack(alignment: .topLeading) {
                         // Full-bleed black background. `.ignoresSafeArea()` is applied to
@@ -522,7 +640,11 @@ public struct TOSPlayerView: View {
                             onLongPressEnd: {
                                 handleHoldSpeedEnd(vm: vm)
                             },
-                            doubleTapEnabled: gesturePolicy.doubleTapSeekEnabled,
+                            // W15: also fire while zoomed so double-tap can
+                            // reset the zoom even when double-tap seek is
+                            // disabled (arbitration in `handleDoubleTap`).
+                            doubleTapEnabled: gesturePolicy.doubleTapSeekEnabled
+                                || PinchZoomPolicy.isZoomed(zoomScale),
                             longPressEnabled: gesturePolicy.holdForSpeedEnabled,
                             edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
                             swipeThreshold: CGFloat(gesturePolicy.swipeThreshold),
@@ -640,6 +762,16 @@ public struct TOSPlayerView: View {
                     // owned by the view model and is re-attached by updateUIView.
                     .id(watchPageLayout)
                     #if os(iOS)
+                    // W15 pinch/pan on the player surface only (this ZStack,
+                    // not the watch-page column below it). Simultaneous, so
+                    // touches are never stolen from the WKWebView: the pan
+                    // is inert while unzoomed, and the pinch is two-finger.
+                    // Instant updates, no animation (see the zoom state
+                    // comment) — Reduce Motion is irrelevant here.
+                    .simultaneousGesture(pinchMagnificationGesture(vm: vm, viewportSize: playerViewportSize))
+                    .simultaneousGesture(pinchPanGesture(vm: vm, viewportSize: playerViewportSize))
+                    #endif
+                    #if os(iOS)
                     if watchPageLayout {
                         TOSWatchPageView(video: currentVideo)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -653,6 +785,14 @@ public struct TOSPlayerView: View {
                     value: watchPageLayout
                 )
                 #if os(iOS)
+                // W15: rotation/layout-kind change drops any pinch zoom back
+                // to the W14 whole-frame state (the clamped offset/scale were
+                // computed for the old viewport). Attached to this stable
+                // column (the player ZStack's `.id(watchPageLayout)` remount
+                // would swallow an onChange placed on the ZStack itself).
+                .onChange(of: watchPageLayout) { _, _ in
+                    resetPinchZoom(vm: vm)
+                }
                 // W7 swipe-down → mini-player: attached to the whole column (player +
                 // watch page) so both layouts follow one transform. The modifier is
                 // simultaneous and claims only clear downward drags starting in the
@@ -667,8 +807,12 @@ public struct TOSPlayerView: View {
                 // Home exactly once on BOTH the popup and fallback paths, with
                 // one [pip] outcome log line naming the path taken.
                 .swipeDownToMini(
+                    // W15: swipe-down is disabled while zoomed (scale >
+                    // `PinchZoomPolicy.zoomThreshold`, i.e. zoomScale > 1.001)
+                    // so a pan drag can never feel like a dismiss.
                     enabled: tosState.presentation == .fullScreen
-                        && !showCommentsSheet && !showChaptersSheet && !showSpeedEditor && !showPlaybackStats,
+                        && !showCommentsSheet && !showChaptersSheet && !showSpeedEditor && !showPlaybackStats
+                        && !PinchZoomPolicy.isZoomed(zoomScale),
                     activationHeight: watchPageActivationHeight,
                     edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
                     onMinimize: {
@@ -951,6 +1095,13 @@ public struct TOSPlayerView: View {
             .onChange(of: vm.isReady) { _, ready in
                 guard ready else { return }
                 applyVideoFit(vm: vm)
+                // W15: a pinch that landed before the embed was ready pushed
+                // its zoom into the wrapper frame; re-push it into the real
+                // embed now that `vm.eval` targets it. Unzoomed needs
+                // nothing (undefined zoom global = W14 scale 1).
+                #if os(iOS)
+                if PinchZoomPolicy.isZoomed(zoomScale) { pushVideoZoom(vm: vm) }
+                #endif
             }
             .onChange(of: vm.playerError) { _, error in
                 guard let error else { return }
@@ -973,7 +1124,11 @@ public struct TOSPlayerView: View {
             // Show controls briefly whenever a new video loads via swipe navigation
             // (tosState.vm is replaced by TOSPlayerStateStore.play). Without this the
             // controls stay hidden if the user swiped while they were already hidden.
-            .onChange(of: vm.videoId) { _, _ in showControls() }
+            // W15: a new video also resets any pinch zoom to the W14 state.
+            .onChange(of: vm.videoId) { _, _ in
+                showControls()
+                resetPinchZoom(vm: vm)
+            }
             // Keep landscape advertised to UIKit in sync with physical rotation, the
             // shared "Landscape Always Play" setting, and the lock button — mirrors
             // PlayerView+Lifecycle.swift's identical orientation-sync modifiers.

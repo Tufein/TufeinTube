@@ -637,3 +637,76 @@ extension PopupStartDecision {
         PopupReleaseAction(decision: self)
     }
 }
+
+// MARK: - Pinch-to-zoom (W15)
+//
+// Pure zoom/pan policy shared by the TOS (WKWebView) and AVPlayer surfaces
+// (roadmap §1): the view layers own the recognizers and apply the transform;
+// this type owns the one scale band, the one zoomed threshold and the pan
+// clamping so both players zoom identically. Default scale is 1.0, which is
+// exactly the pre-W15 behaviour — the whole frame visible, nothing cropped —
+// until the user actively pinches. At scale 1 the pan clamp always yields
+// `.zero`, so no offset can survive an unzoomed state.
+//
+// Offset convention: `clampOffset` works in viewport points. The caller
+// passes the already-zoomed content size (`viewportSize * scale`) and the
+// desired centre-relative translation; the result is clamped per axis to
+// ±(zoomed − viewport)/2, i.e. the zoomed content's edges never move inside
+// the viewport edges (no gap can open between content and viewport edge).
+// TOS applies the result as a CSS `translate(x, y) scale(s)` about the
+// centre, whose translation is in unscaled viewport points; AVPlayer applies
+// the equivalent CATransform about the layer centre.
+
+/// Pinch-zoom scale band and pan clamping shared by TOS and AVPlayer.
+public enum PinchZoomPolicy {
+    /// Maximum pinch magnification.
+    public static let maxScale: Double = 4.0
+    /// Scale with no zoom applied — the W14 default (whole frame visible).
+    public static let resetScale: Double = 1.0
+    /// Scales at or below this count as unzoomed: pan stays inert,
+    /// double-tap keeps its existing meaning, and swipe-down-to-mini stays
+    /// enabled. The TOS JS mirrors this value literally (it cannot import
+    /// Swift); `TOSPinchZoomTests` pins the mirror.
+    public static let zoomThreshold: Double = 1.001
+
+    /// Clamps a raw pinch scale into `resetScale...maxScale`. Non-finite
+    /// input (NaN, ±∞) resets to `resetScale` rather than clamping to an
+    /// endpoint, so a broken magnification sample lands on the safe
+    /// whole-frame state instead of a stuck 4×.
+    public static func clampScale(_ scale: Double) -> Double {
+        guard scale.isFinite else { return resetScale }
+        return min(maxScale, max(resetScale, scale))
+    }
+
+    /// Whether `scale` counts as zoomed (strictly above `zoomThreshold`).
+    /// Clamps through `clampScale` semantics first: non-finite input is
+    /// unzoomed, exactly like `clampScale`.
+    public static func isZoomed(_ scale: Double) -> Bool {
+        clampScale(scale) > zoomThreshold
+    }
+
+    /// Clamps a desired pan offset so the zoomed content never moves past
+    /// the viewport edges. Per axis the bound is
+    /// `max(0, (zoomed − viewport) / 2)`; when the zoomed size equals the
+    /// viewport (scale 1) the bound is 0 and the result is `.zero`, and an
+    /// axis whose zoomed size does not exceed the viewport never pans.
+    /// Any non-positive or non-finite dimension, or a non-finite offset,
+    /// yields `.zero` (whole-frame state) rather than a partial clamp.
+    public static func clampOffset(
+        _ offset: CGPoint,
+        zoomedSize: CGSize,
+        viewportSize: CGSize
+    ) -> CGPoint {
+        guard offset.x.isFinite, offset.y.isFinite,
+            zoomedSize.width.isFinite, zoomedSize.height.isFinite,
+            viewportSize.width.isFinite, viewportSize.height.isFinite,
+            zoomedSize.width > 0, zoomedSize.height > 0,
+            viewportSize.width > 0, viewportSize.height > 0
+        else { return .zero }
+        let maxX = max(0, (zoomedSize.width - viewportSize.width) / 2)
+        let maxY = max(0, (zoomedSize.height - viewportSize.height) / 2)
+        return CGPoint(
+            x: min(maxX, max(-maxX, offset.x)),
+            y: min(maxY, max(-maxY, offset.y)))
+    }
+}
