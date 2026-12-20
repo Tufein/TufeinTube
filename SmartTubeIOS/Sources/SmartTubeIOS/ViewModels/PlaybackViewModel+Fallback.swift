@@ -569,163 +569,72 @@ extension PlaybackViewModel {
     /// Returns `true` if a stream reached `readyToPlay`.
     #if canImport(WebKit)
     func racePathA(video: Video) async -> Bool {
-        if !BotGuardWebViewRunner.shared.isReady {
-            playerLog.notice("[BotGuardWV] waiting up to 6 s for minted token (race Path A)…")
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await BotGuardWebViewRunner.shared.prepare(for: video.id) }
-                group.addTask { try? await Task.sleep(nanoseconds: 6_000_000_000) }
-                _ = await group.next()
-                group.cancelAll()
+        // WS4 step 3: the Path A body lives in `BotGuardWVStreamSource`
+        // (`StreamSource.attempt`); this delegates with identical behavior.
+        await makeBotGuardWVStreamSource().attempt(video: video)
+    }
+    #endif  // canImport(WebKit)
+
+    #if canImport(WebKit)
+    /// WS4 step 3: production wiring for `BotGuardWVStreamSource` (see that
+    /// type's header for each injected dependency). The source is constructed
+    /// per attempt and not retained by the view model, matching the former
+    /// stateless `racePathA` call on `self`; every closure captures `self`
+    /// weakly. The stateless dependencies (BotGuard wait/ready/VD/mint,
+    /// propagated-cookie SAPISID lookup, CDN HEAD probe) use the defaults on
+    /// the source's initializer.
+    private func makeBotGuardWVStreamSource() -> BotGuardWVStreamSource {
+        BotGuardWVStreamSource(
+            player: player,
+            hasSAPISIDProvider: { [weak self] in
+                guard let self else { return true }
+                return await api.hasSAPISID
+            },
+            setSAPISID: { [weak self] value in
+                guard let self else { return }
+                await api.setSAPISID(value)
+            },
+            currentVisitorDataProvider: { [weak self] in
+                guard let self else { return nil }
+                return await api.currentVisitorData()
+            },
+            storePoToken: { [weak self] token, videoId in
+                guard let self else { return }
+                await api.storeExternalPoToken(token, for: videoId)
+            },
+            markMintedPoToken: { [weak self] in self?.hasMintedPoToken = true },
+            fetchWebPlayerInfo: { [weak self] videoId, visitorData in
+                guard let self else { throw CancellationError() }
+                return try await api.fetchPlayerInfoWebWithPoToken(
+                    videoId: videoId, visitorData: visitorData)
+            },
+            tryAllStreamsAction: { [weak self] video, info, label, skipMuxed in
+                await self?.tryAllStreams(video: video, info: info, label: label, skipMuxed: skipMuxed) ?? false
+            },
+            fetchIOSPlayerInfo: { [weak self] videoId in
+                guard let self else { throw CancellationError() }
+                return try await api.fetchPlayerInfo(videoId: videoId)
+            },
+            fetchAndroidPlayerInfo: { [weak self] videoId in
+                guard let self else { throw CancellationError() }
+                return try await api.fetchPlayerInfoAndroid(videoId: videoId)
+            },
+            setProxyLoader: { [weak self] loader in self?.webHLSProxyLoader = loader },
+            cancelItemObserver: { [weak self] in self?.itemObserverTask?.cancel() },
+            videoLoadStartedAtProvider: { [weak self] in self?.videoLoadStartedAt ?? .distantPast },
+            applyProxyReadyState: { [weak self] video, timeToPlayMs in
+                guard let self else { return }
+                self.timeToPlayMs = timeToPlayMs
+                if timeToPlayMs > 4_000 {
+                    CrashlyticsLogger.recordSlowVideoLoad(
+                        videoId: video.id,
+                        elapsedMs: timeToPlayMs,
+                        streamType: "BotGuardWV/proxyHLS",
+                        hasError: false
+                    )
+                }
             }
-        }
-        guard !Task.isCancelled else { return false }
-        guard BotGuardWebViewRunner.shared.isReady else {
-            playerLog.notice("[BotGuardWV] not ready after 6 s wait — Path A done")
-            return false
-        }
-        // fix9: SAPISID recovery from WKWebView propagated cookies.
-        // BotGuardWebViewRunner.prepare() calls propagateWebViewCookies() which copies
-        // youtube.com cookies (including SAPISID) from the WKWebView session into
-        // HTTPCookieStorage.shared. On real device, the WKWebView is signed into YouTube
-        // (default WKWebsiteDataStore shares cookies with the signed-in browser session)
-        // so SAPISID is now in HTTPCookieStorage.shared even when AuthService couldn't get
-        // it via OAuthLogin/Multilogin (openid scope missing / old token).
-        // Recovering SAPISID here lets postWebSafari use SAPISIDHASH auth → YouTube returns
-        // rqh=0 adaptive URLs → CDN probe passes → Path A wins instead of waiting for Path B.
-        if await !api.hasSAPISID,
-            let webSAPISID = HTTPCookieStorage.shared
-                .cookies(for: URL(string: "https://www.youtube.com")!)?.first(where: { $0.name == "SAPISID" })?.value
-        {
-            await api.setSAPISID(webSAPISID)
-            playerLog.notice(
-                "[BotGuardWV] fix9: recovered SAPISID from WKWebView propagated cookies (len=\(webSAPISID.count))")
-        }
-        let webVD = BotGuardWebViewRunner.shared.webVisitorData
-        // fix8: use webVD as the mintToken identifier so the minted pot= token is bound
-        // to the WEB session visitorData — the same VD that will be sent in
-        // fetchPlayerInfoWebWithPoToken's context.client.visitorData and X-Goog-Visitor-Id.
-        // Previously, api.currentVisitorData() (iOS/TV session VD) was used as identifier,
-        // causing apiVD ≠ webVD — the CDN tied the streaming URLs to the iOS session but
-        // our pot= token was minted for the WEB session, causing HTTP 403 on every segment.
-        // If webVD is empty (BotGuard warm-up hasn't fetched guide yet), fall back to apiVD.
-        let apiVD = await api.currentVisitorData() ?? ""
-        let identifier = webVD.isEmpty ? apiVD : webVD
-        guard let mintedToken = await BotGuardWebViewRunner.shared.mintToken(identifier: identifier) else {
-            playerLog.notice("[BotGuardWV] ⚠️ mintToken returned nil — Path A done")
-            return false
-        }
-        await api.storeExternalPoToken(mintedToken, for: video.id)
-        hasMintedPoToken = true
-        playerLog.notice(
-            "[BotGuardWV] ✅ minted token (len=\(mintedToken.count) webVD.len=\(webVD.count) apiVD.len=\(apiVD.count) match=\(apiVD == webVD)) — Path A racing WKWebView HLS"
         )
-        guard !Task.isCancelled else { return false }
-        do {
-            let webInfo = try await api.fetchPlayerInfoWebWithPoToken(
-                videoId: video.id, visitorData: webVD.isEmpty ? nil : webVD
-            )
-            let probeURL = webInfo.formats.first(where: {
-                $0.mimeType.hasPrefix("video/mp4") && $0.url != nil
-            })?.url
-            var webProbeStatus: Int? = nil
-            if let probeURL {
-                let hasRqh = probeURL.absoluteString.contains("rqh=1")
-                // Only run the CDN HEAD probe when the URL has rqh=1. The probe is only
-                // used to skip tryAllStreams on 403. For non-rqh=1 URLs the CDN serves
-                // the stream directly — skipping the probe removes one network round-trip
-                // (~0.5–1s) from Path A, helping it win the race against Path B.
-                if hasRqh {
-                    var req = URLRequest(
-                        url: probeURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 1)
-                    req.httpMethod = "HEAD"
-                    let hasPot = probeURL.absoluteString.contains("pot=")
-                    if let (_, resp) = try? await URLSession.shared.data(for: req),
-                        let http = resp as? HTTPURLResponse
-                    {
-                        webProbeStatus = http.statusCode
-                        playerLog.notice(
-                            "[BotGuardWV/WEB probe] CDN HEAD: HTTP \(http.statusCode) — pot=\(hasPot ? "YES" : "NO") rqh=1"
-                        )
-                    }
-                } else {
-                    playerLog.notice("[BotGuardWV/WEB probe] skipping CDN probe — no rqh=1, proceeding directly")
-                }
-            }
-            guard !Task.isCancelled else { return false }
-            if webProbeStatus != 403,
-                await tryAllStreams(video: video, info: webInfo, label: "BotGuardWV", skipMuxed: true)
-            {
-                playerLog.notice("[BotGuardWV] ✅ Path A won — WEB adaptive")
-                return true
-            } else if webProbeStatus == 403 {
-                playerLog.notice("[BotGuardWV] WEB probe 403 — skipping tryAllStreams + proxy HLS in Path A")
-            }
-            if webProbeStatus != 403, let hlsURL = webInfo.hlsURL, let proxyURL = hlsURL.proxyURL {
-                guard !Task.isCancelled else { return false }
-                playerLog.notice("[BotGuardWV] trying HLS via pot= proxy (Path A)")
-                let safariUA = InnerTubeClients.WebSafari.userAgent
-                let potProxyLoader = YTHLSProxyLoader(ua: safariUA, poToken: mintedToken)
-                let asset = AVURLAsset(url: proxyURL)
-                asset.resourceLoader.setDelegate(potProxyLoader, queue: DispatchQueue.global(qos: .userInitiated))
-                webHLSProxyLoader = potProxyLoader
-                let proxyItem = AVPlayerItem(asset: asset)
-                proxyItem.audioTimePitchAlgorithm = .spectral
-                proxyItem.preferredForwardBufferDuration = 0.5
-                player.replaceCurrentItem(with: proxyItem)
-                itemObserverTask?.cancel()
-                for await st in proxyItem.statusStream {
-                    guard !Task.isCancelled else { return false }
-                    switch st {
-                    case .readyToPlay:
-                        playerLog.notice("[benchmark] readyToPlay — BotGuardWV/proxy-HLS — videoId=\(video.id)")
-                        timeToPlayMs = Int(Date().timeIntervalSince(videoLoadStartedAt) * 1000)
-                        if timeToPlayMs > 4_000 {
-                            CrashlyticsLogger.recordSlowVideoLoad(
-                                videoId: video.id,
-                                elapsedMs: timeToPlayMs,
-                                streamType: "BotGuardWV/proxyHLS",
-                                hasError: false
-                            )
-                        }
-                        playerLog.notice("[BotGuardWV] ✅ Path A won — proxy HLS")
-                        return true
-                    case .failed:
-                        playerLog.notice(
-                            "[BotGuardWV] ⚠️ proxy HLS failed: \(proxyItem.error?.localizedDescription ?? "unknown")")
-                        break
-                    default:
-                        continue
-                    }
-                    break
-                }
-            }
-            guard !Task.isCancelled, webProbeStatus != 403 else { return false }
-            playerLog.notice("[BotGuardWV] trying iOS adaptive with WAA minted token (Path A)")
-            do {
-                let iosInfo = try await api.fetchPlayerInfo(videoId: video.id)
-                if await tryAllStreams(video: video, info: iosInfo, label: "BotGuardWV", skipMuxed: true) {
-                    playerLog.notice("[BotGuardWV] ✅ Path A won — iOS adaptive")
-                    return true
-                }
-            } catch {
-                playerLog.notice("[BotGuardWV] ⚠️ iOS adaptive fetch failed: \(error)")
-            }
-            guard !Task.isCancelled else { return false }
-            playerLog.notice("[BotGuardWV] trying Android adaptive with WAA minted token (Path A)")
-            do {
-                let androidInfo = try await api.fetchPlayerInfoAndroid(videoId: video.id)
-                if await tryAllStreams(video: video, info: androidInfo, label: "BotGuardWV", skipMuxed: true) {
-                    playerLog.notice("[BotGuardWV] ✅ Path A won — Android adaptive")
-                    return true
-                }
-            } catch {
-                playerLog.notice("[BotGuardWV] ⚠️ Android adaptive fetch failed: \(error)")
-            }
-        } catch {
-            playerLog.notice("[BotGuardWV] ⚠️ WEB client fetch failed: \(error)")
-        }
-        playerLog.notice("[BotGuardWV] Path A exhausted — all BotGuardWV attempts failed")
-        return false
     }
     #endif  // canImport(WebKit)
 
