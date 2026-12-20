@@ -1,5 +1,23 @@
 # TufeinTube — release notes
 
+## W16-fix — Landschap-layout hersteld (20 december 2026, na v2.3.0)
+
+- **Video blijft na draaien schermgroot (regressie uit W15 hersteld).** In
+  v2.3.0 hield de TOS-speler na portret→landschap de portretgrootte
+  (402×226) aan in de bovenhoek met zwarte balken, omdat de pinch-gestures
+  ná `.id(watchPageLayout)` aan de speler-ZStack waren gehangen; SwiftUI
+  hield de representable-host dan op de oude grootte. De gestures hangen nu
+  innermost vóór `playerSizing`/`.id(...)` — pinch-zoom blijft volledig
+  werken, de lay-out-tactiek van W14 (edge-to-edge fullscreen inclusief safe
+  areas, expliciete control-offsets) is ongewijzigd terug.
+- **Geverifieerd in simulator (iPhone 17):** gebroken (gestures uitgesloten
+  vs. actief) gebisecteerd; met de fix: landschap volledig schermvullend met
+  pinch actief, portret-watchpage correct, AVPlayer-landschap ongewijzigd
+  correct. Op toestel te bevestigen via `device-smoke-checklist.md` §10a.
+  Projectversie **2.3.1 (build 32)**.
+
+---
+
 ## W15-ronde — Pinch-zoom zonder crop, downloads-queue en doorzoekbare geschiedenis (20 december 2026)
 
 - **Pinch-zoom in TOS én AVPlayer — standaard blijft alles zichtbaar:**

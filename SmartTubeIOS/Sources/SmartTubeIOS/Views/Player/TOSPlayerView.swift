@@ -752,6 +752,23 @@ public struct TOSPlayerView: View {
                             fatalErrorBanner(message: message)
                         }
                     }
+                    #if os(iOS)
+                    // W15 pinch/pan on the player surface only (this ZStack,
+                    // not the watch-page column below it). Simultaneous, so
+                    // touches are never stolen from the WKWebView: the pan
+                    // is inert while unzoomed, and the pinch is two-finger.
+                    // Instant updates, no animation (see the zoom state
+                    // comment) — Reduce Motion is irrelevant here.
+                    // W16 regression fix: the gestures attach INSIDE
+                    // `playerSizing`/`.id(watchPageLayout)` (innermost), not after
+                    // them. Attached after `.id(...)` (W15), SwiftUI kept the
+                    // representable host at the portrait 402x226 size after rotating
+                    // to landscape — the video shrank into the top-left corner with
+                    // black bars (user report IMG_0564, reproduced in simulator;
+                    // verified fixed with gestures innermost, pinch still active).
+                    .simultaneousGesture(pinchMagnificationGesture(vm: vm, viewportSize: playerViewportSize))
+                    .simultaneousGesture(pinchPanGesture(vm: vm, viewportSize: playerViewportSize))
+                    #endif
                     .playerSizing(watchPage: watchPageLayout, watchPageWidth: metrics.watchPageWidth)
                     // W14: the root GeometryReader ignores safe areas; without an
                     // identity change on rotation SwiftUI keeps the UIKit representable
@@ -761,16 +778,6 @@ public struct TOSPlayerView: View {
                     // on portrait ↔ landscape transitions; the WKWebView itself is
                     // owned by the view model and is re-attached by updateUIView.
                     .id(watchPageLayout)
-                    #if os(iOS)
-                    // W15 pinch/pan on the player surface only (this ZStack,
-                    // not the watch-page column below it). Simultaneous, so
-                    // touches are never stolen from the WKWebView: the pan
-                    // is inert while unzoomed, and the pinch is two-finger.
-                    // Instant updates, no animation (see the zoom state
-                    // comment) — Reduce Motion is irrelevant here.
-                    .simultaneousGesture(pinchMagnificationGesture(vm: vm, viewportSize: playerViewportSize))
-                    .simultaneousGesture(pinchPanGesture(vm: vm, viewportSize: playerViewportSize))
-                    #endif
                     #if os(iOS)
                     if watchPageLayout {
                         TOSWatchPageView(video: currentVideo)
