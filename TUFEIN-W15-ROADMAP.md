@@ -65,17 +65,17 @@
 
 ## 4. Definition of Done ("no mistakes")
 
-- [ ] Pinch-zoom werkt in TOS én AVPlayer (default 1.0 = W14-gedrag, hele frame zichtbaar tot de gebruiker knijpt), reset bij videowissel/rotatie, swipe-down veilig tijdens pan.
-- [ ] WS4 stap 1: HLS-helpers geëxtraheerd met identiek gedrag + tests, `StreamSource`-protocol + pad-mapping gedocumenteerd, geen nieuwe fallback-branch.
-- [ ] Downloads: pauzeer/hervat/herprobeer + concurrency-limiet werken eerlijk; geschiedenis doorzoekbaar/filterbaar/ bulk-wisbaar; zoekrecents werken en respecteren Incognito.
-- [ ] Shorts dubbeltik-like werkt via bestaand pad (of eerlijke gedocumenteerde blocker), play/pause intact.
-- [ ] CI + alle builds groen; app toont 2.3.0 (31); gepusht; release live; iPhone bijgewerkt.
+- [x] Pinch-zoom werkt in TOS én AVPlayer (default 1.0 = W14-gedrag, hele frame zichtbaar tot de gebruiker knijpt), reset bij videowissel/rotatie, swipe-down veilig tijdens pan.
+- [x] WS4 stap 1: HLS-helpers geëxtraheerd met identiek gedrag + tests, `StreamSource`-protocol + pad-mapping gedocumenteerd, geen nieuwe fallback-branch.
+- [x] Downloads: pauzeer/hervat/herprobeer + concurrency-limiet werken eerlijk; geschiedenis doorzoekbaar/filterbaar/bulk-wisbaar; zoekrecents werken en respecteren Incognito.
+- [x] Shorts dubbeltik-like werkt via bestaand pad, play/pause intact.
+- [x] `just ci` groen (2422/375) + alle builds groen; app toont **2.3.0 (31)**; gepusht; release live; iPhone bijgewerkt.
 
 ---
 
 ## 5. Uitvoeringsstatus W15 (20 december 2026)
 
-Alle acht agents geïntegreerd op `main`. Integratiewerk: Incognito-fix voor Spotlight/App Intents-submits (`e59ea9f`), download-queue-identifiers centraal + concurrency-picker in Player-instellingen (`ab4bff9`), history-search-identifiers centraal (`ef285fb`). i18n loopt; daarna definitieve poort + v2.3.0-release.
+Alle acht agents geïntegreerd op `main`. Integratiewerk: Incognito-fix voor Spotlight/App Intents-submits (`e59ea9f`), download-queue-identifiers centraal + concurrency-picker in Player-instellingen (`ab4bff9`), history-search-identifiers centraal (`ef285fb`). Definitieve poort: CI 2422/375 groen (1× parallel-flake in BrowseViewModel library-suite, geïsoleerd + volledige rerun groen), alle builds groen incl. tvOS-fix, versie 2.3.0 (31) bewezen, daarna push + tag + release.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
