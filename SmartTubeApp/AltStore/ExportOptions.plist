@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Export options for a MANUAL, unsigned export of the SmartTube archive.
+
+  This records the exportArchive counterpart of scripts/build_altstore_ipa.sh:
+  signingStyle=manual with an EMPTY teamID and EMPTY signingCertificate means
+  "export without signing": no provisioning profile and no developer identity,
+  so the resulting .ipa can be re-signed by AltStore with the end user's own
+  Apple ID (Personal Team).
+
+  EMPIRICAL FINDING (Xcode 27.3, 2026-12-20): xcodebuild -exportArchive with
+  this file fails immediately with "exportArchive teamID should be
+  non-empty" (exit 70); a dummy teamID variant instead demands an
+  "iOS Development" signing certificate. Xcode therefore offers no supported unsigned-export
+  path here, which is exactly why scripts/build_altstore_ipa.sh packages the
+  unsigned archive product directly (CODE_SIGNING_ALLOWED=NO on the archive
+  step, then removal of any remaining signatures) instead of -exportArchive.
+  This file is kept as the documented manual-signing settings, in case a
+  future Xcode relaxes that check; it is not executed by the script.
+
+  Notes on the values:
+  - method=development (deprecated alias of debugging in Xcode 27) describes
+    the shape of the product, not a distribution upload.
+  - destination=export and uploadExport=false: never upload anywhere.
+  - stripSwiftSymbols=true: strip Swift symbol tables from the product.
+  - provisioningProfiles is deliberately empty: unsigned means no profile.
+-->
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>development</string>
+	<key>teamID</key>
+	<string></string>
+	<key>signingStyle</key>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string></string>
+	<key>provisioningProfiles</key>
+	<dict/>
+	<key>destination</key>
+	<string>export</string>
+	<key>uploadExport</key>
+	<false/>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+	<key>compileBitcode</key>
+	<false/>
+</dict>
+</plist>
