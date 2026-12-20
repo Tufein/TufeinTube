@@ -171,8 +171,7 @@ public struct SearchView: View {
             .textInputAutocapitalization(.never)
                 #endif
                 .onSubmit {
-                    vm.search()
-                    isSearchFocused = false
+                    submitSearch()
                 }
             #if os(iOS)
             micButton
@@ -348,44 +347,19 @@ public struct SearchView: View {
     private var suggestionsListView: some View {
         let suggestionsHeader = vm.query.isEmpty ? "Recommended" : "Suggestions"
         return List {
-            // History section — only shown when there are matching entries
-            if !vm.filteredHistory.isEmpty {
+            // Recents section — shown only for an empty query (and never in
+            // Incognito mode, where past searches must not surface either).
+            // Tapping a row fills the query and runs the search via the same
+            // explicit-submit path as the keyboard (`submitSearch`).
+            if vm.query.isEmpty, !store.settings.incognitoModeEnabled, !vm.history.isEmpty {
                 Section(header: Text("Recent").font(DesignTokens.Typography.caption).foregroundStyle(.secondary)) {
-                    ForEach(vm.filteredHistory) { entry in
-                        Button {
+                    ForEach(vm.history) { entry in
+                        SearchRecentRow(query: entry.query) {
                             vm.query = entry.query
-                            vm.search()
-                            isSearchFocused = false
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "clock")
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 20)
-                                Text(entry.query)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                #if os(iOS)
-                                Image(systemName: AppSymbol.xmark)
-                                    .foregroundStyle(.secondary)
-                                    .font(DesignTokens.Typography.caption)
-                                    .frame(
-                                        width: DesignTokens.Layout.minTapTarget,
-                                        height: DesignTokens.Layout.minTapTarget
-                                    )
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        vm.removeHistoryEntry(entry.query)
-                                    }
-                                    .accessibilityLabel(
-                                        Text("Remove \(entry.query) from history", bundle: .module)
-                                    )
-                                    .accessibilityAddTraits(.isButton)
-                                #endif
-                            }
-                            .contentShape(Rectangle())
+                            submitSearch()
+                        } onRemove: {
+                            vm.removeHistoryEntry(entry.query)
                         }
-                        .buttonStyle(.plain)
-                        .searchAccessibilityID(AccessibilityID.Search.historyRow(entry.query))
                     }
                     Button(role: .destructive) {
                         vm.clearHistory()
@@ -403,8 +377,7 @@ public struct SearchView: View {
                 ForEach(vm.suggestions, id: \.self) { suggestion in
                     Button {
                         vm.query = suggestion
-                        vm.search()
-                        isSearchFocused = false
+                        submitSearch()
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: AppSymbol.search)
@@ -456,6 +429,17 @@ private extension View {
 // MARK: - SearchView state helpers
 
 extension SearchView {
+    /// The single explicit-submit path for typed queries (keyboard search
+    /// button), suggestion taps and recents taps: runs the search and
+    /// dismisses the keyboard. Recording happens only here (and in the
+    /// did-you-mean / voice paths below, which pass the same flag) — never
+    /// per keystroke or for live suggestions — and is skipped entirely in
+    /// Incognito mode.
+    func submitSearch() {
+        vm.search(recordInHistory: !store.settings.incognitoModeEnabled)
+        isSearchFocused = false
+    }
+
     var inlineLoadingIndicator: some View {
         ProgressView {
             Text("Loading…", bundle: .module)
@@ -488,7 +472,7 @@ extension SearchView {
 
     func didYouMeanBanner(_ suggestion: String) -> some View {
         Button {
-            vm.applyDidYouMean()
+            vm.applyDidYouMean(recordInHistory: !store.settings.incognitoModeEnabled)
             isSearchFocused = false
         } label: {
             HStack(spacing: 10) {
@@ -647,21 +631,36 @@ extension SearchView {
     private func wireTranscriptCallback() {
         let vm = vm
         let focus = $isSearchFocused
+        // Reference-type capture so the Incognito check reads live settings
+        // when the final transcript arrives, not at dictation start.
+        let settingsStore = store
         voiceController.onTranscript = { text, isFinal in
             vm.query = text
             if isFinal {
-                commitDictatedSearch(vm: vm, focus: focus)
+                commitDictatedSearch(
+                    vm: vm,
+                    focus: focus,
+                    recordInHistory: !settingsStore.settings.incognitoModeEnabled
+                )
             }
         }
     }
 
     private func commitDictatedSearch() {
-        commitDictatedSearch(vm: vm, focus: $isSearchFocused)
+        commitDictatedSearch(
+            vm: vm,
+            focus: $isSearchFocused,
+            recordInHistory: !store.settings.incognitoModeEnabled
+        )
     }
 
-    private func commitDictatedSearch(vm: SearchViewModel, focus: FocusState<Bool>.Binding) {
+    private func commitDictatedSearch(
+        vm: SearchViewModel,
+        focus: FocusState<Bool>.Binding,
+        recordInHistory: Bool
+    ) {
         guard !vm.query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        vm.search()
+        vm.search(recordInHistory: recordInHistory)
         focus.wrappedValue = false
     }
 

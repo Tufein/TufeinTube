@@ -122,6 +122,46 @@ struct SearchPlaylistRow: View {
     }
 }
 
+// MARK: - Search recent row
+
+/// One recents row in the Search suggestions list: tapping the row runs the
+/// query (`onSelect`); the trailing × removes just this entry (`onRemove`).
+struct SearchRecentRow: View {
+    let query: String
+    let onSelect: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onSelect) {
+                HStack(spacing: 12) {
+                    Image(systemName: AppSymbol.clock)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20)
+                    Text(query)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(AccessibilityID.Search.historyRow(query))
+            Button(action: onRemove) {
+                Image(systemName: AppSymbol.xmark)
+                    .foregroundStyle(.secondary)
+                    .font(DesignTokens.Typography.caption)
+                    .frame(
+                        width: DesignTokens.Layout.minTapTarget,
+                        height: DesignTokens.Layout.minTapTarget
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Remove \(query) from history", bundle: .module))
+        }
+    }
+}
+
 // MARK: - FilterChip
 
 struct FilterChip: View {

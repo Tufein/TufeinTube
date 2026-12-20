@@ -1,51 +1,72 @@
 import Foundation
+import Observation
+import os
+
+private let searchHistoryLog = Logger(subsystem: appSubsystem, category: "SearchHistory")
 
 // MARK: - SearchHistoryStore
 //
-// Persists the user's local search query history across sessions.
-// Stores up to `maxEntries` entries, newest-first. Re-submitting an existing
-// query moves it to the top rather than creating a duplicate.
+// Persists the user's recent search queries across sessions. Stores up to
+// `maxEntries` entries, most-recent-first. Re-submitting an existing query
+// moves it to the front rather than creating a duplicate.
 //
-// Thread-safe: implemented as a Swift actor, mirroring VideoStateStore,
-// LocalSubscriptionStore, and CurrentQueueStore.
+// Main-actor confined like `PlaylistBookmarksStore` / `HiddenVideoStore`
+// (`@MainActor @Observable`, injectable `UserDefaults`): mutated from the
+// search UI submit path and read back into `SearchViewModel.history`.
+//
+// This store is pure persistence: *whether* a query is recorded (explicit
+// submit only, never in Incognito mode) is the caller's decision — see
+// `SearchViewModel.search(recordInHistory:)`.
 
-public actor SearchHistoryStore: UserDefaultsBackedStore {
+@MainActor
+@Observable
+public final class SearchHistoryStore {
 
     // MARK: - Singleton
 
     public static let shared = SearchHistoryStore()
 
-    // MARK: - Private
+    // MARK: - Storage
 
-    static let defaultsKey = "st_search_history"
-    private static let maxEntries = 50
+    // Unchanged key from the former actor-backed store: payloads written by
+    // older builds are `[SearchHistoryEntry]` JSON and migrate transparently.
+    nonisolated static let defaultsKey = "st_search_history"
+    static let maxEntries = 20
 
-    private var entries: [SearchHistoryEntry] = []
-    let defaults: UserDefaults
+    /// History entries, most-recent-first.
+    public private(set) var entries: [SearchHistoryEntry] = []
 
-    private init() {
-        self.defaults = .standard
-        if let loaded = Self.loadFrom(.standard) { entries = loaded }
+    /// Recorded queries, most-recent-first.
+    public var recents: [String] { entries.map(\.query) }
+
+    /// Legacy alias for `entries`, kept for `SearchViewModel` and tests that
+    /// were written against the former actor store's `all` property.
+    public var all: [SearchHistoryEntry] { entries }
+
+    private let defaults: UserDefaults
+
+    // MARK: - Init
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        load()
     }
 
-    /// Designated initializer for unit testing. Pass a unique `suiteName` string
-    /// (e.g. `"test-\(UUID().uuidString)"`) to get a fully isolated store with
-    /// no shared `UserDefaults` state.
-    init(suiteName: String) {
-        self.defaults = UserDefaults(suiteName: suiteName) ?? .standard
-        if let loaded = Self.loadFrom(self.defaults) { entries = loaded }
+    /// Designated initializer for unit testing with an isolated defaults suite.
+    public convenience init(suiteName: String) {
+        let suiteDefaults = UserDefaults(suiteName: suiteName) ?? .standard
+        self.init(defaults: suiteDefaults)
     }
 
     // MARK: - Public API
 
-    /// All history entries sorted newest-first.
-    public var all: [SearchHistoryEntry] { entries }
-
-    /// Adds or updates `query` in the history.
-    /// If the query already exists it is moved to the top; otherwise a new entry
-    /// is prepended. Trims to `maxEntries` by dropping the oldest entry when needed.
-    public func add(_ query: String) {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
+    /// Records a submitted query at the front of the recents list.
+    /// Whitespace is trimmed; empty/whitespace-only queries are ignored.
+    /// Re-recording an existing query (case-insensitive) moves it to the
+    /// front with the latest casing. The list is capped at `maxEntries`,
+    /// dropping the oldest entries.
+    public func record(_ query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         entries.removeAll { $0.query.lowercased() == trimmed.lowercased() }
         entries.insert(SearchHistoryEntry(query: trimmed), at: 0)
@@ -57,18 +78,62 @@ public actor SearchHistoryStore: UserDefaultsBackedStore {
 
     /// Removes the entry matching `query` (case-insensitive). No-op if not found.
     public func remove(_ query: String) {
+        let originalCount = entries.count
         entries.removeAll { $0.query.lowercased() == query.lowercased() }
-        persist()
+        if entries.count != originalCount { persist() }
     }
 
-    /// Deletes all history entries.
+    /// Deletes all recorded queries.
     public func clear() {
         entries = []
         persist()
     }
 
-    // MARK: - UserDefaultsBackedStore
+    // MARK: - Compatibility
 
-    func encodedValue() -> [SearchHistoryEntry] { entries }
-    func decodeValue(_ decoded: [SearchHistoryEntry]) { entries = decoded }
+    /// Decodes the persisted entries directly from `defaults` without
+    /// instantiating a store. Kept for `UserDefaultsBackedStoreTests`, which
+    /// exercised the former actor conformance's `loadFrom` helper.
+    nonisolated public static func loadFrom(_ defaults: UserDefaults) -> [SearchHistoryEntry]? {
+        guard let data = defaults.data(forKey: defaultsKey),
+            let decoded = try? JSONDecoder().decode([SearchHistoryEntry].self, from: data)
+        else { return nil }
+        return decoded
+    }
+
+    // MARK: - Persistence
+
+    private func load() {
+        guard let data = defaults.data(forKey: Self.defaultsKey) else { return }
+        do {
+            let decoded = try JSONDecoder().decode([SearchHistoryEntry].self, from: data)
+            // Normalize on load so duplicates, blank entries, and over-cap
+            // lists from older or hand-edited payloads can never wedge the UI.
+            var seen = Set<String>()
+            entries = Array(
+                decoded.compactMap { entry in
+                    let trimmed = entry.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty, seen.insert(trimmed.lowercased()).inserted else { return nil }
+                    return SearchHistoryEntry(query: trimmed, timestamp: entry.timestamp)
+                }
+                .prefix(Self.maxEntries)
+            )
+        } catch {
+            searchHistoryLog.error(
+                "[\(Self.defaultsKey, privacy: .public)] load failed, starting empty: \(error.localizedDescription, privacy: .public)"
+            )
+            entries = []
+        }
+    }
+
+    private func persist() {
+        do {
+            let data = try JSONEncoder().encode(entries)
+            defaults.set(data, forKey: Self.defaultsKey)
+        } catch {
+            searchHistoryLog.error(
+                "[\(Self.defaultsKey, privacy: .public)] persist failed: \(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
 }

@@ -94,34 +94,35 @@ struct CurrentQueueStoreConformanceTests {
 // MARK: - SearchHistoryStore
 
 @Suite("SearchHistoryStore – UserDefaultsBackedStore")
+@MainActor
 struct SearchHistoryStoreConformanceTests {
 
-    @Test("Roundtrip: added query survives persist → loadFrom")
-    func roundtrip() async throws {
+    @Test("Roundtrip: recorded query survives persist → loadFrom")
+    func roundtrip() throws {
         let suite = "test-shs-\(UUID().uuidString)"
         let store = SearchHistoryStore(suiteName: suite)
-        await store.add("swift concurrency")
+        store.record("swift concurrency")
         let loaded = SearchHistoryStore.loadFrom(UserDefaults(suiteName: suite) ?? .standard)
         #expect(loaded?.first?.query == "swift concurrency")
     }
 
     @Test("Clear: persists empty array to UserDefaults")
-    func clearPersistsEmpty() async throws {
+    func clearPersistsEmpty() throws {
         let suite = "test-shs-clear-\(UUID().uuidString)"
         let store = SearchHistoryStore(suiteName: suite)
-        await store.add("query")
-        await store.clear()
+        store.record("query")
+        store.clear()
         let loaded = SearchHistoryStore.loadFrom(UserDefaults(suiteName: suite) ?? .standard)
         #expect(loaded?.isEmpty == true)
     }
 
     @Test("Isolation: two stores with different suiteNames never share data")
-    func isolation() async throws {
+    func isolation() throws {
         let suiteA = "test-shs-a-\(UUID().uuidString)"
         let suiteB = "test-shs-b-\(UUID().uuidString)"
         let storeA = SearchHistoryStore(suiteName: suiteA)
         let storeB = SearchHistoryStore(suiteName: suiteB)
-        await storeA.add("private query")
+        storeA.record("private query")
         let loadedInB = SearchHistoryStore.loadFrom(UserDefaults(suiteName: suiteB) ?? .standard)
         #expect(loadedInB == nil || loadedInB?.isEmpty == true)
         _ = storeB

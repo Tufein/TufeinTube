@@ -154,6 +154,40 @@ struct SearchViewModel2Tests {
         #expect(SearchFilterStore(suiteName: suite).load() == .default)
     }
 
+    @Test("search() records the submitted query in history by default")
+    func searchRecordsHistoryByDefault() async {
+        let mock = MockInnerTubeAPI()
+        mock.searchAllResult = SearchResultsPage(
+            videos: [makeSearchVideo("video_0001")],
+            channels: [],
+            playlists: [],
+            nextPageToken: nil,
+            didYouMean: nil
+        )
+        let vm = makeSearch2ViewModel(api: mock)
+        vm.query = "swift concurrency"
+        vm.search()
+        await vm.waitForSearch()
+        #expect(vm.history.map(\.query) == ["swift concurrency"])
+    }
+
+    @Test("search(recordInHistory: false) runs the search without recording (Incognito)")
+    func searchWithoutRecordingSkipsHistory() async {
+        let mock = MockInnerTubeAPI()
+        mock.searchAllResult = SearchResultsPage(
+            videos: [makeSearchVideo("video_0001")],
+            channels: [],
+            playlists: [],
+            nextPageToken: nil,
+            didYouMean: nil
+        )
+        let vm = makeSearch2ViewModel(api: mock)
+        vm.query = "incognito query"
+        vm.search(recordInHistory: false)
+        await vm.waitForSearch()
+        #expect(vm.history.isEmpty)
+    }
+
     @Test("SearchFilter survives Codable round-trip")
     func filterCodableRoundTrip() throws {
         var filter = SearchFilter()

@@ -59,7 +59,7 @@ public final class SearchViewModel {
         self.filterStore = filterStore
         self.filter = filterStore.load()
         suggestions = Self.recommendedTerms
-        Task { await loadHistory() }
+        Task { loadHistory() }
         observeFeedHideNotifications()
     }
 
@@ -89,11 +89,14 @@ public final class SearchViewModel {
         fetchSuggestions(for: queryText)
     }
 
-    public func search() {
+    /// Runs a search for the current query. The query is recorded in search
+    /// history unless `recordInHistory` is `false` — the search UI passes
+    /// `false` in Incognito mode so incognito queries are never persisted.
+    public func search(recordInHistory: Bool = true) {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
         startSearch(query: trimmed)
-        Task { await recordSearch(trimmed) }
+        if recordInHistory { recordSearch(trimmed) }
     }
 
     /// Clears any previous error and re-runs the current query from the first page.
@@ -120,30 +123,26 @@ public final class SearchViewModel {
     // MARK: - History management
 
     /// Loads history from the store into the published `history` property.
-    public func loadHistory() async {
-        history = await historyStore.all
+    public func loadHistory() {
+        history = historyStore.all
     }
 
     /// Saves `query` to history and refreshes the in-memory list.
-    private func recordSearch(_ query: String) async {
-        await historyStore.add(query)
-        history = await historyStore.all
+    private func recordSearch(_ query: String) {
+        historyStore.record(query)
+        history = historyStore.all
     }
 
     /// Removes a single entry from history.
     public func removeHistoryEntry(_ query: String) {
-        Task {
-            await historyStore.remove(query)
-            history = await historyStore.all
-        }
+        historyStore.remove(query)
+        history = historyStore.all
     }
 
     /// Clears all history entries.
     public func clearHistory() {
-        Task {
-            await historyStore.clear()
-            history = await historyStore.all
-        }
+        historyStore.clear()
+        history = historyStore.all
     }
 
     /// Apply a new filter and re-run the current search immediately.
@@ -155,14 +154,15 @@ public final class SearchViewModel {
     }
 
     /// Applies the did-you-mean correction: replaces the query, runs the
-    /// suggested search and records it in history.
-    public func applyDidYouMean() {
+    /// suggested search and records it in history (unless `recordInHistory`
+    /// is `false`, e.g. in Incognito mode).
+    public func applyDidYouMean(recordInHistory: Bool = true) {
         guard let suggestion = didYouMean?.trimmingCharacters(in: .whitespacesAndNewlines),
             !suggestion.isEmpty
         else { return }
         query = suggestion
         startSearch(query: suggestion)
-        Task { await recordSearch(suggestion) }
+        if recordInHistory { recordSearch(suggestion) }
     }
 
     public func loadMore() {

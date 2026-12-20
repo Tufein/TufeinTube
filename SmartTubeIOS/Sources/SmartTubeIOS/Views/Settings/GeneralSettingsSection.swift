@@ -62,7 +62,7 @@ struct GeneralSettingsSection: View {
             }
             if filter.includes(section, row: "Clear Search History") {
                 Button("Clear Search History", role: .destructive) {
-                    Task { await SearchHistoryStore.shared.clear() }
+                    Task { @MainActor in SearchHistoryStore.shared.clear() }
                 }
                 .accessibilityIdentifier(AccessibilityID.Settings.clearSearchHistoryButton)
             }
