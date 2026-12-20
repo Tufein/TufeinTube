@@ -23,6 +23,13 @@ import Testing
 // mechanism — without treating it as a verified send shape: the
 // controller test still asserts nothing is sent. See the capture spec in
 // `InnerTubeAPI+Comments.swift` (Comment writes MARK).
+// W17 translate: youtubei.js `CommentView.translate` builds the type-22
+// action locally (no comment/video id, proto placeholders `" "`,
+// `unkNum` 2, `translate_comment_params` field 31 carrying the
+// sanitized text + target language) and reads the answer from
+// `commentEntityPayload.translatedContent.content`. There is no server
+// translate token in any public source — the golden encoding and
+// request-shape tests below pin that local build byte-for-byte.
 
 // MARK: - Parser: proven menu shapes
 
@@ -457,6 +464,88 @@ struct CommentWriteRequestShapeTests {
         }
         #expect(threw)
     }
+
+    // MARK: Translate (W17) — same serialized stub suite, never a parallel one
+
+    /// Golden for text "Hallo wereld!", target "en": fields 1=22, 3=" ",
+    /// 5=" ", 2=2, 23=" ", 31={3:{1:{1:text}}, 2:" ", 4:"en"} in
+    /// ts-proto encode order, base64 with encodeURIComponent escaping.
+    private var translateGoldenAction: String {
+        "CBYaASAqASAQAroBASD6ARoaEQoPCg1IYWxsbyB3ZXJlbGQhEgEgIgJlbg%3D%3D"
+    }
+
+    @Test("translate action params match youtubei.js encodeCommentActionParams(22, …) byte-for-byte")
+    func translateActionGolden() {
+        let action = InnerTubeAPI.translateCommentActionParam(text: "Hallo wereld!", targetLanguage: "en")
+        #expect(action == translateGoldenAction)
+    }
+
+    @Test("translate sanitizer drops emoji/symbols like youtubei.js' \\p{L}\\p{N}\\p{P}\\p{Z} filter")
+    func translateSanitizer() {
+        #expect(InnerTubeAPI.sanitizedCommentTextForTranslation("Hallo 😀 wereld!") == "Hallo  wereld!")
+        #expect(InnerTubeAPI.sanitizedCommentTextForTranslation("😀🎉").isEmpty)
+        #expect(InnerTubeAPI.sanitizedCommentTextForTranslation("Hallo wereld!") == "Hallo wereld!")
+    }
+
+    @Test("translate posts {action} (singular) to perform_comment_action and returns translatedContent")
+    func translateRequestShape() async throws {
+        let reply = """
+            {"frameworkUpdates":{"entityBatchUpdate":{"mutations":[
+              {"payload":{"commentEntityPayload":{"translatedContent":{"content":"Hello world!"}}}}
+            ]}}}
+            """
+        CommentWriteStubURLProtocol.responses = [
+            "comment/perform_comment_action": (200, Data(reply.utf8))
+        ]
+        CommentWriteStubURLProtocol.capturedBodies = [:]
+
+        let translated = try await makeAPI().translateComment(text: "Hallo wereld!", targetLanguage: "en")
+        #expect(translated == "Hello world!")
+
+        let body = try capturedBody("comment/perform_comment_action")
+        #expect(body["action"] as? String == translateGoldenAction)
+        #expect(body["actions"] == nil)
+        #expect(clientName(body) == "TVHTML5")
+    }
+
+    @Test("translate throws when the answer carries no translated content")
+    func translateMissingContentThrows() async {
+        for reply in [
+            "{}",
+            #"{"frameworkUpdates":{"entityBatchUpdate":{"mutations":[{"payload":{"commentEntityPayload":{"properties":{"content":{"content":"Hallo"}}}}}]}}}"#,
+            #"{"error":{"code":400,"message":"bad"}}"#,
+        ] {
+            CommentWriteStubURLProtocol.responses = [
+                "comment/perform_comment_action": (200, Data(reply.utf8))
+            ]
+            CommentWriteStubURLProtocol.capturedBodies = [:]
+            var threw = false
+            do {
+                _ = try await makeAPI().translateComment(text: "Hallo wereld!", targetLanguage: "en")
+            } catch {
+                threw = true
+            }
+            #expect(threw, "translate must throw for reply: \(reply)")
+        }
+    }
+
+    @Test("translate throws without sending for emoji-only text or an empty target")
+    func translateNothingToSendThrows() async {
+        CommentWriteStubURLProtocol.responses = [
+            "comment/perform_comment_action": (200, Data("{}".utf8))
+        ]
+        CommentWriteStubURLProtocol.capturedBodies = [:]
+        for (text, target) in [("😀🎉", "en"), ("Hallo", "  ")] {
+            var threw = false
+            do {
+                _ = try await makeAPI().translateComment(text: text, targetLanguage: target)
+            } catch {
+                threw = true
+            }
+            #expect(threw, "translate must throw for text=\(text) target=\(target)")
+        }
+        #expect(CommentWriteStubURLProtocol.capturedBodies["comment/perform_comment_action"] == nil)
+    }
 }
 
 // MARK: - CommentsController sends (recording writer fake)
@@ -467,8 +556,11 @@ private struct CommentWriteTestFailure: Error {}
 private final class RecordingCommentWriter: CommentWriteAPI {
     private(set) var deletedTokens: [String] = []
     private(set) var edits: [(token: String, isReply: Bool, text: String)] = []
+    private(set) var translations: [(text: String, targetLanguage: String)] = []
     var deleteError: Error?
     var editError: Error?
+    var translateError: Error?
+    var translateResult = "Hello!"
 
     func deleteComment(actionToken: String) async throws {
         deletedTokens.append(actionToken)
@@ -478,6 +570,13 @@ private final class RecordingCommentWriter: CommentWriteAPI {
     func editComment(token: String, isReply: Bool, text: String) async throws {
         edits.append((token: token, isReply: isReply, text: text))
         if let editError { throw editError }
+    }
+
+    // swiftlint:disable:next async_without_await
+    func translateComment(text: String, targetLanguage: String) async throws -> String {
+        translations.append((text: text, targetLanguage: targetLanguage))
+        if let translateError { throw translateError }
+        return translateResult
     }
 }
 
@@ -615,6 +714,67 @@ struct CommentsControllerWriteTests {
         #expect(await controller.pinComment(for: pinned, videoId: "v1") == false)
         #expect(writer.deletedTokens.isEmpty)
         #expect(writer.edits.isEmpty)
+        #expect(writer.translations.isEmpty)
         #expect(controller.comments.first?.isPinned == false)
+    }
+
+    @Test("translate success swaps in the translated text and toggles back to the original")
+    func translateSuccessSwapsAndToggles() async {
+        let writer = RecordingCommentWriter()
+        writer.translateResult = "Hello"
+        // Another user's comment: translate must not require ownership.
+        let other = makeComment(id: "other", text: "Hallo", isOwn: false)
+        let controller = await seededController(comments: [other], writer: writer)
+
+        #expect(controller.canTranslate(other))
+        #expect(await controller.translateComment(for: other, videoId: "v1", targetLanguage: "en"))
+        #expect(writer.translations.count == 1)
+        #expect(writer.translations.first?.text == "Hallo")
+        #expect(writer.translations.first?.targetLanguage == "en")
+        #expect(controller.comments.first?.text == "Hello")
+        #expect(controller.isShowingTranslation("other"))
+        #expect(!controller.hasTranslateFailed("other"))
+        #expect(!controller.isTranslatingComment("other"))
+
+        controller.toggleTranslationDisplay(for: other)
+        #expect(controller.comments.first?.text == "Hallo")
+        #expect(!controller.isShowingTranslation("other"))
+
+        controller.toggleTranslationDisplay(for: other)
+        #expect(controller.comments.first?.text == "Hello")
+        #expect(controller.isShowingTranslation("other"))
+        // Toggling never re-sends.
+        #expect(writer.translations.count == 1)
+    }
+
+    @Test("translate failure keeps the original visible and marks the comment failed")
+    func translateFailureKeepsOriginal() async {
+        let writer = RecordingCommentWriter()
+        writer.translateError = CommentWriteTestFailure()
+        let other = makeComment(id: "other", text: "Hallo", isOwn: false)
+        let controller = await seededController(comments: [other], writer: writer)
+
+        #expect(await controller.translateComment(for: other, videoId: "v1", targetLanguage: "en") == false)
+        #expect(writer.translations.count == 1)
+        #expect(controller.comments.first?.text == "Hallo")
+        #expect(!controller.isShowingTranslation("other"))
+        #expect(controller.hasTranslateFailed("other"))
+        #expect(!controller.isTranslatingComment("other"))
+    }
+
+    @Test("translate without a write transport is a no-op and mutates nothing")
+    func translateWithoutWriter() async {
+        let mock = MockInnerTubeAPI()
+        let other = makeComment(id: "other", text: "Hallo", isOwn: false)
+        mock.fetchCommentsHandler = { _, _ in CommentsPage(comments: [other], nextPageToken: nil) }
+        let controller = CommentsController(api: mock)
+        controller.load(videoId: "v1")
+        await waitForWriteCondition { controller.comments.count == 1 }
+
+        #expect(!controller.canTranslateComments)
+        #expect(!controller.canTranslate(other))
+        #expect(await controller.translateComment(for: other, videoId: "v1", targetLanguage: "en") == false)
+        #expect(controller.comments.first?.text == "Hallo")
+        #expect(!controller.hasTranslateFailed("other"))
     }
 }

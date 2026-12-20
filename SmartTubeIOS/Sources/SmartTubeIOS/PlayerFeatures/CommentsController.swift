@@ -14,6 +14,8 @@ import SmartTubeIOSCore
 // Delete/edit shapes were verified in public sources (see
 // InnerTubeAPI+Comments.swift): delete replays the server's captured
 // perform-comment-action token, edit replays the captured update params.
+// Translate (W17) is verified as a locally built type-22 action (no
+// server token exists for it in any public source), so it sends too.
 // Pin/unpin still has NO verified public endpoint shape (W10 research:
 // yt-dlp, youtubei.js, limusic, StreamTube and Koda all implement
 // edit/delete/like but none pin), so `pinComment` stays a guarded no-op
@@ -22,7 +24,7 @@ import SmartTubeIOSCore
 /// Fetches and caches top-level comments for a video.
 @MainActor
 @Observable
-final class CommentsController {
+final class CommentsController {  // swiftlint:disable:this type_body_length
 
     private(set) var comments: [Comment] = []
     private(set) var isLoading = false
@@ -55,6 +57,21 @@ final class CommentsController {
     /// Cleared when a new edit/delete attempt starts; guard no-ops (missing
     /// token/ownership/transport) leave it untouched.
     private(set) var writeErrorMessage: String?
+
+    // MARK: Comment translation (W17, per-comment state)
+    //
+    // The translated/original wordings are kept per comment id so the
+    // row can swap back and forth without re-sending; `Comment.text`
+    // itself holds whichever wording is currently shown. Failure keeps
+    // the original visible and only marks that id as failed.
+    private(set) var translatedTextByID: [String: String] = [:]
+    private(set) var originalTextByID: [String: String] = [:]
+    private(set) var showingTranslatedIDs: Set<String> = []
+    private(set) var translatingCommentIDs: Set<String> = []
+    private(set) var translateFailedIDs: Set<String> = []
+    /// Localized reason the last translate send failed (cleared when a
+    /// new translate attempt for any comment starts).
+    private(set) var translateErrorMessage: String?
 
     // MARK: Posting
 
@@ -251,6 +268,16 @@ final class CommentsController {
         expandedReplyIDs = []
         loadingReplyIDs = []
         failedReplyIDs = []
+        resetTranslationState()
+    }
+
+    private func resetTranslationState() {
+        translatedTextByID = [:]
+        originalTextByID = [:]
+        showingTranslatedIDs = []
+        translatingCommentIDs = []
+        translateFailedIDs = []
+        translateErrorMessage = nil
     }
 
     // MARK: Comment likes
@@ -399,6 +426,94 @@ final class CommentsController {
         guard comment.canPin else { return false }
         logError("pinComment: no verified endpoint shape in public sources (W10) — not sent")
         return false
+    }
+
+    // MARK: Comment translation (W17)
+
+    /// True when a translate transport exists (the real API conforms to
+    /// `CommentWriteAPI`; injected fakes in tests do too).
+    var canTranslateComments: Bool { commentWriter != nil }
+
+    /// Translate is offered for any comment with text worth sending —
+    /// there is no server token to gate on (youtubei.js builds type 22
+    /// locally). Emoji-only text passes this gate and fails honestly
+    /// in the send (its sanitized form is empty).
+    func canTranslate(_ comment: Comment) -> Bool {
+        canTranslateComments
+            && !comment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func isTranslatingComment(_ commentId: String) -> Bool {
+        translatingCommentIDs.contains(commentId)
+    }
+
+    func hasTranslateFailed(_ commentId: String) -> Bool {
+        translateFailedIDs.contains(commentId)
+    }
+
+    func isShowingTranslation(_ commentId: String) -> Bool {
+        showingTranslatedIDs.contains(commentId)
+    }
+
+    /// Translates `comment`'s current original text to `targetLanguage`
+    /// via the verified type-22 action and swaps the row to the
+    /// translated wording. On failure the original stays visible, the
+    /// comment is marked failed (retryable), and `translateErrorMessage`
+    /// carries the reason. No-op (false) without a transport, with an
+    /// empty target, while already translating/showing a translation
+    /// (toggle back to the original first).
+    func translateComment(for comment: Comment, videoId: String, targetLanguage: String) async -> Bool {
+        let target = targetLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let commentWriter else {
+            logError("translateComment: no comment-write transport available (W17)")
+            return false
+        }
+        guard !target.isEmpty,
+            !translatingCommentIDs.contains(comment.id),
+            !showingTranslatedIDs.contains(comment.id)
+        else { return false }
+        let source = originalTextByID[comment.id] ?? comment.text
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        translateErrorMessage = nil
+        translateFailedIDs.remove(comment.id)
+        translatingCommentIDs.insert(comment.id)
+        defer { translatingCommentIDs.remove(comment.id) }
+        do {
+            let translated = try await commentWriter.translateComment(text: source, targetLanguage: target)
+            guard !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                translateFailedIDs.insert(comment.id)
+                translateErrorMessage = "YouTube returned no translation for this comment."
+                return false
+            }
+            let current = findComment(id: comment.id) ?? comment
+            originalTextByID[comment.id] = current.text
+            translatedTextByID[comment.id] = translated
+            showingTranslatedIDs.insert(comment.id)
+            mutateComment(id: comment.id) { $0 = replacingText($0, with: translated) }
+            return true
+        } catch {
+            translateFailedIDs.insert(comment.id)
+            translateErrorMessage = error.localizedDescription
+            logError("translateComment failed: \(String(describing: error))")
+            return false
+        }
+    }
+
+    /// Swaps a translated comment back to its original wording, or an
+    /// original back to its cached translation. No request is sent.
+    func toggleTranslationDisplay(for comment: Comment) {
+        let commentId = comment.id
+        if showingTranslatedIDs.contains(commentId) {
+            guard let original = originalTextByID[commentId] else {
+                showingTranslatedIDs.remove(commentId)
+                return
+            }
+            showingTranslatedIDs.remove(commentId)
+            mutateComment(id: commentId) { $0 = replacingText($0, with: original) }
+        } else if let translated = translatedTextByID[commentId] {
+            showingTranslatedIDs.insert(commentId)
+            mutateComment(id: commentId) { $0 = replacingText($0, with: translated) }
+        }
     }
 
     /// Copy of `comment` with new text (`Comment.text` is immutable).

@@ -92,13 +92,19 @@ struct CommentsOverlayView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(comments) { comment in
-                                CommentRowView(
-                                    comment: comment,
-                                    onEditComment: commentsController != nil && comment.canEdit
-                                        ? { editingComment = comment } : nil,
-                                    onDeleteComment: commentsController != nil && comment.canDelete
-                                        ? { deleteComment(comment) } : nil
-                                )
+                                VStack(alignment: .leading, spacing: 2) {
+                                    CommentRowView(
+                                        comment: comment,
+                                        onEditComment: commentsController != nil && comment.canEdit
+                                            ? { editingComment = comment } : nil,
+                                        onDeleteComment: commentsController != nil && comment.canDelete
+                                            ? { deleteComment(comment) } : nil
+                                    )
+                                    if let commentsController, let videoId {
+                                        translateControls(
+                                            for: comment, controller: commentsController, videoId: videoId)
+                                    }
+                                }
                             }
                         }
                         .padding()
@@ -140,6 +146,74 @@ struct CommentsOverlayView: View {
             return nil
         }
         return controller.writeErrorMessage ?? "Couldn't save changes. Try again."
+    }
+
+    // MARK: Comment translation (W17)
+    //
+    // Inline under each row (the shared `CommentRowView` menu in
+    // PlayerView+AuxViews is outside this task's file scope, and the
+    // watch page renders rows without this overlay, so it gets no
+    // translate affordance yet). Gated by the controller: a translate
+    // transport must exist and the comment must have text — there is no
+    // server token to gate on (youtubei.js builds type 22 locally).
+    // Accessibility identifiers below are literals pending centralizing
+    // in `AccessibilityID.Comments` by the integrator.
+
+    /// `en`/`nl`/… from the device locale, for the type-22 action.
+    private var translateTargetLanguage: String {
+        Locale.current.language.languageCode?.identifier ?? "en"
+    }
+
+    @ViewBuilder
+    private func translateControls(
+        for comment: Comment, controller: CommentsController, videoId: String
+    ) -> some View {
+        if controller.canTranslate(comment) || controller.isShowingTranslation(comment.id) {
+            HStack(spacing: 8) {
+                if controller.isTranslatingComment(comment.id) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(Text("Translating comment"))
+                    Text("Translating…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if controller.isShowingTranslation(comment.id) {
+                    Button("Show original") {
+                        controller.toggleTranslationDisplay(for: comment)
+                    }
+                    .font(.caption)
+                    .buttonStyle(.plain)
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("comment.showOriginalButton.\(comment.id)")
+                } else {
+                    Button("Translate") {
+                        translateComment(comment, controller: controller, videoId: videoId)
+                    }
+                    .font(.caption)
+                    .buttonStyle(.plain)
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("comment.translateButton.\(comment.id)")
+                    if controller.hasTranslateFailed(comment.id) {
+                        Text("Couldn't translate")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.leading, 46)
+        }
+    }
+
+    /// W17: sends the type-22 translate through the controller; the row
+    /// re-renders from controller state (translated swap on success,
+    /// original + failure label on failure — no alert needed).
+    private func translateComment(
+        _ comment: Comment, controller: CommentsController, videoId: String
+    ) {
+        Task {
+            _ = await controller.translateComment(
+                for: comment, videoId: videoId, targetLanguage: translateTargetLanguage)
+        }
     }
 
     /// W11: deletes via the controller's optimistic delete; on failure the

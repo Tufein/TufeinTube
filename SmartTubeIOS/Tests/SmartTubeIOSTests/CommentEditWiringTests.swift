@@ -39,6 +39,11 @@ private final class EditWiringRecordingWriter: CommentWriteAPI {
         edits.append(RecordedEdit(token: token, isReply: isReply, text: text))
         if let editError { throw editError }
     }
+
+    // swiftlint:disable:next async_without_await
+    func translateComment(text: String, targetLanguage: String) async throws -> String {
+        ""
+    }
 }
 
 @MainActor

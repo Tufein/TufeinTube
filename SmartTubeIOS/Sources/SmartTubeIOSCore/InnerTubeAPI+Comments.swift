@@ -161,6 +161,33 @@ extension InnerTubeAPI {
     // of `actions`/`action` to `comment/perform_comment_action` is generic
     // and never shown carrying a Pin token; its locally built action
     // protobuf type is a bare int32, only type 22 = translate is used).
+    //
+    // W17 re-verification (2026-12-20, comment-translate): translate is the
+    // one type-22 action with a fully verified *locally built* shape, so —
+    // unlike pin — it is implemented below. youtubei.js
+    // `CommentView.translate(target_language)` strips characters outside
+    // `\p{L}\p{N}\p{P}\p{Z}` from the comment text (emojis otherwise earn a
+    // 400), builds the action with `encodeCommentActionParams(22,
+    // {text, target_language})` — no comment_id/video_id, so the proto
+    // comment/video/channel fields stay `" "` and `unkNum` 2 is kept — and
+    // executes `{action}` (singular) on `comment/perform_comment_action`;
+    // the answer text is
+    // `frameworkUpdates.entityBatchUpdate.mutations[0].payload
+    // .commentEntityPayload.translatedContent.content`. Sources:
+    // `src/parser/classes/comments/CommentView.ts`,
+    // `src/utils/ProtoUtils.ts`, `protos/misc/params.proto`
+    // (`PeformCommentActionParams.translate_comment_params`, field 31)
+    // and `src/parser/classes/endpoints/PerformCommentActionEndpoint.ts`
+    // in LuanRT/YouTube.js. Criterion (a) of the W17 brief does NOT hold
+    // as worded: `CommentView` parses no comment menu and surfaces no
+    // translate token, our probes classify only Edit/Delete/Pin/Unpin
+    // labels, and NewPipeExtractor/LibreTube contain no comment-translate
+    // send at all (read-only pinned state only) — there is no server
+    // token to probe or gate on. The sendable inputs are the comment
+    // text our payloads already carry (`properties.content.content` /
+    // legacy `contentText`), exactly like the locally built like/dislike
+    // `commentActionParams` below, so translate is gated on non-empty
+    // (sanitized) text instead of a token.
     // NewPipeExtractor, LibreTube (Piped `Comment.pinned`), yt-dlp and
     // SmartTube (Android) only READ pinned state (`pinnedText` /
     // `pinnedCommentBadge` / `is_pinned`); none sends pin/unpin. Unblock
@@ -220,6 +247,36 @@ extension InnerTubeAPI {
         try Self.checkCommentWriteAccepted(data, kind: isReply ? "edit_reply" : "edit")
         tubeLog.notice(
             "editComment endpoint=\(endpoint, privacy: .public) chars=\(trimmed.count, privacy: .public)")
+    }
+
+    /// Translates comment text to `targetLanguage` (e.g. `"en"`, `"nl"`)
+    /// and returns the translated text. W17: mirrors youtubei.js
+    /// `CommentView.translate` exactly — the type-22 action is built
+    /// locally (`translateCommentActionParam`), sent as `{action}` to
+    /// `comment/perform_comment_action` on the same TV context delete/
+    /// like use, and the answer is read from
+    /// `commentEntityPayload.translatedContent.content` in the first
+    /// entity mutation. Throws when nothing translatable is sent or
+    /// YouTube returns no translated text, so callers keep the original.
+    public func translateComment(text: String, targetLanguage: String) async throws -> String {
+        let target = targetLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitized = Self.sanitizedCommentTextForTranslation(text)
+        guard !target.isEmpty, !sanitized.isEmpty else {
+            throw APIError.unavailable("YouTube refused the comment translation (nothing to translate).")
+        }
+        var body = makeBody(client: tvClientContext)
+        body["action"] = Self.translateCommentActionParam(text: sanitized, targetLanguage: target)
+        let data = try await postTV(endpoint: "comment/perform_comment_action", body: body)
+        try Self.checkCommentWriteAccepted(data, kind: "translation")
+        guard let translated = Self.translatedCommentText(from: data),
+            !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            throw APIError.unavailable("YouTube returned no translation for this comment.")
+        }
+        tubeLog.notice(
+            "translateComment target=\(target, privacy: .public) chars=\(sanitized.count, privacy: .public) → \(translated.count, privacy: .public)"
+        )
+        return translated
     }
 
     /// Write-answer verdict (limusic answer_verdict / StreamTube
@@ -285,6 +342,111 @@ extension InnerTubeAPI {
         appendVarintField(7, undo ? 1 : 0, to: &data)
         appendStringField(23, " ", to: &data)
         return data.base64EncodedString().replacingOccurrences(of: "=", with: "%3D")
+    }
+
+    /// Strips characters youtubei.js removes before translating
+    /// (`/[^\p{L}\p{N}\p{P}\p{Z}]/gu` in `CommentView.translate`;
+    /// emojis otherwise earn a 400). Foundation character sets stand in
+    /// for the Unicode categories: letters, decimal digits, punctuation
+    /// and whitespace/separators are kept, everything else (emoji and
+    /// other symbols) is dropped.
+    nonisolated static func sanitizedCommentTextForTranslation(_ text: String) -> String {
+        let kept =
+            CharacterSet.letters
+            .union(.decimalDigits)
+            .union(.punctuationCharacters)
+            .union(.whitespacesAndNewlines)
+        var result = ""
+        result.unicodeScalars.reserveCapacity(text.unicodeScalars.count)
+        for scalar in text.unicodeScalars where kept.contains(scalar) {
+            result.unicodeScalars.append(scalar)
+        }
+        return result
+    }
+
+    /// Builds the youtubei.js type-22 translate action parameter:
+    /// `encodeCommentActionParams(22, {text, target_language})` from
+    /// `ProtoUtils.ts`, whose caller passes no comment/video id. Proto
+    /// (`PeformCommentActionParams`, fields in ts-proto encode order):
+    /// `{1: 22, 3: " ", 5: " ", 2: 2, 23: " ", 31: {3: {1: {1: text}},
+    /// 2: " ", 4: targetLanguage}}`, base64 with `encodeURIComponent`
+    /// escaping (`+`→`%2B`, `/`→`%2F`, `=`→`%3D`). `text` is expected
+    /// already sanitized by `sanitizedCommentTextForTranslation`, the
+    /// same split as youtubei.js (sanitize in `CommentView`, encode in
+    /// `ProtoUtils`).
+    nonisolated static func translateCommentActionParam(text: String, targetLanguage: String) -> String {
+        func appendVarint(_ value: UInt64, to data: inout Data) {
+            var remaining = value
+            while remaining >= 0x80 {
+                data.append(UInt8((remaining & 0x7f) | 0x80))
+                remaining >>= 7
+            }
+            data.append(UInt8(remaining))
+        }
+        func appendVarintField(_ field: Int, _ value: UInt64, to data: inout Data) {
+            appendVarint(UInt64(field) << 3, to: &data)
+            appendVarint(value, to: &data)
+        }
+        func appendStringField(_ field: Int, _ value: String, to data: inout Data) {
+            let bytes = Array(value.utf8)
+            appendVarint((UInt64(field) << 3) | 2, to: &data)
+            appendVarint(UInt64(bytes.count), to: &data)
+            data.append(contentsOf: bytes)
+        }
+        func appendMessageField(_ field: Int, _ message: Data, to data: inout Data) {
+            appendVarint((UInt64(field) << 3) | 2, to: &data)
+            appendVarint(UInt64(message.count), to: &data)
+            data.append(message)
+        }
+        var comment = Data()
+        if !text.isEmpty {
+            appendStringField(1, text, to: &comment)
+        }
+        var params = Data()
+        appendMessageField(1, comment, to: &params)
+        var translateParams = Data()
+        appendMessageField(3, params, to: &translateParams)
+        appendStringField(2, " ", to: &translateParams)
+        if !targetLanguage.isEmpty {
+            appendStringField(4, targetLanguage, to: &translateParams)
+        }
+        var data = Data()
+        appendVarintField(1, 22, to: &data)
+        appendStringField(3, " ", to: &data)
+        appendStringField(5, " ", to: &data)
+        appendVarintField(2, 2, to: &data)
+        appendStringField(23, " ", to: &data)
+        appendMessageField(31, translateParams, to: &data)
+        return data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "%2B")
+            .replacingOccurrences(of: "/", with: "%2F")
+            .replacingOccurrences(of: "=", with: "%3D")
+    }
+
+    /// Reads the translated text from a translate answer: the first
+    /// mutation's `commentEntityPayload.translatedContent.content`
+    /// (youtubei.js `CommentView.translate`). Scans all mutations for
+    /// the first non-empty string; anything else is not a translation.
+    nonisolated static func translatedCommentText(from data: [String: Any]) -> String? {
+        guard let frameworkUpdates = data["frameworkUpdates"] as? [String: Any],
+            let entityBatch = frameworkUpdates["entityBatchUpdate"] as? [String: Any],
+            let mutations = entityBatch["mutations"] as? [[String: Any]]
+        else { return nil }
+        for mutation in mutations {
+            guard let payload = mutation["payload"] as? [String: Any],
+                let cep = payload["commentEntityPayload"] as? [String: Any],
+                let translated = cep["translatedContent"] as? [String: Any]
+            else { continue }
+            if let content = translated["content"] as? String, !content.isEmpty {
+                return content
+            }
+            if let content = translated["content"] as? [String: Any],
+                let text = content["content"] as? String, !text.isEmpty
+            {
+                return text
+            }
+        }
+        return nil
     }
 
     /// Backwards-compatible first-page fetch (used by older call sites/tests).
@@ -874,6 +1036,11 @@ extension InnerTubeAPI {
         // `updateCommentParams` (top-level) or `updateReplyParams` (reply).
         // Pin/unpin capture stays defensive only — no verified send shape
         // exists in public sources, so pin tokens are never transmitted.
+        // Translate is deliberately NOT label-probed here: no public
+        // source surfaces a server translate token (youtubei.js builds
+        // type 22 locally — see the W17 note at the writes MARK), so
+        // classifying a hypothetical "Translate" menu label would be
+        // guessing a shape pin's lesson already warns against.
         // Only non-empty strings are kept; unknown shapes are ignored.
         // V3 (2026-12-20): re-checked NewPipeExtractor
         // (`YoutubeCommentsInfoItemExtractor.isPinned` reads
@@ -1150,12 +1317,19 @@ private struct CommentActionTokens {
 /// 2026-12-20 against youtubei.js/NewPipeExtractor/LibreTube — see the
 /// Comment writes MARK above for the exact capture that would unblock a
 /// `pinComment(actionToken:)` method mirroring `deleteComment`).
+/// Translate (W17) is present because its send shape IS verified —
+/// youtubei.js builds the type-22 action locally from the comment text;
+/// it needs no captured token.
 public protocol CommentWriteAPI: AnyObject, Sendable {
     /// Replays a captured `performCommentActionEndpoint` delete token.
     func deleteComment(actionToken: String) async throws
     /// Replays captured update params (`comment/update_comment` for a
     /// top-level comment, `comment/update_comment_reply` for a reply).
     func editComment(token: String, isReply: Bool, text: String) async throws
+    /// Translates comment text to a target language (e.g. `"en"`) by
+    /// sending the locally built type-22 action, returning YouTube's
+    /// translated text (`translatedContent.content`).
+    func translateComment(text: String, targetLanguage: String) async throws -> String
 }
 
 extension InnerTubeAPI: CommentWriteAPI {}
