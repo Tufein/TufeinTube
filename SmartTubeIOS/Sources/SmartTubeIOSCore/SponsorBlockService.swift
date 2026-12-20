@@ -30,7 +30,48 @@ public actor SponsorBlockService {
         self.healthReporter = healthReporter
     }
 
+    // MARK: Privacy-preserving hashed fetch (V4-sb-privacy-hash)
+    //
+    // Evidence (verified 2026-12-20):
+    // - Wiki API Docs, `GET /api/skipSegments/:sha256HashPrefix` — prefix is
+    //   the first 5-32 chars of sha256(videoID) (5 recommended), with the
+    //   same `categories`/`actionTypes`/`service` params as the full-ID
+    //   route; the response is an ARRAY of `{videoID, segments}` entries
+    //   (not an object map like DeArrow's branding), errors 400/404.
+    //   https://wiki.sponsor.ajay.app/index.php/API_Docs
+    // - SponsorBlockServer source: `GET /api/skipSegments/:prefix`
+    //   (`src/app.ts`) -> `getSkipSegmentsByHash.ts` — `hashPrefixTester`
+    //   allows 3-32 hex chars (config defaults), prefix lowercased, shared
+    //   `parseSkipSegments` (so `categories` composes identically), replies
+    //   404 with `[]` when no entries survive filtering, else 200 with the
+    //   entries; `postSkipSegments.ts` stores
+    //   `hashedVideoID = getHash(videoID, 1)` = one SHA256 hex digest.
+    //   https://github.com/ajayyy/SponsorBlockServer
+    // - Live read-only probes: sha256("aqz-KE-bpKQ") = 671ea8bb…; the
+    //   full-ID query returned one `outro` segment, and both hashed
+    //   `/671e` (48 KB, ~149 entries) and `/671ea` returned our entry with
+    //   identical segments; a sponsor-only filter returned 200 WITHOUT
+    //   our entry (absent = no segments for this video); a category with
+    //   no bucket matches returned 404 `[]`; a 2-char prefix returned 400
+    //   "Hash prefix does not match format requirements."
+    //
+    // We send 4 hex chars (server-supported and live-verified above;
+    // DeArrow parity, larger anonymity set than 5 at higher bandwidth).
+    // Submission (`submitSegment`) deliberately stays full-ID: the server
+    // must store the real `videoID` alongside its hash.
+
     /// Fetches sponsor segments for `videoId`.
+    ///
+    /// Primary path is the hashed-prefix route
+    /// `GET /api/skipSegments/<first4hex(sha256(videoId))>` with the same
+    /// `categories` param as the legacy query; only our video's entry in
+    /// the returned array is used. Any hashed-route failure other than
+    /// the verified no-data answers (HTTP 404, or a 200 whose entries do
+    /// not include `videoId`) — other non-2xx statuses, malformed or
+    /// unexpected-shaped JSON, network errors — falls back ONCE to the
+    /// legacy full-ID query, whose result or error is what surfaces. The
+    /// fallback is not reported as a separate health attempt/failure, and
+    /// the full ID reaches the server only on that fallback.
     ///
     /// Throws on network failure, non-2xx HTTP status, or malformed JSON so callers
     /// can distinguish a failed request from a successful empty segment list — and
@@ -40,44 +81,24 @@ public actor SponsorBlockService {
     /// with no segments at all. That is a healthy "no data" answer, not a failure —
     /// it returns an empty list and is reported to the health reporter as a
     /// success with item count 0 (the reporter's only no-data signal today; see
-    /// `ServiceHealthReporter` in ServiceHealthStore.swift).
+    /// `ServiceHealthReporter` in ServiceHealthStore.swift). The hashed route's
+    /// 404 (body `[]`) and absent-entry 200 preserve this exactly.
     public func fetchSegments(
         videoId: String,
         categories: Set<SponsorSegment.Category>
     ) async throws -> [SponsorSegment] {
         guard !categories.isEmpty else { return [] }
         let cats = categories.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
-        let urlStr = "\(baseURL)/skipSegments?videoID=\(videoId)&categories=[\(cats)]"
-        guard
-            let url = URL(
-                string: urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? urlStr)
-        else {
-            await healthReporter.onFailure(
-                .sponsorBlock, videoId, ServiceFetchError.invalidURL.localizedDescription)
-            throw ServiceFetchError.invalidURL
-        }
 
         await healthReporter.onAttempt(.sponsorBlock, videoId)
         do {
-            let (data, response) = try await session.data(from: url)
-            if let http = response as? HTTPURLResponse {
-                if http.statusCode == 404 {
-                    // No segments exist for this video — success with no data,
-                    // not an outage. Real failures (5xx etc.) still throw below.
-                    await healthReporter.onSuccess(.sponsorBlock, videoId, 0)
-                    return []
-                }
-                guard (200..<300).contains(http.statusCode) else {
-                    throw ServiceFetchError.httpStatus(http.statusCode)
-                }
+            let segments: [SponsorSegment]
+            switch await fetchSegmentsViaHash(videoId: videoId, categoriesParam: cats) {
+            case .segments(let hashedSegments):
+                segments = hashedSegments
+            case .fallback:
+                segments = try await fetchSegmentsByVideoID(videoId: videoId, categoriesParam: cats)
             }
-            guard let json = try? JSONSerialization.jsonObject(with: data) else {
-                throw ServiceFetchError.decoding("SponsorBlock response is not valid JSON")
-            }
-            guard let raw = json as? [[String: Any]] else {
-                throw ServiceFetchError.decoding("SponsorBlock response is not an array")
-            }
-            let segments = raw.compactMap { parse($0) }
             await healthReporter.onSuccess(.sponsorBlock, videoId, segments.count)
             return segments
         } catch {
@@ -85,6 +106,100 @@ public actor SponsorBlockService {
             await healthReporter.onFailure(.sponsorBlock, videoId, message)
             throw error
         }
+    }
+
+    private enum HashedFetchResult {
+        case segments([SponsorSegment])
+        /// Hashed route failed unexpectedly — caller retries once via the
+        /// legacy full-ID query and surfaces that result instead.
+        case fallback
+    }
+
+    /// Hashed-prefix fetch. Never throws: every failure except the verified
+    /// no-data answers (404, or 200 without our entry) maps to `.fallback`.
+    private func fetchSegmentsViaHash(
+        videoId: String,
+        categoriesParam: String
+    ) async -> HashedFetchResult {
+        let prefix = DeArrowService.hashPrefix(for: videoId)
+        let urlStr = "\(baseURL)/skipSegments/\(prefix)?categories=[\(categoriesParam)]"
+        guard
+            let url = URL(
+                string: urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? urlStr)
+        else {
+            return .fallback
+        }
+        do {
+            let (data, response) = try await session.data(from: url)
+            if let http = response as? HTTPURLResponse {
+                if http.statusCode == 404 {
+                    // No segments for this prefix bucket — the same healthy
+                    // "no data" answer as the full-ID route's W13 404.
+                    return .segments([])
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    return .fallback
+                }
+            }
+            return parseHashedResponse(data, videoId: videoId)
+        } catch {
+            return .fallback
+        }
+    }
+
+    /// Parses a 200 hashed-route body. Verified shape: array of
+    /// `{videoID, segments}` entries; only `videoId`'s entry is used and
+    /// its absence means no (matching) segments. A legacy flat segment
+    /// array (the full-ID shape) is accepted defensively, mirroring
+    /// `DeArrowService`'s legacy-object tolerance; anything else falls back.
+    private func parseHashedResponse(_ data: Data, videoId: String) -> HashedFetchResult {
+        guard
+            let json = try? JSONSerialization.jsonObject(with: data),
+            let raw = json as? [[String: Any]]
+        else {
+            return .fallback
+        }
+        if raw.contains(where: { $0["segments"] != nil }) {
+            guard let entry = raw.first(where: { $0["videoID"] as? String == videoId }) else {
+                return .segments([])
+            }
+            guard let entrySegments = entry["segments"] as? [[String: Any]] else {
+                return .fallback
+            }
+            return .segments(entrySegments.compactMap { parse($0) })
+        }
+        return .segments(raw.compactMap { parse($0) })
+    }
+
+    /// Legacy full-ID query (the pre-V4 behavior, unchanged), used only as
+    /// the one-time fallback when the hashed route fails unexpectedly.
+    private func fetchSegmentsByVideoID(
+        videoId: String,
+        categoriesParam: String
+    ) async throws -> [SponsorSegment] {
+        let urlStr = "\(baseURL)/skipSegments?videoID=\(videoId)&categories=[\(categoriesParam)]"
+        guard
+            let url = URL(
+                string: urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? urlStr)
+        else {
+            throw ServiceFetchError.invalidURL
+        }
+        let (data, response) = try await session.data(from: url)
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 404 {
+                return []
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                throw ServiceFetchError.httpStatus(http.statusCode)
+            }
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) else {
+            throw ServiceFetchError.decoding("SponsorBlock response is not valid JSON")
+        }
+        guard let raw = json as? [[String: Any]] else {
+            throw ServiceFetchError.decoding("SponsorBlock response is not an array")
+        }
+        return raw.compactMap { parse($0) }
     }
 
     private func parse(_ dict: [String: Any]) -> SponsorSegment? {
