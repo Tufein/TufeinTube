@@ -1266,13 +1266,41 @@ public struct TOSPlayerView: View {
                     )
                     .accessibilityLabel("AirPlay")
 
-                // V3 cast-send: deliberately no Chromecast button in this
-                // row. The TOS embed plays a blob:/MSE stream inside
-                // WKWebView and TOSPlayerViewModel stores no direct
-                // https stream URL a Cast receiver could fetch (see the
-                // header of Services/CastController.swift) — a button
-                // here could only fake casting. Revisit only if TOS
-                // gains a resolved HLS master URL cheaply.
+                // V3/V4 cast-send (V4-tos-cast-url re-audit, 2026-12-20):
+                // deliberately no Chromecast button in this row — no
+                // receiver-fetchable https media URL is reliably stored
+                // by TOSPlayerViewModel during playback, and a button
+                // here could only fake casting (see the header of
+                // Services/CastController.swift). Evidence:
+                // - Playback is the https://www.youtube.com/embed page
+                //   plus a blob:/MSE <video> inside WKWebView; the bridge
+                //   reports state/time only, so no blob: currentSrc is
+                //   ever stored — and blob: is origin-scoped to the web
+                //   view and rejected by CastMediaURLPolicy anyway.
+                // - The only https URL the VM constructs is that embed
+                //   HTML page (not a media stream); the thumbnail/avatar
+                //   URLs it stores are images. Neither is castable media.
+                // - Navigation's applyWatchMetadata(NextInfo) copies view
+                //   count/description/live-chat state only: NextInfo has
+                //   no stream-URL field and TOS never calls /player, so
+                //   it holds no PlayerInfo formats/hlsURL of its own.
+                // - CachedVideoData.playerInfo passes transiently through
+                //   the VM's consume() calls but is normally nil on iOS:
+                //   VideoCardView's iOS prefetch is the lightweight TOS
+                //   warm-up with includePlayerInfo:false (skips /player);
+                //   only the AVPlayer pipeline stores playerInfo.
+                //   Cross-pipeline residue inside the 5.5h signed-URL
+                //   TTL/LRU is not TOS state, and bare cached formats may
+                //   still need PoToken/proxy rewriting (rqh=1/SABR — see
+                //   PlayerInfo) that a receiver cannot do.
+                // - The WKWebView HLS extractor (wkHLSMasterURL) and
+                //   VideoDownloadService's /player fetches belong to the
+                //   AVPlayer/download pipelines; TOS runs neither, and
+                //   adding either here would be new stream extraction,
+                //   out of scope for this task.
+                // Revisit only if TOS itself resolves and stores a
+                // receiver-fetchable https master/muxed URL during
+                // playback (CastMediaURLPolicy.castableURL != nil).
 
                 // Landscape lock — lets the user force landscape playback without
                 // disabling their device's portrait orientation lock. Ported from
