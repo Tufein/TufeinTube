@@ -153,6 +153,28 @@ extension InnerTubeAPI {
     // (limusic EDIT_SHAPES, StreamTube YouTubeWeb.editComment, YMusicV4
     // yt/comment/edit). No protobuf is built locally for either. Pin has no
     // such verified shape in any public source found — it stays unsent.
+    //
+    // V3 re-verification (2026-12-20, pin-privacy-verify): still no public
+    // pin/unpin send shape. youtubei.js `CommentView` exposes only
+    // like/dislike/unlike/undislike/reply/translate and parses no comment
+    // menu at all (its `PerformCommentActionEndpoint.buildRequest` replay
+    // of `actions`/`action` to `comment/perform_comment_action` is generic
+    // and never shown carrying a Pin token; its locally built action
+    // protobuf type is a bare int32, only type 22 = translate is used).
+    // NewPipeExtractor, LibreTube (Piped `Comment.pinned`), yt-dlp and
+    // SmartTube (Android) only READ pinned state (`pinnedText` /
+    // `pinnedCommentBadge` / `is_pinned`); none sends pin/unpin. Unblock
+    // capture (signed-in channel owner, own video, WEB client context):
+    // (1) the `/next` subtree holding the creator "Pin" menu item for
+    // another user's comment — exact renderer + endpoint keys;
+    // (2) the outbound request made on tapping Pin (endpoint path, body,
+    // whether the confirm button is a `performCommentActionEndpoint`
+    // token replayed like delete or a locally built protobuf — if the
+    // latter, decode its action type/fields from the capture, never
+    // guess them); (3) the same for "Unpin" on a pinned comment, plus
+    // the `actionResults[0].status` answer shape. Until then `pinToken`/
+    // `unpinToken` are capture-only (see `parseCommentActionTokens`) and
+    // `CommentWriteAPI` deliberately has no pin method.
 
     /// Deletes an own comment by replaying its captured action token.
     /// A 404 means the comment is already gone, which is the goal state
@@ -853,6 +875,20 @@ extension InnerTubeAPI {
         // Pin/unpin capture stays defensive only — no verified send shape
         // exists in public sources, so pin tokens are never transmitted.
         // Only non-empty strings are kept; unknown shapes are ignored.
+        // V3 (2026-12-20): re-checked NewPipeExtractor
+        // (`YoutubeCommentsInfoItemExtractor.isPinned` reads
+        // `pinnedCommentBadge`; EUVM extractor reads `pinnedText`),
+        // youtubei.js (`CommentView` has no pin method/menu parse;
+        // `protos/misc/params.proto` `PeformCommentActionParams.type` is
+        // a bare int32 with no pin value assigned in any checked source),
+        // and LibreTube (`Comment.pinned` is a read flag; no comment
+        // writes). The label→`performCommentActionEndpoint` capture below
+        // is therefore a hypothesis to confirm against a real
+        // creator-context capture (spec in the Comment writes MARK above),
+        // not a verified pin shape; the plain `pinToken`/`pinParams` keys
+        // have never been observed in a real payload. A real capture must
+        // show the Pin/Unpin item's exact subtree and outbound request
+        // before either branch may be treated as sendable.
         // Edit-kind gating: a reply's params must never be captured as a
         // top-level edit token (and vice versa), so the update-params key
         // is chosen by the comment's reply level.
@@ -1110,7 +1146,10 @@ private struct CommentActionTokens {
 /// concrete transport. Defined here rather than in `InnerTubeAPIProtocol`
 /// to stay inside this task's file ownership; fold into that protocol when
 /// the integrator next touches it. Pin is deliberately absent: no verified
-/// public endpoint shape for it was found (W10 research).
+/// public endpoint shape for it was found (W10 research, re-verified V3
+/// 2026-12-20 against youtubei.js/NewPipeExtractor/LibreTube — see the
+/// Comment writes MARK above for the exact capture that would unblock a
+/// `pinComment(actionToken:)` method mirroring `deleteComment`).
 public protocol CommentWriteAPI: AnyObject, Sendable {
     /// Replays a captured `performCommentActionEndpoint` delete token.
     func deleteComment(actionToken: String) async throws

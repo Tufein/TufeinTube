@@ -13,6 +13,16 @@ import Testing
 // `comment/update_comment` / `comment/update_comment_reply` (limusic
 // EDIT_SHAPES, StreamTube YouTubeWeb.editComment, YMusicV4 yt/comment/edit).
 // Pin: no verified public shape — guarded no-op only (asserted below).
+// V3 re-verification (2026-12-20): re-checked youtubei.js (`CommentView`
+// has no pin method and parses no comment menu; `PerformCommentAction`
+// replay is generic and never shown with a Pin token), NewPipeExtractor
+// and LibreTube (read-only `pinned` state only). The pin/unpin capture
+// test below pins the exact hypothesis a real creator-context capture
+// must confirm — a Pin/Unpin-labelled menu item whose subtree carries a
+// `performCommentActionEndpoint` token, mirroring delete's proven
+// mechanism — without treating it as a verified send shape: the
+// controller test still asserts nothing is sent. See the capture spec in
+// `InnerTubeAPI+Comments.swift` (Comment writes MARK).
 
 // MARK: - Parser: proven menu shapes
 
@@ -208,6 +218,81 @@ struct CommentWriteTokenParsingTests {
         #expect(own.deleteToken == nil)
         #expect(own.editToken == nil)
         #expect(!own.canDelete && !own.canEdit)
+    }
+
+    @Test("V3 capture hypothesis: Pin/Unpin-labelled items carry perform tokens (capture only, never sent)")
+    func pinUnpinPerformTokenCaptureHypothesis() async throws {
+        func confirmItem(label: String, action: [String: Any]) -> [String: Any] {
+            [
+                "menuNavigationItemRenderer": [
+                    "text": ["runs": [["text": label]]],
+                    "navigationEndpoint": [
+                        "confirmDialogEndpoint": [
+                            "content": [
+                                "confirmDialogRenderer": [
+                                    "confirmButton": [
+                                        "buttonRenderer": [
+                                            "serviceEndpoint": [
+                                                "performCommentActionEndpoint": action
+                                            ] as [String: Any]
+                                        ] as [String: Any]
+                                    ] as [String: Any]
+                                ] as [String: Any]
+                            ] as [String: Any]
+                        ] as [String: Any]
+                    ] as [String: Any],
+                ] as [String: Any]
+            ]
+        }
+        func fanComment(id: String, surfaceKey: String, isPinned: Bool) -> [String: Any] {
+            var properties: [String: Any] = [
+                "commentId": id,
+                "content": ["content": "Fan text \(id)"],
+                "publishedTime": "1 hour ago",
+                "replyLevel": 0,
+                "toolbarSurfaceKey": surfaceKey,
+            ]
+            if isPinned { properties["isPinned"] = true }
+            return [
+                "payload": [
+                    "commentEntityPayload": [
+                        "properties": properties,
+                        "author": ["displayName": "@fan"],
+                        "toolbar": ["likeCountNotliked": "4"],
+                    ] as [String: Any]
+                ]
+            ]
+        }
+        let json = entityJSON(mutations: [
+            fanComment(id: "fan1", surfaceKey: "surfPin", isPinned: false),
+            surfaceMutation(
+                key: "surfPin",
+                menuCommand: menu(items: [confirmItem(label: "Pin", action: ["action": "pin-action-1"])])),
+            fanComment(id: "fan2", surfaceKey: "surfUnpin", isPinned: true),
+            surfaceMutation(
+                key: "surfUnpin",
+                menuCommand: menu(items: [
+                    confirmItem(label: "Unpin", action: ["actions": ["unpin-action-1"]])
+                ])),
+        ])
+        let comments = await api.parseCommentsForTesting(json, replyTokens: [:])
+
+        // Creator-on-others'-comment pin: not own, so edit/delete stay
+        // gated off, but the captured pin token alone enables `canPin`.
+        let pinTarget = try #require(comments.first { $0.id == "fan1" })
+        #expect(pinTarget.pinToken == "pin-action-1")
+        #expect(pinTarget.unpinToken == nil)
+        #expect(!pinTarget.isOwn && !pinTarget.isPinned)
+        #expect(pinTarget.canPin)
+        #expect(!pinTarget.canEdit && !pinTarget.canDelete)
+
+        // Already-pinned comment: the Unpin item's token lands in
+        // `unpinToken` (never misfiled as a pin token).
+        let pinned = try #require(comments.first { $0.id == "fan2" })
+        #expect(pinned.unpinToken == "unpin-action-1")
+        #expect(pinned.pinToken == nil)
+        #expect(pinned.isPinned)
+        #expect(pinned.hasPinToken && pinned.canPin)
     }
 }
 

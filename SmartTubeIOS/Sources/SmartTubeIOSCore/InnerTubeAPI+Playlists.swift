@@ -242,11 +242,49 @@ extension InnerTubeAPI {
     //   their own `onTap` navigation endpoints. Unblock: capture one real
     //   privacy-dropdown `onTap` payload for an owned playlist (network capture
     //   of the YouTube web/Music edit flow) and pin its endpoint+params.
+    //   V3 re-verification (2026-12-20, pin-privacy-verify): unchanged.
+    //   YouTube.js `PlaylistManager` sends exactly five `playlistEditEndpoint`
+    //   actions — `ACTION_ADD_VIDEO`, `ACTION_REMOVE_VIDEO`,
+    //   `ACTION_MOVE_VIDEO_AFTER`, `ACTION_SET_PLAYLIST_NAME`,
+    //   `ACTION_SET_PLAYLIST_DESCRIPTION` (no privacy action exists in its
+    //   `ACTION_*` vocabulary) — and `privacyStatus` only in `create()`.
+    //   The sole privacy-edit surface in that codebase is server-provided:
+    //   `MusicPlaylistEditHeader.privacyDropdown` → `Dropdown.entries` →
+    //   `DropdownItem.endpoint` (`onSelectCommand` NavigationEndpoint), and
+    //   the create-dialog `DropdownView` options carry `onTap` endpoints +
+    //   `privacyStatusValue`. Neither yields static
+    //   `{playlistId, privacyStatus}` params. LibreTube/Piped edits send
+    //   `EditPlaylistBody{playlistId, videoId, videoIds, newName,
+    //   description, index}` (rename/description only, no privacy field);
+    //   NewPipeExtractor implements no playlist edit at all (read-only
+    //   `browse`); FreeTube contains no `privacyStatus` anywhere.
+    //   Unblock capture, precisely: signed-in, for an OWNED playlist, in
+    //   the client context that actually exposes the edit header (WEB or
+    //   Music — note our authenticated transport is TVHTML5 and WEB
+    //   rejects Bearer tokens, so the context is part of the capture):
+    //   (1) the full `musicPlaylistEditHeaderRenderer.privacyDropdown`
+    //   JSON (every `entries[].onSelectCommand` object verbatim, plus
+    //   `isSelected`/`label` per PUBLIC/PRIVATE/UNLISTED entry and where
+    //   the current privacy is exposed, since `parsePlaylistDetails`
+    //   carries no privacy field today); (2) the outbound request made
+    //   when toggling visibility in YouTube web/Music playlist settings —
+    //   endpoint path + body, and whether an `onSelectCommand` replays
+    //   verbatim (like a comment action token) or needs `playlistId`
+    //   substituted into its params; (3) the response/status shape.
     // - Cover/thumbnail: NO set-thumbnail action found in YouTube.js, yt-dlp's
     //   YouTube extractor, or NewPipeExtractor. Unblock: capture the web/Studio
     //   playlist-cover flow for an owned playlist, including any upload step
     //   (the cover may be server-derived from the first videos, in which case
     //   there is nothing to send).
+    //   V3 re-verification (2026-12-20): still none — YouTube.js has no
+    //   thumbnail-setting endpoint class (`PlaylistCustomThumbnail` is a
+    //   read-only parse of an existing custom cover; the derived cover is
+    //   `PlaylistVideoThumbnail` from the playlist's videos), and
+    //   NewPipeExtractor/LibreTube/FreeTube expose no cover edit. Treat
+    //   cover edit as upload-based until a capture proves otherwise:
+    //   unblock = network capture of the web/Studio cover-change flow for
+    //   an owned playlist including any resumable-upload init/PUT step and
+    //   the final set-cover call's endpoint+params.
 
     /// Creates a private playlist, optionally seeded with videos, and returns its id.
     /// Requires authentication. Request shape mirrors YouTube.js CreatePlaylistServiceEndpoint:
