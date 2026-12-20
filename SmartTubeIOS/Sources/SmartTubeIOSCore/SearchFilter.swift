@@ -16,6 +16,48 @@ import Foundation
 //   field 1 (uploadDate): varint — UploadDate raw value (0 = omit)
 //   field 2 (type):       varint — VideoType raw value  (0 = omit)
 //   field 3 (duration):   varint — Duration raw value   (0 = omit)
+//
+// Verified 2026-12-20 (V4-search-filters) against public clients sending
+// the same WEB-client `search` params:
+//   • Invidious encoder + spec strings captured from youtube.com devtools
+//     (outer f1 sort / f2 embedded, inner f1 date / f2 type / f3 duration):
+//     https://github.com/iv-org/invidious/blob/master/src/invidious/search/filters.cr
+//     https://github.com/iv-org/invidious/blob/master/spec/invidious/search/yt_filters_spec.cr
+//   • SmartTube upstream (MediaServiceCore) captured `sp` table — its Java
+//     DURATION_* constants are table indices, the wire values are in the
+//     strings (e.g. between-4-20 = "EgQQARgD" → inner f3=3):
+//     https://github.com/yuliskov/MediaServiceCore/blob/master/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/search/SearchFilterHelper.java
+//   • yt-dlp `_SEARCH_PARAMS = 'EgIQAfABAQ=='` (videos) and its test URL
+//     `sp=EgQIBBgB` = inner {f1=4 month, f3=1 short} — clean composition
+//     with unset fields omitted:
+//     https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/youtube/_search.py
+//   • NewPipeExtractor type strings ("EgIQAfABAQ==" videos etc.):
+//     https://github.com/TeamNewPipe/NewPipeExtractor/blob/dev/extractor/src/main/java/org/schabi/newpipe/extractor/services/youtube/linkHandler/YoutubeSearchQueryHandlerFactory.java
+//
+// All four agree on the field numbers above. Enum wire values:
+//   date:     hour 1, today 2, week 3, month 4, year 5
+//   type:     video 1, channel 2, playlist 3, movie 4
+//   duration: short 1, long 2, medium 3   ← NOT ordinal (see Duration)
+//   sort:     relevance 0, rating 1, uploadDate 2, viewCount 3
+//
+// Composition: date/type/duration merge into the single inner field-2
+// message (unset = omitted); sort stays outer field 1. SmartTube's table
+// captures for date/duration alone include inner f2=1 (video) because
+// they were captured with a video-type search — we omit unset fields
+// instead, as Invidious' encoder does and yt-dlp's `EgQIBBgB` shows.
+//
+// Boundary (deliberately not added): Invidious/NewPipe append outer
+// field 30 varint=1 (Invidious: avoids self-harm-topic censoring). It is
+// absent from SmartTube's table, yt-dlp's `EgQIBBgB`, and our live
+// shorts/channel params, and it carries no date/duration/type semantics,
+// so `encodedParams()` omits it and stays byte-identical for the
+// already-shipping type/shorts paths.
+//
+// Persistence note: `SearchFilterStore` persists these enums by raw Int.
+// Pre-fix builds stored medium=2 / long=3; values 2/3 now decode as
+// long/medium — i.e. the case the server was actually applying all along
+// (wire 2 = long, 3 = medium), so stored filters keep their effective
+// server-side meaning across the fix.
 
 public struct SearchFilter: Sendable, Equatable, Codable {
 
@@ -76,10 +118,16 @@ public struct SearchFilter: Sendable, Equatable, Codable {
     }
 
     public enum Duration: Int, CaseIterable, Codable, Sendable {
+        // Wire values are the proto enum, NOT UI ordinals: long (2) sorts
+        // before medium (3). Verified in Invidious `filters.cr`
+        // (`Long = 2 # "Over 20 minutes"`, `Medium = 3 # "4 - 20 minutes"`,
+        // spec strings EgIYAvABAQ== / EgIYA_ABAQ==) and SmartTube's captured
+        // table ("EgQQARgC" over-20 → f3=2, "EgQQARgD" 4-20 → f3=3). Case
+        // declaration order stays any/short/medium/long for picker order.
         case any = 0  // default — no param emitted
         case short = 1  // < 4 min
-        case medium = 2  // 4 – 20 min
-        case long = 3  // > 20 min
+        case medium = 3  // 4 – 20 min
+        case long = 2  // > 20 min
 
         public var label: String {
             switch self {

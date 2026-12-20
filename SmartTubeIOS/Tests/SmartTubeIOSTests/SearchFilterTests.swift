@@ -179,3 +179,135 @@ struct SearchFilterCombinedParamsTests {
         #expect(seen.count == nonDefault.count, "Each sort order should produce unique params")
     }
 }
+
+// MARK: - SearchFilterGoldenParamsTests (V4-search-filters)
+//
+// Exact base64 goldens for `encodedParams()` (clean-omission encoding: unset
+// inner fields omitted, outer field 30 omitted — see SearchFilter.swift).
+// Sources, all WEB-client `search` params:
+//   • Invidious spec strings (captured from youtube.com devtools; same inner
+//     bytes plus trailing outer f30=1): iv-org/invidious
+//     spec/invidious/search/yt_filters_spec.cr
+//   • SmartTube upstream captured table (MediaServiceCore SearchFilterHelper):
+//     type singles exact; `video+today+medium/long` exact
+//     ("EgYIAhABGAM=" / "EgYIAhABGAI="); sort views+video exact ("CAMSAhAB").
+//   • yt-dlp test URL sp=EgQIBBgB (month+short, clean) — exact match below.
+// Regression pinned here: duration wire values are short=1, long=2,
+// medium=3 — medium/long were previously swapped (2/3).
+
+@Suite("Search Filter Golden Params")
+struct SearchFilterGoldenParamsTests {
+
+    // MARK: Duration wire values (the V4 fix)
+
+    @Test("Duration raw values match the proto enum (short 1, long 2, medium 3)")
+    func durationRawValues() {
+        #expect(SearchFilter.Duration.any.rawValue == 0)
+        #expect(SearchFilter.Duration.short.rawValue == 1)
+        #expect(SearchFilter.Duration.long.rawValue == 2)
+        #expect(SearchFilter.Duration.medium.rawValue == 3)
+    }
+
+    @Test("Duration singles encode to golden sp values")
+    func durationGolden() {
+        #expect(SearchFilter(duration: .short).encodedParams() == "EgIYAQ==")
+        #expect(SearchFilter(duration: .long).encodedParams() == "EgIYAg==")
+        #expect(SearchFilter(duration: .medium).encodedParams() == "EgIYAw==")
+    }
+
+    // MARK: Upload-date singles (inner f1 = 1...5)
+
+    @Test("Upload-date singles encode to golden sp values")
+    func uploadDateGolden() {
+        #expect(SearchFilter(uploadDate: .lastHour).encodedParams() == "EgIIAQ==")
+        #expect(SearchFilter(uploadDate: .today).encodedParams() == "EgIIAg==")
+        #expect(SearchFilter(uploadDate: .thisWeek).encodedParams() == "EgIIAw==")
+        #expect(SearchFilter(uploadDate: .thisMonth).encodedParams() == "EgIIBA==")
+        #expect(SearchFilter(uploadDate: .thisYear).encodedParams() == "EgIIBQ==")
+    }
+
+    // MARK: Type singles (inner f2 = 1...4; exact SmartTube-table strings)
+
+    @Test("Type singles encode to golden sp values")
+    func typeGolden() {
+        #expect(SearchFilter(type: .video).encodedParams() == "EgIQAQ==")
+        #expect(SearchFilter(type: .channel).encodedParams() == "EgIQAg==")
+        #expect(SearchFilter(type: .playlist).encodedParams() == "EgIQAw==")
+        #expect(SearchFilter(type: .movie).encodedParams() == "EgIQBA==")
+    }
+
+    // MARK: Sort alone (outer f1); uploadDate/viewCount pins
+
+    @Test("Sort singles encode to golden sp values")
+    func sortGolden() {
+        #expect(SearchFilter(sortOrder: .rating).encodedParams() == "CAE=")
+        #expect(SearchFilter(sortOrder: .uploadDate).encodedParams() == "CAI=")
+        #expect(SearchFilter(sortOrder: .viewCount).encodedParams() == "CAM=")
+    }
+
+    // MARK: Composition — date/type/duration merge in one inner message
+
+    @Test("Month + short composes to yt-dlp's captured EgQIBBgB")
+    func monthShortGolden() {
+        let filter = SearchFilter(uploadDate: .thisMonth, duration: .short)
+        #expect(filter.encodedParams() == "EgQIBBgB")
+    }
+
+    @Test("Today + each duration composes inside the single inner message")
+    func todayDurationGolden() {
+        #expect(SearchFilter(uploadDate: .today, duration: .short).encodedParams() == "EgQIAhgB")
+        #expect(SearchFilter(uploadDate: .today, duration: .medium).encodedParams() == "EgQIAhgD")
+        #expect(SearchFilter(uploadDate: .today, duration: .long).encodedParams() == "EgQIAhgC")
+    }
+
+    @Test("Video + today + medium/long match SmartTube's captured combos")
+    func videoTodayDurationGolden() {
+        let medium = SearchFilter(uploadDate: .today, type: .video, duration: .medium)
+        #expect(medium.encodedParams() == "EgYIAhABGAM=")
+        let long = SearchFilter(uploadDate: .today, type: .video, duration: .long)
+        #expect(long.encodedParams() == "EgYIAhABGAI=")
+    }
+
+    @Test("Sort and type compose across outer/inner messages")
+    func sortTypeGolden() {
+        let filter = SearchFilter(sortOrder: .viewCount, type: .video)
+        #expect(filter.encodedParams() == "CAMSAhAB")
+    }
+
+    @Test("All groups together encode one golden value")
+    func allGroupsGolden() {
+        let filter = SearchFilter(sortOrder: .viewCount, uploadDate: .thisYear, type: .playlist, duration: .long)
+        #expect(filter.encodedParams() == "CAMSBggFEAMYAg==")
+    }
+
+    // MARK: Toggling one group preserves the others (chip/sheet semantics)
+
+    @Test("Changing only duration preserves type and upload date")
+    func toggleDurationPreservesOthers() {
+        var filter = SearchFilter(uploadDate: .today, type: .video, duration: .short)
+        filter.duration = .medium
+        #expect(filter.uploadDate == .today)
+        #expect(filter.type == .video)
+        #expect(filter.encodedParams() == "EgYIAhABGAM=")
+    }
+
+    @Test("Clearing one group preserves the others")
+    func clearOneGroupPreservesOthers() {
+        var filter = SearchFilter(uploadDate: .today, type: .video, duration: .medium)
+        filter.duration = .any
+        #expect(filter.uploadDate == .today)
+        #expect(filter.type == .video)
+        #expect(filter.encodedParams() == "EgQIAhAB")
+    }
+
+    // MARK: Clear-all
+
+    @Test("Default (cleared) filter encodes to nil")
+    func clearAllEncodesNil() {
+        #expect(SearchFilter.default.encodedParams() == nil)
+        var filter = SearchFilter(sortOrder: .viewCount, uploadDate: .today, type: .video, duration: .long)
+        filter = .default
+        #expect(filter.isDefault)
+        #expect(filter.encodedParams() == nil)
+    }
+}
