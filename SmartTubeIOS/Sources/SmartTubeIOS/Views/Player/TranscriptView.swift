@@ -1,12 +1,17 @@
 import SmartTubeIOSCore
 import SwiftUI
 
+#if os(macOS)
+import AppKit
+#endif
+
 // MARK: - TranscriptView (V2)
 //
 // Searchable transcript sheet for the TOS watch page. Segments come from
 // `InnerTubeAPI.fetchTranscript(videoId:preferredLanguage:)` (timedtext json3);
 // tapping a line seeks the TOS player and moves the local highlight. Errors
-// stay inside the sheet — playback is never interrupted.
+// stay inside the sheet — playback is never interrupted. A loaded transcript
+// can be copied as plain text or exported as `.srt` (see CaptionExport).
 //
 // Accessibility identifiers below are literals pending central registration in
 // `AccessibilityID` (integrator pass), like other V2 additions.
@@ -30,6 +35,12 @@ struct TranscriptView: View {
     /// inside the sheet. It does not track playback while the sheet is open.
     @State private var playhead: Double
     @State private var loadState: LoadState = .loading
+    /// Temp `.srt` file prepared on load for the share sheet; nil hides
+    /// the Export button (write failure, or nothing survived cleaning).
+    @State private var srtFileURL: URL?
+    /// Set once the transcript is on the pasteboard; swaps the Copy
+    /// button's label to "Copied" until the next load.
+    @State private var didCopyTranscript = false
 
     private enum LoadState {
         case loading
@@ -135,6 +146,9 @@ struct TranscriptView: View {
         let filtered = Self.filteredSegments(transcript.segments, query: searchText)
         let activeId = TranscriptSegment.segment(at: playhead, in: transcript.segments)?.id
         return VStack(alignment: .leading, spacing: 10) {
+            #if !os(tvOS)
+            exportControls(transcript)
+            #endif
             searchField
             if filtered.isEmpty {
                 Text("No matching lines")
@@ -210,16 +224,98 @@ struct TranscriptView: View {
         .accessibilityIdentifier(AccessibilityID.Transcript.row(segment.id))
     }
 
+    // MARK: - Export (W17)
+    //
+    // Copy puts the plain-text transcript on the pasteboard; Export .srt
+    // shares the temp file prepared in `load()`. Both export the full
+    // transcript (the search filter only affects the list). They exist
+    // only for a loaded, non-empty transcript — `transcriptList` is only
+    // built for `.loaded`, so loading/empty/failed states show no
+    // buttons — and only where the platform has a pasteboard/share
+    // sheet (tvOS has neither, like LibraryView's export controls).
+    // Accessibility identifiers below are literals pending central
+    // registration in `AccessibilityID` (integrator pass).
+
+    #if !os(tvOS)
+    private func exportControls(_ transcript: VideoTranscript) -> some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            Button {
+                copyTranscript(transcript)
+            } label: {
+                Label(
+                    didCopyTranscript ? "Copied" : "Copy Transcript",
+                    systemImage: didCopyTranscript ? AppSymbol.checkmark : AppSymbol.copyDoc
+                )
+                .font(DesignTokens.Typography.subheadlineSemibold)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel(Text("Copy Transcript"))
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("transcript.copyButton")
+
+            if let srtFileURL {
+                ShareLink(item: srtFileURL) {
+                    Label("Export .srt", systemImage: AppSymbol.share)
+                        .font(DesignTokens.Typography.subheadlineSemibold)
+                        .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(Text("Export .srt"))
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("transcript.exportSRTButton")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func copyTranscript(_ transcript: VideoTranscript) {
+        let text = CaptionExport.plainText(segments: transcript.segments)
+        guard !text.isEmpty else { return }
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
+        didCopyTranscript = true
+    }
+
+    /// Writes the SRT export to a temp file for ShareLink, mirroring the
+    /// subscription export in LibraryView. A failed write (or an export
+    /// that cleans down to nothing) leaves `srtFileURL` nil, hiding the
+    /// Export button instead of sharing an absent file.
+    private func prepareSRTFile(for transcript: VideoTranscript) {
+        let srt = CaptionExport.srt(segments: transcript.segments)
+        guard !srt.isEmpty else { return }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(CaptionExport.fileName(videoId: videoId))
+        do {
+            try srt.write(to: url, atomically: true, encoding: .utf8)
+            srtFileURL = url
+        } catch {
+            srtFileURL = nil
+        }
+    }
+    #endif
+
     // MARK: - Loading
 
     private func load() async {
         loadState = .loading
+        srtFileURL = nil
+        didCopyTranscript = false
         do {
             let result = try await api.fetchTranscript(
                 videoId: videoId, preferredLanguage: preferredLanguage)
             guard !Task.isCancelled else { return }
             if let result, !result.segments.isEmpty {
                 loadState = .loaded(result)
+                #if !os(tvOS)
+                prepareSRTFile(for: result)
+                #endif
             } else {
                 loadState = .empty
             }
