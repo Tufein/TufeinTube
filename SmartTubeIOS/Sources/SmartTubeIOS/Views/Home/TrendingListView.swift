@@ -129,7 +129,7 @@ struct TrendingShelfView: View {
                     .contentShape(Rectangle())
                     // NEW-ID (literal, flagged for AccessibilityID registration):
                     // home.trendingSeeAllButton
-                    .accessibilityIdentifier("home.trendingSeeAllButton")
+                    .accessibilityIdentifier(AccessibilityID.Trending.seeAllButton)
             }
             .padding(.horizontal)
             .padding(.top, 12)
@@ -138,7 +138,7 @@ struct TrendingShelfView: View {
         }
         // NEW-ID (literal, flagged for AccessibilityID registration):
         // home.trendingShelf
-        .accessibilityIdentifier("home.trendingShelf")
+        .accessibilityIdentifier(AccessibilityID.Trending.shelf)
     }
 }
 
@@ -174,7 +174,7 @@ public struct TrendingListView: View {
         .task { await viewModel.loadIfNeeded() }
         // NEW-ID (literal, flagged for AccessibilityID registration):
         // trending.list
-        .accessibilityIdentifier("trending.list")
+        .accessibilityIdentifier(AccessibilityID.Trending.list)
     }
 
     private var listContent: some View {
@@ -214,7 +214,7 @@ public struct TrendingListView: View {
             .font(DesignTokens.Typography.captionSemibold)
             // NEW-ID (literal, flagged for AccessibilityID registration):
             // trending.refreshRetryButton
-            .accessibilityIdentifier("trending.refreshRetryButton")
+            .accessibilityIdentifier(AccessibilityID.Trending.refreshRetryButton)
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -246,7 +246,7 @@ public struct TrendingListView: View {
             .buttonStyle(.borderedProminent)
             // NEW-ID (literal, flagged for AccessibilityID registration):
             // trending.retryButton
-            .accessibilityIdentifier("trending.retryButton")
+            .accessibilityIdentifier(AccessibilityID.Trending.retryButton)
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

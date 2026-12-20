@@ -674,6 +674,16 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
 
     // MARK: - Mini player
 
+    // MARK: - Trending (V3; values byte-identical to former literals)
+
+    public enum Trending {
+        public static let shelf = "home.trendingShelf"
+        public static let seeAllButton = "home.trendingSeeAllButton"
+        public static let list = "trending.list"
+        public static let retryButton = "trending.retryButton"
+        public static let refreshRetryButton = "trending.refreshRetryButton"
+    }
+
     public enum MiniPlayer {
         public static let bar = "miniPlayer.bar"
         public static let titleLabel = "miniPlayer.titleLabel"
