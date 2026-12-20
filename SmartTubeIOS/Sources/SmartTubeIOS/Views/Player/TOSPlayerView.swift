@@ -131,6 +131,9 @@ public struct TOSPlayerView: View {
     /// Drives `TOSStatsOverlay` (S4) — session-only view state, default off,
     /// intentionally not persisted like the surrounding overlays above.
     @State private var showPlaybackStats = false
+    /// Drives `SubmitSegmentSheet` (V3-sb-submit, opened from moreButton's
+    /// Submit Segment row) — same session-only view-state rationale.
+    @State private var showSubmitSegmentSheet = false
     /// Feedback alert for "Report Incorrect Segment" (#67) on either SponsorBlock toast.
     @State private var reportSegmentAlert: DownloadAlertItem?
 
@@ -747,6 +750,21 @@ public struct TOSPlayerView: View {
                                     value: showPlaybackStats)
                         }
 
+                        // MARK: Submit SponsorBlock segment sheet (V3-sb-submit, from more menu)
+                        if showSubmitSegmentSheet {
+                            SubmitSegmentSheet(
+                                videoID: vm.videoId,
+                                durationProvider: { vm.duration },
+                                currentTimeProvider: { vm.currentTime },
+                                minSegmentDuration: store.settings.sponsorBlockMinSegmentDuration,
+                                onDismiss: { showSubmitSegmentSheet = false }
+                            )
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .animation(
+                                DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                                value: showSubmitSegmentSheet)
+                        }
+
                         // MARK: Fatal error banner (local surface; RootView owns fallback routing)
                         if let error = vm.playerError, let message = error.fatalMessage {
                             fatalErrorBanner(message: message)
@@ -819,6 +837,7 @@ public struct TOSPlayerView: View {
                     // so a pan drag can never feel like a dismiss.
                     enabled: tosState.presentation == .fullScreen
                         && !showCommentsSheet && !showChaptersSheet && !showSpeedEditor && !showPlaybackStats
+                        && !showSubmitSegmentSheet
                         && !PinchZoomPolicy.isZoomed(zoomScale),
                     activationHeight: watchPageActivationHeight,
                     edgeZoneFraction: CGFloat(gesturePolicy.clampedEdgeZoneFraction),
@@ -1563,6 +1582,17 @@ public struct TOSPlayerView: View {
             }
             .accessibilityValue(showPlaybackStats ? "On" : "Off")
             .accessibilityIdentifier(AccessibilityID.TOSPlayer.moreMenuPlaybackStatsRow)
+
+            // V3-sb-submit: SponsorBlock submission is accountless, so —
+            // unlike Like/Dislike above — this row is intentionally NOT
+            // gated on sign-in. Literal ID pending centralization in
+            // AccessibilityID.swift by the integrator.
+            Button {
+                showSubmitSegmentSheet = true
+            } label: {
+                Label("Submit Segment", systemImage: AppSymbol.flag)
+            }
+            .accessibilityIdentifier("tosPlayer.moreMenu.submitSegmentRow")
         } label: {
             Image(systemName: "ellipsis")
                 .font(DesignTokens.Typography.glyph(size: topBarGlyphSize, weight: .semibold))

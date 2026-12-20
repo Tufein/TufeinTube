@@ -234,6 +234,9 @@ extension PlayerView {
             moreMenuAudioTrackRow
             moreMenuDescriptionRow
             moreMenuCommentsRow
+            #if !os(tvOS)
+            moreMenuSubmitSegmentRow
+            #endif
             moreMenuStatsForNerdsRow
             moreMenuCancelRow
         }
@@ -789,6 +792,27 @@ extension PlayerView {
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .focused($moreMenuFocusedRow, equals: .comments)
         #endif
+        Divider()
+    }
+
+    // V3-sb-submit: opens SubmitSegmentSheet (presented in
+    // PlayerView+Lifecycle). Accountless — deliberately not gated on
+    // sign-in. Hidden on tvOS: the sheet's touch controls have no remote
+    // focus wiring there. Literal ID pending centralization in
+    // AccessibilityID.swift by the integrator.
+    @ViewBuilder private var moreMenuSubmitSegmentRow: some View {
+        Button {
+            showMoreMenu = false
+            showSubmitSegmentSheet = true
+        } label: {
+            Label("Submit Segment", systemImage: AppSymbol.flag)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .accessibilityIdentifier("player.moreMenu.submitSegmentRow")
         Divider()
     }
 

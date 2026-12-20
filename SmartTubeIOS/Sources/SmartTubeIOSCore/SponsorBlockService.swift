@@ -126,6 +126,189 @@ public actor SponsorBlockService {
             return false
         }
     }
+
+    /// `userAgent` sent with submissions, in the documented
+    /// `"Name of Client/Version"` form (the official extension sends
+    /// `"<extension-id>/v<version>"`). The production server's request
+    /// validator silently "drops" submissions whose userAgent it rejects
+    /// (HTTP 200 with a fabricated UUID, nothing inserted — see
+    /// `postSkipSegments.ts`'s drop path); invalid-payload probes
+    /// (end < start, which the server rejects before any insert) confirmed
+    /// `TufeinTube/v…` reaches real validation while bot-like agents do not.
+    static var submissionUserAgent: String {
+        let version =
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            ?? "1.0"
+        return "TufeinTube/v\(version)"
+    }
+
+    /// Submits a NEW segment to SponsorBlock (V3-sb-submit).
+    ///
+    /// Verified 2026-12-20 against the public contract:
+    /// - Wiki API Docs, `POST /api/skipSegments` (JSON-body form) —
+    ///   https://wiki.sponsor.ajay.app/index.php/API_Docs
+    /// - SponsorBlockServer source (`src/routes/postSkipSegments.ts`:
+    ///   `preprocessInput`/`checkInvalidFields`/`checkEachSegmentValid`;
+    ///   `src/types/segments.model.ts` for `IncomingSegment`/`ActionType`)
+    ///   — https://github.com/ajayyy/SponsorBlockServer
+    /// - Official client `sendSubmitMessage` posts the same JSON shape to
+    ///   `/api/skipSegments` — https://github.com/ajayyy/SponsorBlock
+    ///
+    /// There is no `/api/segment` route (probed: `404 Cannot POST
+    /// /api/segment`); submission is `POST /api/skipSegments`, the same
+    /// path `fetchSegments` GETs. Like voting, submission is accountless:
+    /// `userID` is the locally persisted anonymous `SponsorBlockUserID`.
+    ///
+    /// Throws `SponsorBlockSubmissionValidator.ValidationError` before any
+    /// network call when the segment is locally invalid, otherwise
+    /// `ServiceFetchError.httpStatus` on a non-2xx response (400 invalid,
+    /// 403 locked/rejected, 409 duplicate, 429 busy, 5xx server error) so
+    /// callers can map the failure. On 2xx returns the server-assigned
+    /// segment UUID when the response body carries one.
+    public func submitSegment(
+        videoID: String,
+        start: TimeInterval,
+        end: TimeInterval,
+        category: SponsorSegment.Category,
+        duration: TimeInterval,
+        minSegmentDuration: TimeInterval = 0
+    ) async throws -> String? {
+        if let validationError = SponsorBlockSubmissionValidator.validate(
+            start: start, end: end, category: category, duration: duration,
+            minSegmentDuration: minSegmentDuration)
+        {
+            throw validationError
+        }
+        guard let url = URL(string: "\(baseURL)/skipSegments") else {
+            await healthReporter.onFailure(
+                .sponsorBlock, videoID, ServiceFetchError.invalidURL.localizedDescription)
+            throw ServiceFetchError.invalidURL
+        }
+        let userAgent = Self.submissionUserAgent
+        let payload: [String: Any] = [
+            "videoID": videoID,
+            "userID": SponsorBlockUserID.current,
+            "userAgent": userAgent,
+            "service": "YouTube",
+            "videoDuration": duration,
+            "segments": [
+                [
+                    "segment": [start, end],
+                    "category": category.rawValue,
+                    "actionType": SponsorBlockSubmissionValidator.actionType(for: category),
+                    "description": "",
+                ]
+            ],
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        await healthReporter.onAttempt(.sponsorBlock, videoID)
+        do {
+            let (data, response) = try await session.data(for: request)
+            if let http = response as? HTTPURLResponse {
+                guard (200..<300).contains(http.statusCode) else {
+                    throw ServiceFetchError.httpStatus(http.statusCode)
+                }
+            }
+            await healthReporter.onSuccess(.sponsorBlock, videoID, 1)
+            if let json = try? JSONSerialization.jsonObject(with: data),
+                let raw = json as? [[String: Any]],
+                let uuid = raw.first?["UUID"] as? String
+            {
+                return uuid
+            }
+            return nil
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            await healthReporter.onFailure(.sponsorBlock, videoID, message)
+            throw error
+        }
+    }
+}
+
+// MARK: - SponsorBlockSubmissionValidator
+//
+// Pure client-side validation for `submitSegment`, mirroring the server
+// rules in SponsorBlockServer's `checkEachSegmentValid` so the UI can
+// disable Submit and explain a rejection before any network call.
+// `nil` from `validate` means the segment is submittable.
+public enum SponsorBlockSubmissionValidator {
+
+    public enum ValidationError: Error, Equatable, Sendable {
+        /// Non-finite or negative start/end.
+        case invalidTimes
+        /// `end <= start` for a ranged segment.
+        case endNotAfterStart
+        /// Ranged segment shorter than the effective minimum.
+        case segmentTooShort(minimum: TimeInterval)
+        /// End lies beyond a known (`> 0`) video duration.
+        case exceedsDuration
+        /// `poi_highlight` requires `start == end` (a single moment).
+        case highlightNotPoint
+        /// `poi_highlight` too early (server `poiMinimumStartTime`).
+        case highlightTooEarly(minimumStart: TimeInterval)
+    }
+
+    /// Server config default `poiMinimumStartTime` (non-VIP submissions).
+    public static let poiMinimumStartTime: TimeInterval = 2
+    /// Server-hardcoded rule: `sponsor` + `skip` under 1s is rejected.
+    public static let sponsorMinimumDuration: TimeInterval = 1
+
+    /// The `actionType` the server expects for `category`: highlights are
+    /// point segments (`"poi"`, `start == end`); everything else is a
+    /// ranged `"skip"`. Mirrors `categorySupport` in the server config
+    /// for the categories `SponsorSegment.Category` covers.
+    public static func actionType(for category: SponsorSegment.Category) -> String {
+        category == .poiHighlight ? "poi" : "skip"
+    }
+
+    /// Effective minimum ranged-segment length: the caller's setting
+    /// (`AppSettings.sponsorBlockMinSegmentDuration`), raised to the
+    /// server's 1s floor for `sponsor`. Highlights are points (0).
+    public static func effectiveMinimumDuration(
+        category: SponsorSegment.Category,
+        minSegmentDuration: TimeInterval
+    ) -> TimeInterval {
+        guard category != .poiHighlight else { return 0 }
+        let setting = max(0, minSegmentDuration)
+        return category == .sponsor ? max(setting, sponsorMinimumDuration) : setting
+    }
+
+    /// Returns the first validation error, or `nil` when submittable.
+    /// `duration <= 0` means unknown/live: bounds are then not checked
+    /// client-side (the server falls back to the API duration).
+    public static func validate(
+        start: TimeInterval,
+        end: TimeInterval,
+        category: SponsorSegment.Category,
+        duration: TimeInterval,
+        minSegmentDuration: TimeInterval
+    ) -> ValidationError? {
+        guard start.isFinite, end.isFinite, start >= 0, end >= 0 else {
+            return .invalidTimes
+        }
+        if duration.isFinite, duration > 0, end > duration {
+            return .exceedsDuration
+        }
+        if category == .poiHighlight {
+            guard start == end else { return .highlightNotPoint }
+            guard start >= poiMinimumStartTime else {
+                return .highlightTooEarly(minimumStart: poiMinimumStartTime)
+            }
+            return nil
+        }
+        guard end > start else { return .endNotAfterStart }
+        let minimum = effectiveMinimumDuration(
+            category: category, minSegmentDuration: minSegmentDuration)
+        if minimum > 0, end - start < minimum {
+            return .segmentTooShort(minimum: minimum)
+        }
+        return nil
+    }
 }
 
 // MARK: - SponsorBlockUserID

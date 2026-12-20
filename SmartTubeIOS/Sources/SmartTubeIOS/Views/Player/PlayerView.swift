@@ -43,6 +43,9 @@ public struct PlayerView: View {
     @State var moreMenuContentHeight: CGFloat = 0
     @State var showDescriptionSheet = false
     @State var showCommentsSheet = false
+    /// V3-sb-submit: drives `SubmitSegmentSheet` (presentation in
+    /// PlayerView+Lifecycle, row in PlayerView+Overlays).
+    @State var showSubmitSegmentSheet = false
     @State var sponsorReportAlertItem: DownloadAlertItem?
     @State var slideOffset: CGFloat = 0
     @State var isTransitioning = false

@@ -451,6 +451,19 @@ extension PlayerView {
 
                 // Picker / sheet overlays — see PlayerView+Overlays.swift
                 overlayStack
+
+                // V3-sb-submit: Submit Segment sheet (row in
+                // PlayerView+Overlays.swift). Not on tvOS (no remote focus
+                // wiring for the sheet's touch controls).
+                #if !os(tvOS)
+                if showSubmitSegmentSheet {
+                    submitSegmentOverlay
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .animation(
+                            DesignTokens.Motion.animation(reduceMotion: reduceMotion, .easeOut(duration: 0.2)),
+                            value: showSubmitSegmentSheet)
+                }
+                #endif
             }
             .offset(x: slideOffset)
         }
@@ -461,6 +474,18 @@ extension PlayerView {
         .toast(message: $qualityToastMessage)
         .toast(message: Binding(get: { vm.toastMessage }, set: { vm.toastMessage = $0 }))
         #endif
+    }
+
+    // V3-sb-submit: SubmitSegmentSheet wired to the AVPlayer view model.
+    // Providers read `vm` live, so Set Start/Set End capture the playhead
+    // at tap time even though the sheet is created once per presentation.
+    var submitSegmentOverlay: some View {
+        SubmitSegmentSheet(
+            videoID: (vm.playerInfo?.video ?? video).id,
+            durationProvider: { vm.duration },
+            currentTimeProvider: { vm.currentTime },
+            minSegmentDuration: store.settings.sponsorBlockMinSegmentDuration,
+            onDismiss: { showSubmitSegmentSheet = false })
     }
 
     // MARK: - Full player body with lifecycle modifiers
@@ -780,6 +805,7 @@ extension PlayerView {
     private var hasOpenPlayerOverlay: Bool {
         showMoreMenu || showQualityPicker || showSpeedPicker || showSleepTimerPicker
             || showCaptionPicker || showAudioTrackPicker || showDescriptionSheet || showCommentsSheet
+            || showSubmitSegmentSheet
     }
 
     private var swipeDownToMiniEnabled: Bool {
