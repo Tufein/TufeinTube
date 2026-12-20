@@ -71,12 +71,12 @@
 
 ## 6. Uitvoeringsstatus V4 (20 december 2026)
 
-Acht van de tien agents geïntegreerd; altstore-ipa loopt nog (archive-build in achtergrond). Integratiewerk: centrale AccessibilityIDs (trending/screenshot/submit/download-format/transcript/replay/queue/translate/playlists). i18n + definitieve poort + IPA/release volgen zodra altstore-ipa landt.
+Alle tien agents geïntegreerd op `main`. Integratiewerk: centrale AccessibilityIDs (trending/screenshot/submit/download-format/transcript/replay/queue/translate/playlists). i18n loopt; daarna definitieve poort + IPA/release.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
 | altstore-source ⭐ | Generator + source.json-template (schema uit officiële docs/code) | `6b5f215` |
-| docs-qa-v4 | Installatiegids + smoke §13 + release-notes/RREADME/XCUI | `f5a0c1a` |
+| docs-qa-v4 | Installatiegids + smoke §13 + release-notes/README/XCUI | `f5a0c1a` |
 | altstore-audit | Geen resign-blockers; 2 PrivacyInfo-gaten gefixt; integratienotities | `24cba5e` |
 | ws4-step4 | AndroidVRStreamSource bedraad — **WS4 compleet** | `9a60cdd` |
 | tos-cast-url | Docs-only: geen betrouwbare TOS-stream-URL, knop blijft verborgen (evidentie in code) | `cac8c95` |
@@ -84,4 +84,4 @@ Acht van de tien agents geïntegreerd; altstore-ipa loopt nog (archive-build in 
 | search-filters | Bestaande filters bleken correct behalve verwisselde medium/long-wirewaarden — gefixt + golden tests | `5dc5407` |
 | sb-privacy-hash | Gehashte SB-queries live geverifieerd + geïmplementeerd (fallback op full-ID) | `c2e1b8b` |
 | playlist-transfer | M3U/tekst export+import met preview (gast bulk / account per-video) | `be12c41` |
-| altstore-ipa ⭐ | Loopt nog (archive-build) | — |
+| altstore-ipa ⭐ | Ongetekend IPA-script end-to-end geverifieerd (Payload/PlugIns/GoogleCast, geen handtekening/profiel) | `393f167` |
