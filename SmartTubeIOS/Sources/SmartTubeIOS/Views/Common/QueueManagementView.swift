@@ -21,12 +21,60 @@ struct QueueManageButton: View {
     }
 }
 
+// MARK: - QueuePlaylistSaver
+
+/// Snapshot + save flow for turning the current queue into a guest-local
+/// playlist (W17). The pure snapshot logic is split out so unit tests can
+/// pin order/dedupe/snapshot semantics without driving SwiftUI.
+///
+/// No new store API is needed: `PlaylistBookmarksStore.createLocalPlaylist
+/// (title:videoIds:)` already creates-and-persists atomically in one call
+/// (trimming titles/IDs, deduping preserving order), so a save either
+/// creates the whole playlist or nothing at all — never a partial one.
+enum QueuePlaylistSaver {
+    /// Pre-filled name for the save prompt, mirroring `PlaylistView`'s
+    /// existing "Save Queue as Playlist" remote-save prompt.
+    static let defaultTitle = "Current Queue"
+
+    /// Immutable snapshot of the queue's video IDs at tap time: trimmed,
+    /// empties dropped, deduped preserving first-occurrence order.
+    ///
+    /// `CurrentQueueStore` stores full `Video` models, so every entry
+    /// contributes its `id` here; the guest-local playlist itself keeps
+    /// IDs only, exactly like playlists created in Library.
+    static func snapshotVideoIds(from videos: [Video]) -> [String] {
+        snapshotVideoIds(videos.map(\.id))
+    }
+
+    static func snapshotVideoIds(_ videoIds: [String]) -> [String] {
+        PlaylistDraftBuilder.deduplicatedVideoIds(
+            videoIds.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        )
+    }
+
+    /// Creates the guest-local playlist from a tap-time snapshot.
+    /// Returns `nil` — creating nothing — for an empty snapshot; a blank
+    /// title is likewise rejected by the store. On success the returned
+    /// playlist's `videoIds.count` is the exact number of videos saved.
+    @MainActor
+    static func save(
+        title: String,
+        snapshotVideoIds snapshot: [String],
+        into store: PlaylistBookmarksStore
+    ) -> LocalPlaylist? {
+        let videoIds = snapshotVideoIds(snapshot)
+        guard !videoIds.isEmpty else { return nil }
+        return store.createLocalPlaylist(title: title, videoIds: videoIds)
+    }
+}
+
 // MARK: - QueueManagementView
 //
 // Real management for the playback queue (CurrentQueueStore only — never the
 // system WL/LL playlists): reorder with up/down buttons, remove by swipe
 // (iOS) or button (everywhere else), clear everything played before the
-// current video, and shuffle. Presented from the Library "Current Queue"
+// current video, shuffle, and save the whole queue as a guest-local
+// playlist. Presented from the Library "Current Queue"
 // row's manage button; the row itself still opens the queue playlist.
 
 public struct QueueManagementView: View {
@@ -43,20 +91,35 @@ public struct QueueManagementView: View {
     /// Called after every successful mutation so the presenter (Library) can
     /// refresh its queue count.
     private let onQueueChanged: (() -> Void)?
+    /// Guest-local playlist store the queue is saved into. Injected for
+    /// tests; production uses the shared store (the same instance Library
+    /// reads its local playlists from).
+    private let bookmarksStore: PlaylistBookmarksStore
 
     @State private var videos: [Video] = []
     @State private var isLoaded = false
     @State private var isMutating = false
     @State private var showClearPlayedConfirm = false
+    @State private var showSaveQueueAlert = false
+    @State private var saveQueueTitle = ""
+    /// Video IDs captured when the save action was tapped. Deliberately a
+    /// copy, so queue changes while the name prompt is open (playback
+    /// advancing, external edits) cannot change what gets saved.
+    @State private var pendingSaveVideoIds: [String] = []
+    @State private var isSavingQueue = false
+    @State private var savedPlaylistMessage: String?
+    @State private var saveQueueErrorMessage: String?
 
     public init(
         currentVideoId: String? = nil,
         queueStore: CurrentQueueStore = .shared,
-        onQueueChanged: (() -> Void)? = nil
+        onQueueChanged: (() -> Void)? = nil,
+        bookmarksStore: PlaylistBookmarksStore = .shared
     ) {
         self.currentVideoId = currentVideoId
         self.queueStore = queueStore
         self.onQueueChanged = onQueueChanged
+        self.bookmarksStore = bookmarksStore
     }
 
     /// Explicit ID wins; otherwise (iOS) ask PlayerRemote what is loaded.
@@ -82,6 +145,7 @@ public struct QueueManagementView: View {
     public var body: some View {
         VStack(spacing: 0) {
             header
+            saveQueueBar
             if !isLoaded {
                 LoadingStateView(accessibilityID: AccessibilityID.QueueManagement.loadingState)
             } else if videos.isEmpty {
@@ -106,6 +170,43 @@ public struct QueueManagementView: View {
             Text(
                 "This removes the \(playedCount) video\(playedCount == 1 ? "" : "s") before the one now playing. The current and upcoming videos stay in the queue."
             )
+        }
+        .alert("Save Queue as Playlist", isPresented: $showSaveQueueAlert) {
+            TextField("Playlist Name", text: $saveQueueTitle)
+                .accessibilityIdentifier("queueManagement.saveAsPlaylistTitleField")
+            Button("Save") { saveQueueAsLocalPlaylist() }
+                .disabled(
+                    isSavingQueue || pendingSaveVideoIds.isEmpty
+                        || saveQueueTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+                .accessibilityIdentifier("queueManagement.saveAsPlaylistConfirmButton")
+            Button("Cancel", role: .cancel) { pendingSaveVideoIds = [] }
+        } message: {
+            Text(
+                "Saves \(pendingSaveVideoIds.count) video\(pendingSaveVideoIds.count == 1 ? "" : "s") to a new local playlist on this device."
+            )
+        }
+        .alert(
+            "Playlist Saved",
+            isPresented: Binding(
+                get: { savedPlaylistMessage != nil },
+                set: { if !$0 { savedPlaylistMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { savedPlaylistMessage = nil }
+        } message: {
+            Text(savedPlaylistMessage ?? "")
+        }
+        .alert(
+            "Could Not Save Playlist",
+            isPresented: Binding(
+                get: { saveQueueErrorMessage != nil },
+                set: { if !$0 { saveQueueErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { saveQueueErrorMessage = nil }
+        } message: {
+            Text(saveQueueErrorMessage ?? "")
         }
         #if os(iOS)
         .presentationDetents([.large])
@@ -400,5 +501,113 @@ public struct QueueManagementView: View {
     private func clearPlayed() {
         guard let index = currentIndex, index > 0 else { return }
         runMutation { await queueStore.clearPlayed(beforeIndex: index) }
+    }
+
+}
+
+// MARK: - Save queue as local playlist
+
+private extension QueueManagementView {
+
+    // Always visible (also above the empty state), so the disabled
+    // empty-queue state stays reachable and explainable instead of the
+    // action silently vanishing when the queue is empty. Its identifier
+    // is a literal pending the integrator's AccessibilityID pass.
+    var saveQueueBar: some View {
+        HStack(spacing: DesignTokens.Spacing.md) {
+            Button {
+                beginSaveQueueAsPlaylist()
+            } label: {
+                Label {
+                    Text("Save Queue as Playlist", bundle: .module)
+                } icon: {
+                    Image(systemName: "square.and.arrow.down")
+                }
+                .font(DesignTokens.Typography.buttonLabel)
+                .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .disabled(isMutating || isSavingQueue || !isLoaded || videos.isEmpty)
+            .accessibilityLabel(Text("Save Queue as Playlist", bundle: .module))
+            .accessibilityHint(Text(saveQueueHint, bundle: .module))
+            .accessibilityIdentifier("queueManagement.saveAsPlaylistButton")
+            Spacer(minLength: DesignTokens.Spacing.sm)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DesignTokens.Spacing.lg)
+        .padding(.bottom, DesignTokens.Spacing.sm)
+    }
+
+    var saveQueueHint: LocalizedStringKey {
+        if !isLoaded {
+            return "Loading queue"
+        }
+        if videos.isEmpty {
+            return "Queue is empty"
+        }
+        return "Saves a local playlist with the current queue order"
+    }
+
+    /// Tapping Save snapshots the queue *now* (write-once copy), then
+    /// presents the name prompt. The snapshot is read fresh from
+    /// `CurrentQueueStore` rather than the last rendered list, because
+    /// playback may have advanced the queue since this view reloaded;
+    /// once taken, later queue mutations cannot affect the save.
+    func beginSaveQueueAsPlaylist() {
+        guard !isSavingQueue, !isMutating else { return }
+        savedPlaylistMessage = nil
+        saveQueueErrorMessage = nil
+        Task { @MainActor in
+            let snapshot = QueuePlaylistSaver.snapshotVideoIds(from: await queueStore.videos)
+            guard !snapshot.isEmpty else {
+                saveQueueErrorMessage = String(
+                    localized: "Nothing was saved because the queue is empty.",
+                    bundle: .module
+                )
+                return
+            }
+            pendingSaveVideoIds = snapshot
+            saveQueueTitle = QueuePlaylistSaver.defaultTitle
+            showSaveQueueAlert = true
+        }
+    }
+
+    /// Creates the guest-local playlist from the tap-time snapshot in one
+    /// atomic store call; failure creates nothing and is reported honestly.
+    /// The result is presented from a Task so its alert does not race the
+    /// prompt alert's dismissal (same pattern as Library's create flow).
+    ///
+    /// Navigation to the created playlist is intentionally not done here:
+    /// `LocalPlaylistDetailView` is private to `LibraryView.swift` and this
+    /// sheet has no route to it, so confirmation is the honest endpoint.
+    func saveQueueAsLocalPlaylist() {
+        let title = saveQueueTitle
+        let snapshot = pendingSaveVideoIds
+        pendingSaveVideoIds = []
+        guard !isSavingQueue else { return }
+        isSavingQueue = true
+        Task { @MainActor in
+            defer { isSavingQueue = false }
+            if let created = QueuePlaylistSaver.save(
+                title: title,
+                snapshotVideoIds: snapshot,
+                into: bookmarksStore
+            ) {
+                // `created.videoIds.count` is the exact saved count: the
+                // store created and persisted the playlist atomically, so
+                // there is no partial-save state to report differently.
+                savedPlaylistMessage = String(
+                    localized:
+                        "\"\(created.title)\" saved with \(created.videoIds.count) video\(created.videoIds.count == 1 ? "" : "s") in your local playlists.",
+                    bundle: .module
+                )
+            } else {
+                saveQueueErrorMessage = String(
+                    localized: "The playlist could not be created. Nothing was saved.",
+                    bundle: .module
+                )
+            }
+        }
     }
 }
