@@ -495,7 +495,8 @@ struct MainTabView: View {
             guard let query = note.userInfo?["query"] as? String else { return }
             selectedTab = .search
             searchVM.query = query
-            searchVM.search()
+            // W15 integrator fix: Spotlight/App Intents submits respect Incognito too.
+            searchVM.search(recordInHistory: !store.settings.incognitoModeEnabled)
         }
         // HomeView picks the section itself (it owns the chip selection).
         .onReceive(NotificationCenter.default.publisher(for: .smartTubeOpenSection)) { _ in
