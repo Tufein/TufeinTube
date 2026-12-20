@@ -45,6 +45,10 @@ public struct LiveChatMessage: Sendable, Identifiable, Equatable {
     public let isPaid: Bool
     /// e.g. "$5.00" from `purchaseAmountText` on a `liveChatPaidRenderer`.
     public let paidAmountText: String?
+    /// Position inside the video (`replayChatItemAction.videoOffsetTimeMsec`)
+    /// for messages parsed from a VOD chat replay (W17). `nil` for live-chat
+    /// messages, which arrive as plain `addChatItemAction`s with no offset.
+    public let videoOffsetMs: Int?
 
     public init(
         id: String,
@@ -53,7 +57,8 @@ public struct LiveChatMessage: Sendable, Identifiable, Equatable {
         text: String,
         timestamp: Date? = nil,
         isPaid: Bool = false,
-        paidAmountText: String? = nil
+        paidAmountText: String? = nil,
+        videoOffsetMs: Int? = nil
     ) {
         self.id = id
         self.author = author
@@ -62,6 +67,22 @@ public struct LiveChatMessage: Sendable, Identifiable, Equatable {
         self.timestamp = timestamp
         self.isPaid = isPaid
         self.paidAmountText = paidAmountText
+        self.videoOffsetMs = videoOffsetMs
+    }
+
+    /// Copy stamped with a replay video offset (see `videoOffsetMs`); all
+    /// other fields are preserved verbatim.
+    func withVideoOffsetMs(_ offsetMs: Int) -> LiveChatMessage {
+        LiveChatMessage(
+            id: id,
+            author: author,
+            authorAvatarURL: authorAvatarURL,
+            text: text,
+            timestamp: timestamp,
+            isPaid: isPaid,
+            paidAmountText: paidAmountText,
+            videoOffsetMs: offsetMs
+        )
     }
 }
 
@@ -93,5 +114,50 @@ public struct LiveChatPage: Sendable, Equatable {
         self.messages = messages
         self.continuation = continuation
         self.pollIntervalMs = Self.clampedPollIntervalMs(pollIntervalMs)
+    }
+}
+
+// MARK: - LiveChatContinuationInfo
+
+/// A live-chat continuation token from a `/next` response plus whether the
+/// `liveChatRenderer` it came from is a chat *replay* (`isReplay`, W17).
+/// The token alone cannot distinguish the two: live streams and finished
+/// streams with recorded chat both carry a `reloadContinuationData` token,
+/// but only the replay renderer sets `isReplay`, and only replays may be
+/// fetched from `live_chat/get_live_chat_replay` (see
+/// `InnerTubeAPI+LiveChat.swift` evidence block).
+public struct LiveChatContinuationInfo: Sendable, Equatable {
+    public let token: String
+    public let isReplay: Bool
+
+    public init(token: String, isReplay: Bool) {
+        self.token = token
+        self.isReplay = isReplay
+    }
+}
+
+// MARK: - LiveChatSectionMode
+
+/// Which chat (if any) the watch-page chat section should show for a video.
+/// Pure selection logic so the live/replay/unavailable decision is unit
+/// testable without views: a token is required for either mode, live wins
+/// for live videos, and a non-live video only gets the replay when the
+/// renderer actually flagged `isReplay` — a plain VOD (or a premiere that
+/// has not started) never shows a chat section.
+public enum LiveChatSectionMode: Sendable, Equatable {
+    case live
+    case replay
+    case unavailable
+
+    public static func resolve(
+        isLive: Bool,
+        isReplay: Bool,
+        continuation: String?
+    ) -> LiveChatSectionMode {
+        guard let token = continuation?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !token.isEmpty
+        else { return .unavailable }
+        if isLive { return .live }
+        return isReplay ? .replay : .unavailable
     }
 }

@@ -73,6 +73,134 @@ extension InnerTubeAPI {
         return parseLiveChatContinuation(from: data)
     }
 
+    // MARK: - VOD chat replay (W17, verified shape)
+    //
+    // Evidence (public sources, checked 2026-12-20):
+    //  - Initial token + replay flag: the `/next` `liveChatRenderer` carries
+    //    `continuations[0].reloadContinuationData.continuation` and, for a
+    //    finished stream's recorded chat, `isReplay: true` — LuanRT/YouTube.js
+    //    `src/parser/classes/LiveChat.ts` (`data.isReplay`,
+    //    `continuations[0].reloadContinuationData.continuation`), reached via
+    //    `conversationBar.liveChatRenderer` in yt-dlp's `_video.py` initial-data
+    //    walk. Our `parseLiveChatContinuation` already extracted that token
+    //    (it is stored on `NextInfo.liveChatContinuation` for VODs too); only
+    //    the `isReplay` flag was discarded, which `parseLiveChatContinuationInfo`
+    //    now also returns.
+    //  - Page endpoint: `POST live_chat/get_live_chat_replay` with body
+    //    `{context, continuation}` on the WEB client — YouTube.js
+    //    `src/parser/youtube/LiveChat.ts` `#pollLivechat` selects exactly this
+    //    endpoint when `is_replay` (vs `live_chat/get_live_chat` when live),
+    //    and yt-dlp `yt_dlp/downloader/youtube_live_chat.py` posts
+    //    `{context: <WEB innertube_context>, continuation}` to
+    //    `https://www.youtube.com/youtubei/v1/live_chat/get_live_chat_replay?key=<apiKey>`
+    //    — byte-for-byte the transport of `post(endpoint:body:)` below
+    //    (`baseURL` is that same `www.youtube.com/youtubei/v1` + WEB context).
+    //    YouTube.js sends no `currentPlayerState`; yt-dlp additionally sends
+    //    `currentPlayerState.playerOffsetMs` (last offset − 5 s) for download
+    //    pacing/seek sync. We follow YouTube.js: sequential paging from the
+    //    start is driven purely by the continuation token.
+    //  - Page shape: `continuationContents.liveChatContinuation` (identical
+    //    wrapper to live), whose `actions` wrap each item as
+    //    `replayChatItemAction {actions: [addChatItemAction…], videoOffsetTimeMsec}`
+    //    and whose next token is
+    //    `continuations[0].liveChatReplayContinuationData.continuation` —
+    //    YouTube.js `src/parser/continuations.ts` (`LiveChatContinuation`,
+    //    replay branch) + `src/parser/classes/livechat/ReplayChatItemAction.ts`;
+    //    yt-dlp `parse_actions_replay` reads the same two fields. The nested
+    //    `addChatItemAction` items are the same `liveChatTextMessageRenderer` /
+    //    `liveChatPaidRenderer` shapes the live parser already handles.
+    //  - First page: YouTube.js notes the header only exists in the first
+    //    response and re-polls immediately with its continuation; yt-dlp
+    //    instead seeds from the `live_chat_replay?continuation=…` HTML page.
+    //    We follow YouTube.js (API-first): a header-only first page parses to
+    //    zero messages plus the next continuation, and the replay section
+    //    fetches one more page instead of showing an empty chat.
+    //  - NewPipeExtractor: no live-chat extractor shape was taken from it —
+    //    the current `dev` tree (and checked tags v0.22.1…v0.27.2) contains no
+    //    `YoutubeLiveChatExtractor` (tree search finds only
+    //    `YoutubeLiveChatInfoItemExtractor`), so the two sources above are the
+    //    verification basis. No continuation params beyond `{context,
+    //    continuation}` are sent; nothing here is guessed.
+
+    /// Fetches one page of VOD chat replay for a continuation token.
+    /// Mirrors `fetchLiveChatPage(continuation:)` (same WEB transport and
+    /// tolerant parser) but posts to `live_chat/get_live_chat_replay`, the
+    /// only endpoint that serves recorded chat (see evidence block above).
+    public func fetchLiveChatReplayPage(continuation: String) async throws -> LiveChatPage {
+        let token = continuation.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            throw APIError.unavailable("Live chat replay is unavailable.")
+        }
+        let body = makeBody(client: webClientContext, continuationToken: token)
+        let data = try await post(endpoint: "live_chat/get_live_chat_replay", body: body)
+        if data["error"] != nil {
+            throw APIError.unavailable("Live chat replay is unavailable.")
+        }
+        return try parseLiveChatPage(from: data)
+    }
+
+    /// Fetches `/next` for `videoId` and returns the replay continuation token,
+    /// or `nil` when the video is live, has no chat panel, or its chat panel
+    /// is not flagged `isReplay` (i.e. there is no recorded chat to replay).
+    public func fetchLiveChatReplayContinuation(videoId: String) async throws -> String? {
+        var body = makeBody(client: webClientContext)
+        body["videoId"] = videoId
+        let data = try await post(endpoint: "next", body: body)
+        guard let info = parseLiveChatContinuationInfo(from: data), info.isReplay else { return nil }
+        return info.token
+    }
+
+    /// Convenience mirroring `fetchLiveChatPage(videoId:)`: extracts the replay
+    /// token from `/next`, then requests the first replay page. Returns `nil`
+    /// when the video has no chat replay.
+    public func fetchLiveChatReplayPage(videoId: String) async throws -> LiveChatPage? {
+        guard let token = try await fetchLiveChatReplayContinuation(videoId: videoId) else { return nil }
+        return try await fetchLiveChatReplayPage(continuation: token)
+    }
+
+    /// Like `parseLiveChatContinuation`, but also reports the renderer's
+    /// `isReplay` flag (absent/false for live chat). Preference order mirrors
+    /// `parseLiveChatContinuation`: any `liveChatRenderer` token first, then
+    /// the live-chat engagement panel. Never returns a comments token.
+    func parseLiveChatContinuationInfo(from json: [String: Any]) -> LiveChatContinuationInfo? {
+        if let info = findLiveChatRendererInfo(in: json, depth: 0) {
+            return info
+        }
+        guard let panels = json["engagementPanels"] as? [[String: Any]] else { return nil }
+        for panel in panels {
+            guard let pslr = panel["engagementPanelSectionListRenderer"] as? [String: Any] else { continue }
+            guard isLiveChatPanel(pslr) else { continue }
+            let content = pslr["content"] ?? pslr
+            if let info = findLiveChatRendererInfo(in: content, depth: 0) { return info }
+            if let token = findLiveChatToken(in: content, depth: 0) {
+                return LiveChatContinuationInfo(token: token, isReplay: false)
+            }
+        }
+        return nil
+    }
+
+    /// Depth-limited mirror of `findLiveChatRendererToken` that keeps the
+    /// `isReplay` flag of the renderer the token was found in.
+    private func findLiveChatRendererInfo(in obj: Any, depth: Int) -> LiveChatContinuationInfo? {
+        guard depth < 30 else { return nil }
+        if let dict = obj as? [String: Any] {
+            if let renderer = dict["liveChatRenderer"] as? [String: Any],
+                let token = findLiveChatToken(in: renderer, depth: 0)
+            {
+                return LiveChatContinuationInfo(
+                    token: token, isReplay: (renderer["isReplay"] as? Bool) == true)
+            }
+            for value in dict.values {
+                if let info = findLiveChatRendererInfo(in: value, depth: depth + 1) { return info }
+            }
+        } else if let array = obj as? [Any] {
+            for item in array {
+                if let info = findLiveChatRendererInfo(in: item, depth: depth + 1) { return info }
+            }
+        }
+        return nil
+    }
+
     // MARK: - Live chat send (W12 verified shape)
     //
     // Evidence (public sources, checked 2026-12-19):
@@ -339,6 +467,10 @@ extension InnerTubeAPI {
         parseLiveChatContinuation(from: json)
     }
 
+    func parseLiveChatContinuationInfoForTesting(_ json: [String: Any]) -> LiveChatContinuationInfo? {
+        parseLiveChatContinuationInfo(from: json)
+    }
+
     func parseLiveChatSendParamsForTesting(_ json: [String: Any]) -> String? {
         parseLiveChatSendParams(from: json)
     }
@@ -533,9 +665,13 @@ extension InnerTubeAPI {
     }
 
     private func directContinuationToken(in dict: [String: Any]) -> String? {
+        // `liveChatReplayContinuationData` is the replay-page next token
+        // (YouTube.js `LiveChatContinuation` replay branch; W17 evidence
+        // above). Listed last so live shapes keep their existing precedence.
         for key in [
             "reloadContinuationData", "invalidationContinuationData",
             "timedContinuationData", "nextContinuationData",
+            "liveChatReplayContinuationData",
         ] {
             if let token = (dict[key] as? [String: Any])?["continuation"] as? String, !token.isEmpty {
                 return token
@@ -642,8 +778,45 @@ extension InnerTubeAPI {
     }
 
     private func parseLiveChatAction(_ action: [String: Any]) -> [LiveChatMessage] {
+        // Replay pages wrap each item as
+        // `replayChatItemAction {actions: [addChatItemAction…], videoOffsetTimeMsec}`
+        // (W17 evidence above). Unwrap and stamp the video offset; the nested
+        // actions parse through the unchanged live path below.
+        if let replay = action["replayChatItemAction"] as? [String: Any] {
+            var messages: [LiveChatMessage] = []
+            if let nested = replay["actions"] as? [[String: Any]] {
+                for subAction in nested {
+                    messages.append(contentsOf: parseLiveChatAction(subAction))
+                }
+            }
+            guard let offsetMs = parseReplayVideoOffsetMs(replay["videoOffsetTimeMsec"]) else {
+                return messages
+            }
+            return messages.map { $0.withVideoOffsetMs(offsetMs) }
+        }
         let item = (action["addChatItemAction"] as? [String: Any])?["item"] ?? action
         return parseMessageRenderers(in: item, depth: 0)
+    }
+
+    /// `videoOffsetTimeMsec` is a milliseconds-since-video-start string in
+    /// replay responses; accepts numbers defensively. `nil` when absent or
+    /// not a finite non-negative value.
+    private func parseReplayVideoOffsetMs(_ raw: Any?) -> Int? {
+        guard let raw else { return nil }
+        let value: Double?
+        if let string = raw as? String {
+            value = Double(string.trimmingCharacters(in: .whitespacesAndNewlines))
+        } else if let number = raw as? NSNumber {
+            value = number.doubleValue
+        } else if let double = raw as? Double {
+            value = double
+        } else if let int = raw as? Int {
+            value = Double(int)
+        } else {
+            value = nil
+        }
+        guard let value, value.isFinite, value >= 0 else { return nil }
+        return Int(value.rounded())
     }
 
     /// Depth-limited search for `liveChatTextMessageRenderer` /
