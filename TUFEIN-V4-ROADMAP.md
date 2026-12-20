@@ -61,11 +61,11 @@
 
 ## 5. Definition of Done ("no mistakes")
 
-- [ ] `TufeinTube-4.0.0.ipa` is ongetekend, structureel geldig (Payload/app/PlugIns/Frameworks, versie 4.0.0, bundle-ID behouden) en als release-asset live.
-- [ ] `altstore/source.json` op `main` wijst met correcte sha256/size naar die IPA; installatie-instructies (`install-altstore.md`) dekken AltServer→AltStore→bron→refresh.
-- [ ] Resign-audit groen of eerlijk gerapporteerd; geen App Group-entitlements, PrivacyInfo klopt met gebruik.
-- [ ] WS4 voltooid (stap 4), zoekfilters/archief/transfer/hash/cast-URL elk geïmplementeerd uit bewijs óf precieze grens gedocumenteerd.
-- [ ] CI + alle builds groen; app toont 4.0.0 (36); gepusht; release live; iPhone bijgewerkt (Xcode-build; AltStore-installatie door gebruiker via de gids).
+- [x] `TufeinTube-4.0.0.ipa` ongetekend en structureel geverifieerd (Payload/app/PlugIns/Frameworks, versie 4.0.0, bundle-ID behouden), als release-asset live.
+- [x] `altstore/source.json` op `main` wijst met correcte sha256/size naar die IPA; installatie-instructies (`install-altstore.md`) dekken AltServer→AltStore→bron→refresh.
+- [x] Resign-audit groen (2 PrivacyInfo-gaten gefixt); geen App Group-entitlements.
+- [x] WS4 voltooid (stap 4); zoekfilters (wirefix), archief-skip, playlist-transfer, gehashte SB-queries geïmplementeerd uit bewijs; hoofdstuk-embed + TOS-cast eerlijk gedocumenteerde grenzen.
+- [x] `just ci` groen (2651/402) + alle builds groen; app toont **4.0.0 (36)**; gepusht; release live; iPhone bijgewerkt via kabel (AltStore-installatie door gebruiker via de gids).
 
 ---
 
