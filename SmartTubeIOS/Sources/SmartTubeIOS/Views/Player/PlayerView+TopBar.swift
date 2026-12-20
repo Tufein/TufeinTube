@@ -251,6 +251,16 @@ extension PlayerControlsOverlay {
             ForEach(playerButtonLayout.visibleButtons(in: .topBar), id: \.self) { button in
                 topBarButton(button)
             }
+            #if os(iOS)
+            // V3 cast-send: Chromecast button next to the PiP / AirPlay /
+            // More cluster. iOS-only (the Cast SDK ships no macOS/tvOS
+            // slices); it also hides itself whenever CastController
+            // reports unavailable, so it can never render as a dead
+            // action. AirPlay above is untouched and independent.
+            CastButtonView(iconSize: barIconGlyphSize * controlScale) {
+                castPendingMedia
+            }
+            #endif
             #endif
         }
         .padding(.horizontal, 20)
@@ -266,6 +276,37 @@ extension PlayerControlsOverlay {
     /// so changes made in Settings re-render the player controls.
     var playerButtonLayout: PlayerButtonLayout {
         PlayerButtonLayoutStore.shared.layout
+    }
+
+    /// V3 cast-send: the media handed to a Cast receiver from the
+    /// AVPlayer path, resolved at picker-selection time (not when
+    /// the controls render, so the playhead position is current).
+    /// Prefers the current item's asset URL — converted from the
+    /// phone-only `ytwebhls://` proxy scheme back to https by
+    /// `CastMediaURLPolicy` — and falls back to the WKWebView-HLS
+    /// master URL / InnerTube HLS URL when the asset URL is not
+    /// receiver-fetchable. Nil while nothing castable is loaded.
+    var castPendingMedia: CastPendingMedia? {
+        // `wkHLSMasterURL` only exists where WebKit does (not tvOS);
+        // the cast button itself is iOS-only, this just keeps tvOS
+        // compiling.
+        #if canImport(WebKit)
+        let webHLSURL = vm.wkHLSMasterURL
+        #else
+        let webHLSURL: URL? = nil
+        #endif
+        guard
+            let url = CastMediaURLPolicy.castableURL(
+                assetURL: (vm.player.currentItem?.asset as? AVURLAsset)?.url,
+                webHLSURL: webHLSURL,
+                hlsURL: vm.playerInfo?.hlsURL)
+        else { return nil }
+        return CastPendingMedia(
+            url: url,
+            title: vm.playerInfo?.video.title ?? video.title,
+            subtitle: vm.playerInfo?.video.channelTitle ?? video.channelTitle,
+            thumbnailURL: video.thumbnailURL,
+            startPosition: vm.currentTime)
     }
 
     /// One iOS/macOS top-bar cluster button (W12). Each case is today's
@@ -351,6 +392,244 @@ extension PlayerControlsOverlay {
         }
     }
 }
+
+// MARK: - Chromecast button + device picker (V3 cast-send)
+//
+// SF Symbol note: `AppSymbol` has no cast/airplay entry and that
+// file is out of this task's scope, so the symbol names below are
+// literals flagged for central registration: "airplayvideo"
+// (idle) / "airplayvideo.circle.fill" (casting). Same for the
+// accessibility identifiers ("player.castButton", "cast.device.…",
+// …) — literals pending `AccessibilityID` registration by the
+// integrator, never invented IDs in the catalog.
+#if os(iOS)
+private struct CastButtonView: View {
+    let iconSize: CGFloat
+    let mediaProvider: @MainActor () -> CastPendingMedia?
+
+    @State private var castController = CastController.shared
+    @State private var showDevicePicker = false
+
+    var body: some View {
+        if castController.isAvailable {
+            Button {
+                showDevicePicker = true
+            } label: {
+                Image(
+                    systemName: castController.state.isActiveSession
+                        ? "airplayvideo.circle.fill" : "airplayvideo"
+                )
+                .font(.system(size: iconSize))
+                .foregroundStyle(DesignTokens.Overlay.onMediaText)
+                .padding(8)
+                .background(DesignTokens.Overlay.mediaScrim(opacity: 0.4))
+                .clipShape(Circle())
+                .frame(
+                    minWidth: DesignTokens.Layout.minTapTarget,
+                    minHeight: DesignTokens.Layout.minTapTarget
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cast")
+            .accessibilityValue(
+                castController.state.isActiveSession ? Text("Casting") : Text("Not casting")
+            )
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("player.castButton")
+            .sheet(isPresented: $showDevicePicker) {
+                CastDevicePickerView(controller: castController, mediaProvider: mediaProvider)
+            }
+        } else {
+            EmptyView()
+        }
+    }
+}
+
+/// Device picker + remote session controls, presented as a sheet
+/// from the cast button. Discovery starts when the sheet appears
+/// (not at app launch) and the session controls appear as soon as
+/// a session is connecting/connected.
+private struct CastDevicePickerView: View {
+    let controller: CastController
+    let mediaProvider: @MainActor () -> CastPendingMedia?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var seekPosition: Double = 0
+    @State private var isSeeking = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Chromecast")
+                    .font(DesignTokens.Typography.headline)
+                Spacer()
+                Button("Done") { dismiss() }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            Divider()
+            List {
+                if controller.state.isActiveSession {
+                    sessionSection
+                } else {
+                    if case .failed(let message) = controller.state {
+                        Section {
+                            Label(message, systemImage: AppSymbol.warning)
+                                // swiftlint:disable:next raw_accessibility_identifier
+                                .accessibilityIdentifier("cast.errorLabel")
+                        }
+                    }
+                    devicesSection
+                }
+            }
+            .listStyle(.insetGrouped)
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear {
+            controller.startDiscovery()
+            seekPosition = controller.remotePosition
+        }
+        .onChange(of: controller.remotePosition) { _, newPosition in
+            if !isSeeking { seekPosition = newPosition }
+        }
+    }
+
+    @ViewBuilder
+    private var devicesSection: some View {
+        Section {
+            if controller.devices.isEmpty {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Looking for devices…")
+                }
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("cast.searchingRow")
+                Text("Make sure your Chromecast is on the same Wi-Fi network as this device.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(controller.devices) { device in
+                    Button {
+                        cast(to: device)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: AppSymbol.tvPlay)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(device.displayName)
+                                if let modelName = device.modelName, !modelName.isEmpty {
+                                    Text(modelName)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                    }
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("cast.device.\(device.id)")
+                }
+            }
+            if mediaProvider() == nil {
+                Text("This video has no castable stream yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("cast.noMediaLabel")
+            }
+        } header: {
+            Text("Devices")
+        }
+        .disabled(mediaProvider() == nil)
+    }
+
+    @ViewBuilder
+    private var sessionSection: some View {
+        Section {
+            if let device = controller.activeDevice {
+                Label(device.displayName, systemImage: "airplayvideo")
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("cast.sessionDeviceLabel")
+            }
+            if case .connecting = controller.state {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Connecting…")
+                }
+            } else {
+                Button {
+                    if controller.isRemotePlaying {
+                        controller.pause()
+                    } else {
+                        controller.play()
+                    }
+                } label: {
+                    Label(
+                        controller.isRemotePlaying ? "Pause" : "Play",
+                        systemImage: controller.isRemotePlaying ? "pause.fill" : "play.fill")
+                }
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("cast.playPauseButton")
+                if controller.remoteDuration > 0 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Slider(
+                            value: $seekPosition,
+                            in: 0...controller.remoteDuration,
+                            onEditingChanged: { editing in
+                                isSeeking = editing
+                                if !editing {
+                                    controller.seek(to: seekPosition)
+                                }
+                            }
+                        )
+                        // swiftlint:disable:next raw_accessibility_identifier
+                        .accessibilityIdentifier("cast.seekSlider")
+                        Text(seekTimeLabel(seekPosition))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Button(role: .destructive) {
+                    controller.stopPlayback()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                }
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("cast.stopButton")
+            }
+            Button(role: .destructive) {
+                controller.disconnect()
+                dismiss()
+            } label: {
+                Label("Stop Casting", systemImage: "airplayvideo")
+            }
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("cast.disconnectButton")
+        } header: {
+            Text("Now casting")
+        }
+    }
+
+    private func cast(to device: CastDeviceInfo) {
+        if let media = mediaProvider() {
+            controller.castCurrent(media)
+        }
+        controller.connect(to: device)
+        dismiss()
+    }
+
+    private func seekTimeLabel(_ position: Double) -> String {
+        let total = Int(position.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+}
+#endif
 
 #if os(iOS)
 extension PlayerView {

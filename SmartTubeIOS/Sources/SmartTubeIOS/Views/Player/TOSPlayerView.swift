@@ -1266,6 +1266,14 @@ public struct TOSPlayerView: View {
                     )
                     .accessibilityLabel("AirPlay")
 
+                // V3 cast-send: deliberately no Chromecast button in this
+                // row. The TOS embed plays a blob:/MSE stream inside
+                // WKWebView and TOSPlayerViewModel stores no direct
+                // https stream URL a Cast receiver could fetch (see the
+                // header of Services/CastController.swift) — a button
+                // here could only fake casting. Revisit only if TOS
+                // gains a resolved HLS master URL cheaply.
+
                 // Landscape lock — lets the user force landscape playback without
                 // disabling their device's portrait orientation lock. Ported from
                 // PlayerView+ControlElements.swift (the old AVPlayer pipeline) —
