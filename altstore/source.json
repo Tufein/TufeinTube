@@ -1,0 +1,44 @@
+{
+  "name": "TufeinTube",
+  "subtitle": "Native YouTube client for iPhone and iPad, sideloaded via AltStore.",
+  "iconURL": "https://raw.githubusercontent.com/Tufein/TufeinTube/main/SmartTubeApp/SmartTubeApp/Assets.xcassets/AppIcon-Midnight.appiconset/icon-1024.png",
+  "website": "https://github.com/Tufein/TufeinTube",
+  "tintColor": "#5EEBD4",
+  "apps": [
+    {
+      "name": "TufeinTube",
+      "bundleIdentifier": "com.tufein.tube.app",
+      "developerName": "Tufein",
+      "subtitle": "A native YouTube client for iPhone and iPad.",
+      "localizedDescription": "TufeinTube is a native Swift/SwiftUI YouTube client for iPhone and iPad (iOS 17 and later), free software under the GPL-3.0 license. It is an independent project and is not affiliated with, endorsed by, or sponsored by YouTube or Google. Installed through AltStore with your own Apple ID; refresh the source in AltStore to receive updates.",
+      "iconURL": "https://raw.githubusercontent.com/Tufein/TufeinTube/main/SmartTubeApp/SmartTubeApp/Assets.xcassets/AppIcon-Midnight.appiconset/icon-1024.png",
+      "tintColor": "#5EEBD4",
+      "category": "entertainment",
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.app-sandbox",
+          "com.apple.security.network.client"
+        ],
+        "privacy": {
+          "NSFaceIDUsageDescription": "TufeinTube gebruikt Face ID om de app en instellingen te vergrendelen.",
+          "NSLocalNetworkUsageDescription": "SmartTube uses your local network to find AirPlay and Chromecast devices for casting videos to your TV.",
+          "NSMicrophoneUsageDescription": "TufeinTube uses the microphone so you can dictate a search query instead of typing.",
+          "NSPhotoLibraryAddUsageDescription": "SmartTube needs access to save downloaded videos to your Photos library.",
+          "NSSpeechRecognitionUsageDescription": "TufeinTube uses speech recognition to turn your voice into a search query. Where supported, recognition happens on your device."
+        }
+      },
+      "versions": [
+        {
+          "version": "4.0.0",
+          "buildVersion": "36",
+          "date": "2026-12-20T00:00:00+00:00",
+          "localizedDescription": "PLACEHOLDER TEMPLATE: regenerate altstore/source.json from the real v4.0.0 IPA at release time (commands in the header of scripts/generate_altstore_source.py) before announcing this source. The sha256 (64 zeroes) and size (0) below are placeholders, not a real IPA.",
+          "downloadURL": "https://github.com/Tufein/TufeinTube/releases/download/v4.0.0/TufeinTube-4.0.0.ipa",
+          "size": 0,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "minOSVersion": "17.0"
+        }
+      ]
+    }
+  ]
+}
