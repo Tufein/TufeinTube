@@ -85,8 +85,10 @@ not on the App Store or TestFlight.
   setting respected
 - Screenshot action in both players (TOS and AVPlayer more menus): saves the
   current frame to Photos while playback continues uninterrupted
-- Chromecast casting (where supported): cast the current video from the player to a
-  Google Cast device on the same network and control/stop the session from the phone
+- Chromecast casting (AVPlayer; TOS where a stream URL is available): cast the current
+  video from the player to a Google Cast device on the same network and control/stop
+  the session from the phone; where the TOS embed exposes no directly fetchable
+  stream URL, no cast button is shown there rather than a dead one
 
 ### Content & feeds
 - Home, Subscriptions, Shorts, History, Search, Playlists, Library, and channel pages
@@ -153,8 +155,9 @@ not on the App Store or TestFlight.
   are off by default**.
 
 ### Integrations
-- Chromecast casting (where supported): discover a Google Cast device on the same
-  network, cast the current AVPlayer playback, and stop/return from the phone
+- Chromecast casting (AVPlayer; TOS where a stream URL is available): discover a
+  Google Cast device on the same network, cast the current playback, and
+  stop/return from the phone
 - Safari Web Extension and Share Extension
 - Optional iCloud sync (off by default; requires iCloud capability configuration and a
   paid developer account)
@@ -166,12 +169,28 @@ not on the App Store or TestFlight.
   before downloading; cancelling starts nothing), play from Library → Downloads,
   and swipe to delete, with a download queue: pause/resume/retry per download (honest
   Range resume only when the server advertised it, otherwise a visible fresh
-  restart) and a max-concurrent setting (default 2, FIFO waiting queue); audio
+  restart) and a max-concurrent setting (default 2, FIFO waiting queue); playlist
+  and queue downloads skip videos already in the download archive instead of
+  downloading them again, and chapter metadata is embedded in downloads where
+  the file format supports it; audio
   downloads carry embedded title/channel/artwork metadata, and a Save Thumbnail
   action saves the video thumbnail. This is
   a personal Xcode / Personal Team build, not an App Store build: only download
   content you have the rights or permission for, and
   you are responsible for how you use the feature.
+
+#### Installing via AltStore
+
+Releases publish an unsigned IPA plus an AltStore source
+(`altstore/source.json`): add the source in AltStore — copy its exact URL
+from the release page (the raw file on `main` is
+`https://raw.githubusercontent.com/Tufein/TufeinTube/main/altstore/source.json`)
+— and AltStore signs and installs the app with your own Apple ID on your
+device. Personal Team certificates expire after 7 days; AltStore
+auto-refreshes while your device and the Mac running AltServer share a
+Wi-Fi network, and manual refresh is always available. Full step-by-step
+guide (AltServer → AltStore app → source → refresh → updates):
+[`docs/how-to/install-altstore.md`](docs/how-to/install-altstore.md).
 
 ### Known limitations
 - **TOS embed limits:** YouTube's IFrame player controls quality/ABR, native
@@ -188,6 +207,11 @@ not on the App Store or TestFlight.
 - **App Group:** entitlements stay off for Personal Team signing; widgets use their
   empty/deep-link fallback and Share/Siri use URL handoff when the shared container is
   unavailable.
+- **AltStore 7-day refresh:** an AltStore/Xcode Personal Team certificate expires
+  after 7 days and the app then refuses to launch until it is refreshed via
+  AltStore/AltServer on the same Wi-Fi (or USB); refreshing reinstalls over the
+  existing app and keeps its data (see
+  [`docs/how-to/install-altstore.md`](docs/how-to/install-altstore.md)).
 - **Version:** project settings carry `MARKETING_VERSION = 1.2.2` / build 25
   (bumped from upstream `5.6`/`24`); further bumps are maintainer steps in Xcode UI (see
   [`docs/how-to/release.md`](docs/how-to/release.md)).

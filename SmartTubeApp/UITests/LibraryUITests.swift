@@ -890,4 +890,72 @@ final class LibraryUITests: XCTestCase {
             "Save Queue as Playlist entry must exist in Queue Management when the queue is non-empty")
         dismissQueueManagementSheetIfPresent()
     }
+
+    // MARK: - V4 playlist transfer entry presence (playlist-transfer)
+
+    /// V4 (TUFEIN-V4-ROADMAP §2, sibling `playlist-transfer`): the
+    /// Playlists segment offers playlist export/import (M3U/text URL
+    /// lists).
+    ///
+    /// Deterministic slice only: existence of an export/import entry
+    /// button in the segment reached via the existing
+    /// `openPlaylistsSegment()` navigation (the same doctrine as
+    /// testSubscriptionImportEntryPointExistsInSubscriptions above).
+    /// Probed by button label ("export"/"import"/"transfer") with an
+    /// identifier fallback, because the sibling's final wording/
+    /// identifier is not centralised yet — the integrator registers
+    /// AccessibilityIDs centrally after the merge, and this file must
+    /// not invent one. Restricting to buttons keeps video/playlist
+    /// titles in the feed (which may contain those words) from
+    /// satisfying the probe accidentally. The entry is never tapped:
+    /// export opens the share sheet and import the system document
+    /// picker with a real file, neither of which is deterministic in
+    /// this shared launch, and the M3U/text round-trip itself is
+    /// device-smoke §13d, not a UITest assert.
+    ///
+    /// Sibling-dependence: if no transfer entry is reachable at the
+    /// segment level on this build (sibling not landed yet, or the
+    /// entry lives in a per-playlist action menu that needs a selected
+    /// playlist card — guest/account state dependent — rather than in
+    /// the segment itself), SKIP with that rationale instead of failing
+    /// on UI that has not landed. No fixed sleeps — existence waits only.
+    func testPlaylistTransferEntryExistsInPlaylistsSegment() throws {
+        try openPlaylistsSegment()
+        var entry = app.buttons.matching(
+            NSPredicate(
+                format:
+                    "label CONTAINS[c] 'export' OR label CONTAINS[c] 'import' OR label CONTAINS[c] 'transfer' "
+                    + "OR identifier CONTAINS[c] 'transfer' OR identifier CONTAINS[c] 'm3u' "
+                    + "OR identifier CONTAINS[c] 'playlistExport' OR identifier CONTAINS[c] 'playlistImport'")
+        )
+        .firstMatch
+        if !entry.waitForExistence(timeout: 3) {
+            entry =
+                app.descendants(matching: .any)
+                .matching(
+                    NSPredicate(
+                        format:
+                            "identifier CONTAINS[c] 'transfer' OR identifier CONTAINS[c] 'm3u' "
+                            + "OR identifier CONTAINS[c] 'playlistExport' OR identifier CONTAINS[c] 'playlistImport'")
+                )
+                .firstMatch
+        }
+        guard entry.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "No playlist transfer entry point found in Library Playlists "
+                    + "(button label containing 'export'/'import'/'transfer' or identifier "
+                    + "containing 'transfer'/'m3u') — depends on sibling playlist-transfer "
+                    + "landing a reachable entry point (possibly in a per-playlist action "
+                    + "menu needing a selected playlist); the export/import round-trip is "
+                    + "device-smoke §13d",
+                in: app)
+        }
+        if !entry.isHittable {
+            let scrollView = app.scrollViews.firstMatch
+            UITestHelpers.scrollUntilVisible(entry, in: scrollView)
+        }
+        XCTAssertTrue(
+            entry.exists,
+            "Playlist transfer (export/import) entry point must exist in Library Playlists")
+    }
 }

@@ -1,6 +1,6 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0 + W17)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0 + W17 + V4.0)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -26,6 +26,14 @@ For a build claiming W17, also run §12 below; on older builds mark §12 N-A
 either may legitimately stop at its documented boundary on this build —
 and WS4 step 3 (§12g) is internal/regression-only: read those before
 judging an absence there.
+For a build claiming V4.0, also run §13 below; on older builds mark §13 N-A
+("not in this build") rather than failing it. Inside §13, cast (§13b) and
+chapters (§13f) are conditional on the button/embedding existing on this
+build, search filters (§13c) may legitimately stop at a documented
+boundary, and WS4 step 4 (§13h) is internal/regression-only — read those
+before judging an absence there. §13a follows
+[install-altstore.md](install-altstore.md) (AltStore install/refresh/update
+cannot be exercised in the Simulator at all).
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
 you saw, video id, account state). Copy the template at the bottom into the
@@ -1294,6 +1302,291 @@ WS4 step 3 (internal — regression only):
   AVPlayer (each path reached, or its N-A reason recorded), the swipe-down
   fallback behaves as in §2, and no user-visible change is observed.
 
+## 13. V4.0 additions — AltStore install/refresh/update, cast on a real Chromecast, conditional search filters, playlist transfer, download archive skip, conditional chapters, SponsorBlock submission regression, WS4 step 4 — on device only
+
+Run this section only on a build that claims to include V4.0. Record the app
+version/build from *Before you start*, the install source (Xcode Personal
+Team vs AltStore source — §13a only makes sense for the latter), and the
+account/network state for the whole section. Conditional items carry their
+own honest N-A conditions, stated in place: (b) the TOS cast button and
+(f) embedded chapters may legitimately be absent on this build, (c) search
+filters may stop at a documented boundary, and (h) WS4 step 4 is internal
+with nothing new to tap. Absence on an older build is not a failure;
+absence on the V4.0 candidate build is — unless the sub-item states its
+own boundary below.
+
+AltStore install from source + refresh + update path:
+
+- [ ] **(a) Install TufeinTube from the AltStore source, refresh its
+      certificate, and update over the existing install:** follow
+      [install-altstore.md](install-altstore.md) end to end on this device.
+      Record: Mac/AltServer state (same Wi-Fi or USB, note which), AltStore
+      version if shown, the exact source URL you pasted (copied from the
+      release page — the raw `altstore/source.json` URL on `main`), and the
+      TufeinTube version AltStore lists for the source. Install TufeinTube
+      from that source (expected: AltStore downloads the unsigned IPA,
+      signs it with your Apple ID via AltServer, installs it; trust the
+      Developer App profile under Settings → General → VPN & Device
+      Management if iOS asks). Launch TufeinTube cold (force-quit first):
+      expected: the app opens, Home loads, and the version shown in
+      About/Diagnostics matches the source/release listing — record both
+      strings. **Data-preservation variant (only if this device already had
+      TufeinTube installed under the same bundle ID, e.g. an Xcode build):**
+      note one observable datum before installing (a history entry, a
+      setting, a download row) and confirm it is still there after the
+      AltStore install — installing over the same bundle ID updates in
+      place; record the datum you checked. **Certificate refresh:** in
+      AltStore → My Apps, record the certificate/expiry date shown for
+      TufeinTube, then run a manual refresh (Refresh All / the app’s refresh
+      control) with the Mac reachable (same Wi-Fi, VPN off, or USB):
+      expected: refresh completes and the app still launches afterwards;
+      note the new expiry date shown. Do **not** wait out the
+      real 7-day expiry for this pass — record “expiry observed via refresh
+      only” if you did not let it lapse. Note whether AltStore background
+      refresh is on for this install (and, honestly, that automatic refresh
+      can only be proven by watching it happen near expiry — its setting
+      state is the record here, not a forced wait). **Update path:** refresh
+      the source list in AltStore and compare the source version with the
+      installed version. If the source advertises a newer version: tap the
+      update affordance AltStore shows — expected: it downloads, re-signs
+      and installs **over** the existing app, the app relaunches on the new
+      version, and your pre-install datum (if you recorded one) is still
+      present. If no newer version is published yet, mark the update leg
+      N-A with “no newer source version published at smoke time” plus the
+      two version strings compared — that is honest, a faked update claim
+      is not.
+- Pass when: the app installs from the source with your Apple ID, launches
+  cold on the advertised version (existing same-bundle-ID data kept where
+  checked), a manual certificate refresh completes and the app still
+  launches, and the update path either updates over the install cleanly or
+  is recorded N-A above with both version strings.
+
+Cast on a real Chromecast (AVPlayer; TOS only if a cast button is present):
+
+- [ ] **(b) Cast to a real Chromecast — AVPlayer necessarily, TOS
+      conditionally:** put the phone and a Chromecast on the **same
+      Wi-Fi/network** (note the device name and network; turn a VPN off for
+      this step, since VPNs commonly break local discovery). Allow the
+      Local Network permission prompt if iOS shows one.
+      **AVPlayer (cross-reference §11a if you cast successfully there this
+      run, else do it here):** open a video on the AVPlayer path (note how
+      you reached it, the video id and account state), tap the cast button
+      (`player.castButton` in the top bar — note the exact place/label):
+      expected: a device list showing that Chromecast by name; select it —
+      playback moves to the TV, the phone shows the casting state, and
+      play/pause/seek from the phone control the TV playback. Stop/return
+      cast from the phone: playback comes back locally (or stops cleanly,
+      per this build — record which), no duplicate audio, no orphaned TV
+      session. **TOS:** open a video on the TOS player and look for a cast
+      button in its top bar (note exactly where you looked). **Only if a
+      TOS cast button is present on this build:** tap it and repeat the same
+      cast → control → stop cycle against the same Chromecast, recording
+      the video id and what stream the TV actually played. **If no TOS cast
+      button is present:** mark the TOS leg N-A with “no TOS cast button on
+      this build — documented boundary (no directly fetchable stream URL
+      exposed)” and say where you looked; a missing TOS button alone is not
+      a Fail of this pass (there must be no fake button standing in for
+      it), while a visible TOS cast button that opens nothing or discovers
+      nothing in range *is* a Fail. **Honest N-A for both paths:** no
+      Chromecast on the network / honestly empty discovery list → N-A with
+      “no Chromecast on network”, never a pass claim for casting.
+- Pass when: AVPlayer casts to the real device and stops cleanly (or the
+  honest no-device N-A is recorded), and the TOS leg either casts the same
+  way **or** its absence is recorded N-A above with the places looked and
+  no dead button shown.
+
+Search filters (conditional — only if present on this build):
+
+- [ ] **(c) Duration / upload-date filters narrow the results:** first
+      establish whether this build offers search filters at all: open
+      **Search**, submit a distinctive query the real way (type + return;
+      note the query), and look for a filter control this build offers
+      (note the exact label/place). **If present:** note every filter and
+      option offered (duration buckets, upload-date ranges — exact labels
+      as shown), then apply each kind separately: a duration filter
+      (e.g. “long”) must visibly narrow the list to videos matching it
+      (spot-check durations where shown), an upload-date filter must
+      narrow to that window (spot-check relative dates where shown); a
+      no-match combination must show an honest empty state, not a frozen
+      list. Clear/reset the filters: the unfiltered results for the same
+      query return. Only combine filters if this build offers combining —
+      note what it offered. **If absent on this build:** mark N-A with
+      “search filters not in this build — documented boundary” and list
+      exactly where you looked (Search with a submitted query, filter
+      controls/menus on the results surface, account state) — that is the
+      honest outcome while no verified filter form ships, the release
+      notes carry the status, and the absence alone is not a Fail of this
+      smoke pass. A visible filter control that changes nothing *is* a
+      Fail — a fake filter is worse than none.
+- Pass when: either each offered filter genuinely narrows (and clearing
+  restores) the same query’s results with an honest empty state on
+  no-match — or the absence is recorded N-A above with the places looked
+  and no inert filter control is shown.
+
+Playlist transfer (M3U/text export + import round-trip):
+
+- [ ] **(d) Export a playlist and re-import the exported file:** prepare
+      the source material *before* the session: a playlist with at least
+      three known videos in a known order (note the video ids and the
+      surface — guest-local playlist and/or account playlist; record which
+      you used and the account state). Find the transfer entry points this
+      build offers for that playlist (note the exact labels/places — e.g.
+      an export action on the playlist/Library surface and an import
+      action in the Playlists section). **Export as M3U** (note the exact
+      label): save via the share sheet/file exporter, then open the file
+      outside the app: expected: a valid M3U text file — `#EXTM3U` header
+      plus one entry per video, in playlist order, each entry carrying
+      that video’s URL (and title metadata where this build writes it;
+      record exactly what a typical entry line looks like). **Export as
+      text URL list** likewise: one video URL per line, same count and
+      order, nothing else (no tokens/cookies/headers in either file).
+      **Round-trip:** import one of the exported files back through this
+      build’s import action (note its label/place; pick the file, confirm
+      any preview this build shows): expected — the imported playlist/list
+      contains **exactly** the exported videos, each once, in the exported
+      order (compare against your prepared ids; a re-imported copy with a
+      build-chosen name is fine — note the name). Importing the same file
+      a second time, if the build lets you, must not silently corrupt the
+      first import — record what it did (duplicate playlist vs honest
+      dedupe message). **Honest failure:** import a malformed/wrong-type
+      file: expected a readable error, existing playlists unchanged, no
+      crash, and unresolvable lines reported rather than silently dropped
+      where the build parses line-by-line. **If no transfer entry points
+      exist on this build:** mark N-A with “playlist transfer not in this
+      build” and list where you looked (playlist actions/menu, Library →
+      Playlists, account state) — the integrator records the
+      shipped/blocked status; on a build claiming this feature that
+      absence is a failure of this item.
+- Pass when: both exports save cleanly and open outside the app with the
+  right count/order, a re-import of an exported file lands exactly the
+  same videos in the same order, malformed input fails honestly without
+  touching existing playlists, and neither file contains credentials.
+
+Download archive — skip already-downloaded in playlist downloads:
+
+- [ ] **(e) Playlist/queue download skips videos already in the archive:**
+      prerequisite: Downloads compiled in as in §8 (personal build; only
+      download content you have the rights/permission to test with — note
+      the video ids). Pick a playlist (or queue source this build offers
+      for bulk download; note which) containing at least three downloadable
+      videos. Download two of them individually first (or run the bulk
+      download once and note the state), confirming both rows are present
+      in **Library → Downloads**. Then run the playlist/queue bulk download
+      for the whole source. Expected: the two already-downloaded videos are
+      **skipped** — no duplicate rows appear for them in Downloads (count
+      grows only by the not-yet-downloaded videos), the remaining video(s)
+      download and play from Downloads, and the progress/status the build
+      shows distinguishes “skipped (already downloaded)” from “downloaded”
+      if it reports per-item states (record the exact wording/states you
+      saw; an honest generic completion with the correct final count is
+      acceptable, a duplicate row is not). Logs: filter for `[download]`
+      around the bulk run and copy any skip/already-downloaded line into
+      your notes if this build logs one. **If this build has no archive
+      skip:** record exactly what happened instead (e.g. duplicate rows
+      created) — on a build claiming this feature that observation is a
+      Fail for this item; if the feature did not ship, the release notes
+      carry that boundary and the duplicates are the evidence. Finish by
+      deleting any duplicate test rows you created so the archive is left
+      as you found it, and note that you did.
+- Pass when: re-running a playlist/queue download creates no duplicate
+  rows for already-downloaded videos (only genuinely new videos are
+  added and play), with the skip behaviour (wording/log line if any)
+  recorded — or the duplicate-creating behaviour is recorded exactly as
+  this item’s failure evidence.
+
+Downloaded chapters in Files / third-party players (conditional):
+
+- [ ] **(f) Chapters visible in the downloaded file where supported:**
+      prerequisite: Downloads compiled in as in §8, and a downloadable
+      video **known to have chapters** (note the video id and the chapter
+      titles/times as the watch page shows them). Download it (note the
+      format you picked if §12a’s picker was used). Locate the downloaded
+      file and open it **outside the app**: Files quick-look first, then a
+      third-party player that supports embedded chapters if one is
+      available on this device (note the exact player(s) used). Expected,
+      **only where the container/player support embedded chapters:**
+      chapter markers/titles appear in that player and seeking to a chapter
+      lands at the right moment. **Honest boundary case:** if neither
+      player shows chapters, try the second player before concluding;
+      then record “no embedded chapters observed in <players> — documented
+      boundary” and what the file does carry instead (title/metadata as in
+      §11d, sidecar subtitles or none). A player ignoring chapters alone
+      is not a Fail of embedding — but do not record “chapters embedded”
+      unless a single downloaded file, opened in a player with no access
+      to any sidecar, actually shows chapter navigation. If this build
+      does not embed chapters at all, that absence (with both players
+      named) is the expected N-A/pass wording for this item, matching the
+      §11d subtitle-boundary precedent.
+- Pass when: either the downloaded file shows working chapters in a
+  supporting external player — or the absence is recorded exactly as
+  above (players tried, file opened standalone) with no embedded-chapters
+  claim made anywhere it was not observed.
+
+SponsorBlock submission regression + Service Health (privacy-hash change is internal):
+
+- [ ] **(g) Submit Segment still works; Service Health stays sane:** this
+      item is a **regression** pass over §11c/§9c for any internal
+      SponsorBlock query change on this build (e.g. hashed segment
+      queries) — that change has no new button or setting to tap, so
+      nothing new is looked for; what must still work is submitting and
+      skipping. **Submission (abbreviated §11c):** open a video you have
+      actually watched that genuinely contains a segment worth marking
+      (note the video id and segment; never submit test/fake segments).
+      In the player more menu’s Submit Segment sheet (TOS and, if this
+      build/device reaches it, AVPlayer — note paths tried), set in/out/
+      category, **cancel once** (expected: playback resumes, nothing
+      submitted), then submit the one genuine segment once and record the
+      exact success/error wording (a segment entering community review
+      rather than appearing instantly is normal — do not re-submit in a
+      loop). **Skip still honoured:** play a *different* video with a
+      known SponsorBlock segment and confirm the segment is skipped/
+      toasted per your SponsorBlock settings exactly as in §11/§9
+      behaviour (note the video id, category and what happened) — this is
+      the observable proof that segment lookup still answers after any
+      query-shape change. **Service Health:** open **Service Health** in
+      Diagnostics (note the place/label): expected: SponsorBlock shows a
+      healthy/no-data state for segment-less videos — **not** a
+      failure/404 (cross-reference §9c) — and no row reports a false
+      failure for an ordinary successful lookup this run; record the exact
+      SponsorBlock (and DeArrow, if shown on the same screen) status
+      wording. Genuine 5xx/timeout/DNS failures must still surface as
+      failures if one happens to occur — note it separately, do not
+      induce one.
+- Pass when: cancel submits nothing, one genuine submission (where
+  performed) gets an honest answer, a known segment still skips/toasts
+  per settings, and Service Health shows sane healthy/no-data wording
+  with no false SponsorBlock failure.
+
+WS4 step 4 (internal — regression only):
+
+- [ ] **(h) Playback still starts via all paths:** this step is an internal
+      playback-engine refactor (the last fallback path’s stream source
+      extracted, delegating where the previous code ran inline) with
+      **no new buttons, menus or behaviour** — there is nothing new to tap.
+      Run a short regression pass proving playback still **starts** through
+      every path reachable here, against your §2/§8/§9/§11/§12 results from
+      this same run: on TOS, play a normal video — it reaches
+      ready/playing, the playhead advances, and pause/resume, seek and
+      changing to another video all work; on Shorts, play one Short and
+      page once each way; if this build/device reaches AVPlayer, do the
+      same there (note how you got there); if a fallback attempt occurs
+      during this run (note the video id, path and the steps that led
+      there — never force one mid-test), it still reaches a
+      listenable/watchable state, or the same honest error as before this
+      step with a working retry. Quick swipe-down sanity (§2): a
+      past-threshold swipe-down still lands on the mini-player/pop-up
+      fallback with Home return on this device, with no frozen frame or
+      double audio. Compare against those earlier sections from this same
+      run: any *new* dead player, stuck buffering, lost fallback or error
+      banner where those steps passed is a Fail for this item — note the
+      video id, player path and steps, and copy any `[pip]`/playback error
+      line from the log. Note explicitly: "no user-visible change observed"
+      is the expected Pass wording for this item; this step cannot be
+      proven beyond regression.
+- Pass when: playback starts and behaves as before on TOS, Shorts and
+  AVPlayer (each path reached, or its N-A reason recorded), the swipe-down
+  fallback behaves as in §2, and no user-visible change is observed.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -1349,5 +1642,13 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 12e. Livechat replay (W17, conditional)   | Pass/Fail/N-A    | VOD ids tried, replay from beginning paged in order + clean end?, VOD playback unaffected?, live §2 unchanged? or N-A "documented boundary" |
 | 12f. AVPlayer ambient Fill (W17)          | Pass/Fail/N-A    | how AVPlayer reached, Fill blurred backdrop seen edge-to-edge?, Fit black again live (no ghosting)?, Fill persisted after relaunch?, TOS §9a unchanged? or N-A reason |
 | 12g. WS4 step 3 regression (W17, internal) | Pass/Fail/N-A    | playback starts via TOS/Shorts/AVPlayer (paths reached or N-A reasons)?, pause/seek/change-video?, swipe-down fallback as §2?, "no user-visible change observed"? |
+| 13a. AltStore install/refresh/update (V4)   | Pass/Fail/N-A    | source URL used (copied from release page)?, source version vs installed version shown?, data datum kept over same-bundle-ID install?, cert expiry date before/after manual refresh?, app launches after refresh?, update over existing installed cleanly or N-A "no newer source version published" + both versions? |
+| 13b. Chromecast cast real device (V4)       | Pass/Fail/N-A    | device/network?, AVPlayer cast start/stop clean?, TOS cast button present on this build? (if present: TOS cast cycle clean?; if absent: N-A "no TOS cast button on this build — documented boundary" + places looked) or N-A "no Chromecast on network" |
+| 13c. Search filters (V4, conditional)       | Pass/Fail/N-A    | filter control present on this build? labels/options offered?, each filter narrowed same query + clearing restored?, no-match honest empty? or N-A "search filters not in this build — documented boundary" + places looked |
+| 13d. Playlist transfer round-trip (V4)      | Pass/Fail/N-A    | surface (guest/account)?, export labels/places, M3U opened outside app (header/count/order)?, text list count/order?, re-import landed exact ids/order?, malformed file honest error?, file contents credential-free? or N-A "playlist transfer not in this build" + places looked |
+| 13e. Download archive skip (V4)             | Pass/Fail/N-A    | playlist/queue source used, already-downloaded ids, bulk run added only new videos (no duplicate rows)?, skip wording/`[download]` line if any?, duplicates recorded as Fail evidence if skip absent? |
+| 13f. Downloaded chapters (V4, conditional)  | Pass/Fail/N-A    | video id with chapters, format picked?, external player(s) used, chapters shown + seek lands right? or N-A "no embedded chapters observed in <players> — documented boundary" (single file opened standalone) |
+| 13g. SponsorBlock submit + Service Health (V4 regression) | Pass/Fail/N-A | TOS/AVPlayer?, video id + genuine segment, cancel submitted nothing?, submit answered?, known segment still skips/toasts per settings?, Service Health SponsorBlock healthy/no-data wording (no false failure/404)? |
+| 13h. WS4 step 4 regression (V4, internal)   | Pass/Fail/N-A    | playback starts via TOS/Shorts/AVPlayer (paths reached or N-A reasons)?, pause/seek/change-video?, swipe-down fallback as §2?, "no user-visible change observed"? |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>

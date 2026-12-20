@@ -1,5 +1,83 @@
 # TufeinTube — release notes
 
+## V4.0-ronde — Installeren via AltStore, playlist-overdracht en de resterende kloven (20 december 2026)
+
+- **Installeren via AltStore (hoofdlijn van deze ronde):** naast de
+  bron-zip publiceren we een **ongetekende IPA** als release-asset plus
+  een AltStore-bron (`altstore/source.json`, schema volgens de officiële
+  AltStore-documentatie). Je voegt de bron in AltStore toe met de ruwe
+  GitHub-URL van dat bestand op `main` — de exacte URL staat op de
+  releasepagina — waarna AltStore de IPA downloadt en met **je eigen
+  Apple-ID op je eigen toestel** opnieuw tekent en installeert; een
+  geldige ontwikkelaarssignatuur in de IPA is daarvoor niet nodig en zit
+  er bewust niet in. De volledige gebruikersgids (AltServer op je Mac →
+  AltStore-app → bron toevoegen → installeren) staat in
+  [`docs/how-to/install-altstore.md`](docs/how-to/install-altstore.md).
+  Persoonlijke-team-certificaten verlopen na **7 dagen**: AltStore ververst
+  automatisch zolang telefoon en AltServer-computer op hetzelfde Wi-Fi
+  bereikbaar zijn, en handmatig verversen blijft altijd kunnen; bij een
+  verlopen certificaat start de app pas weer na zo'n verversing, waarbij
+  het her-installeren over de bestaande app (zelfde bundle-ID) je gegevens
+  behoudt. Updates lopen via de bron: zodra de bron een nieuwere versie
+  aankondigt, werkt AltStore de app in één tik bij over de bestaande
+  installatie.
+- **Playlists overdragen als M3U/tekst:** playlists exporteren en
+  importeren als M3U-bestand of als tekstlijst met één URL per regel —
+  in de gast-weergave én in de account-weergave, voor zover deze build de
+  bijbehorende invoerpunten aanbiedt. Zo bewaar je een playlist buiten de
+  app en speel je 'm op een ander toestel of in een andere client weer
+  in op dezelfde volgorde.
+- **Downloadarchief slaat al gedownloade video's over:** een
+  playlist-/wachtrij-download loopt nu eerst langs het archief: video's
+  die al in Downloads staan worden overgeslagen in plaats van dubbel
+  gedownload, zodat een bulk-download opnieuw draaien geen duplicaten
+  oplevert. Hoofdstuk-metadata wordt in downloads ingebed **waar het
+  formaat dat ondersteunt** — of dat op jouw bestand ook echt zichtbaar
+  is, hangt af van het formaat en de speler waarmee je het buiten de app
+  opent (§13f van de toestelchecklist).
+- **Chromecast-casten (AVPlayer; TOS alleen waar een stream-URL
+  beschikbaar is):** de bestaande cast-knop in de AVPlayer-speler cast
+  naar een Chromecast op hetzelfde netwerk. Voor de TOS-embed wordt
+  alleen een cast-knop getoond als deze build daar een direct ophaalbare
+  HTTPS-stream-URL betrouwbaar bij heeft; ontbreekt die, dan blijft de
+  knop in TOS bewust verborgen in plaats van een nepknop te tonen die
+  niets kan casten — die grens staat in de toestelchecklist §13b.
+- **Zoekfilters (alleen als op deze build aanwezig):** duur- en
+  upload-datumfilters in Zoeken worden alleen geïmplementeerd als de
+  vorm daarvoor uit publieke clientbron geverifieerd is. Is die vorm op
+  deze build niet bewezen, dan blijven filters bewust afwezig en als
+  gedocumenteerde grens beschreven — er worden geen nep-filters getoond
+  die niets filteren (zie §13c van de toestelchecklist).
+- **SponsorBlock-privacy (intern, geen UI-verandering):** waar de
+  publieke SponsorBlock-API het ondersteunt, gaan segmentqueries voortaan
+  gehasht de deur uit in plaats van met het kale video-ID; ondersteunt de
+  API dat niet, dan blijven de queries ongewijzigd. Er is geen nieuwe
+  knop of instelling bij gekomen: segmenten overslaan en zelf een segment
+  insturen blijven werken zoals voorheen, en dat wordt in de smoke als
+  regressie gecontroleerd (§13g).
+- **WS4 stap 4 — interne playback-engine-refactor, geen
+  gedragsverandering:** de laatste fallback-stap is nu een eigen
+  `AndroidVRStreamSource` waarlangs de race-delegatie loopt, waarmee de
+  WS4-decompositie compleet is. Er is geen nieuwe fallback-branch, geen
+  andere pogingvolgorde en geen nieuwe knop of instelling; log- en
+  uitkomstgedrag blijven identiek. Dit is uitsluitend een
+  onderhoudsverbetering van de fallback-engine.
+- **Nog te verifiëren op toestel (eerlijke kanttekening):** de
+  AltStore-installatie vanuit de bron (inclusief certificaatverversing en
+  de update over een bestaande installatie), casten tegen een echte
+  Chromecast op beide spelers voor zover de knop er is, de
+  playlist-overdracht als rondreis met echte bestanden, het
+  archief-overslaan bij een echte bulk-download, hoofdstukken in
+  Files/een externe speler, SponsorBlock-inzending en Service Health, en
+  de WS4-regressie zijn pas “geverifieerd” na de toestel-smoke
+  (`docs/how-to/device-smoke-checklist.md` §13); de simulator kan geen
+  AltStore-handtekening, Cast, PiP of VP9/AV1 draaien en bewijst dit deel
+  dus niet. Dit hoofdstuk noemt bewust geen definitieve versie/build: die
+  wordt bij de releasepoort door de integrator gebumpt en in de gebouwde
+  app én de IPA geverifieerd vóór tagging.
+
+---
+
 ## W17-ronde — Downloadformaat-keuze, transcript-export, wachtrij-playlist en AV-ambient (20 december 2026)
 
 - **Downloadformaat per download kiezen:** naast de ongewijzigde directe

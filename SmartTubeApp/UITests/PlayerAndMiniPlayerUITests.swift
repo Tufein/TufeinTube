@@ -931,5 +931,58 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
             app.state, .runningForeground,
             "App must still be running after tapping the Video Fit row on the AVPlayer")
     }
+
+    // MARK: - V4 cast button presence (AVPlayer; tos-cast-url)
+
+    /// V4 (TUFEIN-V4-ROADMAP §2, sibling `tos-cast-url` for the TOS leg):
+    /// the AVPlayer top bar carries the Chromecast cast button
+    /// (`player.castButton`, AccessibilityID.Player.castButton) next to
+    /// the PiP/AirPlay/More cluster. Presence only in this file — this
+    /// file's shared launch (`--uitesting-disable-tos-player-on-ios`)
+    /// exercises the AVPlayer path, and the TOS presence probe lives in
+    /// TOSPlayerIOSUITests.testTOSPlayerCastButtonPresenceProbe (the TOS
+    /// button may legitimately stay hidden where no direct stream URL is
+    /// exposed; see that test's skip rationale).
+    ///
+    /// The button is never tapped: tapping opens the Cast device picker,
+    /// and an actual cast session deterministically needs a real
+    /// Chromecast on the same network — that session, controls and
+    /// stop/return are device-smoke §13b (§11a), not asserted here.
+    ///
+    /// Sibling-dependence / skip doctrine: pre-player unreachable skips
+    /// via openPlayerFromHome(). The CastButtonView hides itself
+    /// (renders nothing) whenever CastController reports unavailable,
+    /// which is the expected state on a simulator with no Cast session —
+    /// so an absent button after the controls are shown SKIPs with that
+    /// rationale instead of failing on a button that is designed to
+    /// hide. No fixed sleeps in this test — existence waits only (the
+    /// older helpers above use Thread.sleep internally; new code here
+    /// does not).
+    func testCastButtonExistsInAVPlayerTopBar() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+        showControls()
+
+        var castButton = app.buttons["player.castButton"].firstMatch
+        if !castButton.waitForExistence(timeout: 5) {
+            castButton =
+                app.buttons.matching(
+                    NSPredicate(format: "label == 'Cast' OR identifier CONTAINS[c] 'cast'")
+                )
+                .firstMatch
+        }
+        guard castButton.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "player.castButton not found in the AVPlayer top bar after showing controls — "
+                    + "CastButtonView hides itself when CastController is unavailable "
+                    + "(expected on the simulator / with no Cast session), so the button is "
+                    + "not deterministically reachable here; a real Chromecast session is "
+                    + "device-smoke §13b, not asserted here",
+                in: app)
+        }
+        XCTAssertTrue(
+            castButton.exists,
+            "Cast button (player.castButton) must exist in the AVPlayer top bar when Cast is available")
+    }
     #endif
 }
