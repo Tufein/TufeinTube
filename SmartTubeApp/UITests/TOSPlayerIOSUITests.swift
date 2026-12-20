@@ -1025,5 +1025,110 @@ final class TOSPlayerIOSUITests: XCTestCase {
             screenshotRow.exists,
             "Screenshot row must exist in the TOS more menu")
     }
+
+    // MARK: - W17 transcript copy/export entry presence (transcript-export)
+
+    /// W17 (TUFEIN-W17-ROADMAP §1, sibling `transcript-export`): the loaded
+    /// transcript viewer offers Copy Transcript and Export .srt entries.
+    ///
+    /// Deterministic slice only: presence of a copy/export entry in the
+    /// opened sheet — the copied text and the saved .srt file are verified
+    /// on device (device-smoke §12b), because pasting into another app and
+    /// the share-sheet file save are not deterministic in XCTests here.
+    /// Neither entry is tapped.
+    ///
+    /// Reachability, via this file's existing helpers only: deeplink to the
+    /// canonical captioned video (dQw4w9WgXcQ, same choice as the smoke
+    /// test), wait for `tosPlayer.stateLabel` == "playing" (the
+    /// tap-to-show-controls idiom), then the pre-existing
+    /// `transcript.button` on the watch page (below the fold — one
+    /// scroll-view swipe, the Video Fit test's idiom, if it is not yet
+    /// hittable), then `transcript.sheet` with its loaded-state search
+    /// field (`transcript.searchField`, only present for loaded segments).
+    ///
+    /// Sibling-dependence / skip doctrine (file header): pre-player
+    /// unreachable (no stateLabel / never "playing") skips; a transcript
+    /// button that never becomes hittable, a sheet that lands without its
+    /// loaded search field (empty/error state — no captions to copy/export,
+    /// and the sibling spec honestly offers no buttons there), or a loaded
+    /// sheet with no queryable copy/export entry (sibling not landed /
+    /// identifier not centralised yet — probed by the spec labels with
+    /// identifier fallbacks) all SKIP with that rationale instead of
+    /// failing on UI that has not landed. No fixed sleeps —
+    /// existence/hittable/label-change predicate waits only.
+    func testTOSPlayerTranscriptCopyExportEntriesExistInLoadedSheet() throws {
+        launchApp(extraArguments: ["--uitesting-deeplink-video=dQw4w9WgXcQ"])
+        let backButton = app.buttons["tosPlayer.backButton"]
+        guard backButton.waitForExistence(timeout: 30) else {
+            throw XCTSkip("tosPlayer.backButton never appeared — TOS deeplink player was not opened")
+        }
+        let stateLabel = app.staticTexts["tosPlayer.stateLabel"]
+        let playing = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == 'playing'"), object: stateLabel)
+        guard XCTWaiter().wait(for: [playing], timeout: 30) == .completed else {
+            throw XCTSkip("tosPlayer.stateLabel never reached 'playing' — IFrame embed failed to load")
+        }
+
+        let transcriptButton = app.buttons["transcript.button"]
+        if !transcriptButton.waitForExistence(timeout: 5) {
+            // May only enter the accessibility tree once the watch page scrolls.
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        guard transcriptButton.waitForExistence(timeout: 10) else {
+            throw XCTSkip(
+                "transcript.button not found on the TOS watch page — the transcript viewer "
+                    + "cannot be reached deterministically via this file's helpers on this build; "
+                    + "copy/export behaviour is device-smoke §12b")
+        }
+        if !transcriptButton.isHittable {
+            // Button sits below the fold of the watch-page scroll view.
+            app.scrollViews.firstMatch.swipeUp()
+            let buttonHittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: transcriptButton)
+            guard XCTWaiter().wait(for: [buttonHittable], timeout: 5) == .completed else {
+                throw XCTSkip(
+                    "transcript.button exists but never became hittable after one watch-page "
+                        + "scroll — its placement is not deterministically reachable from XCTests "
+                        + "on this build; copy/export behaviour is device-smoke §12b")
+            }
+        }
+        transcriptButton.tap()
+
+        let sheet = app.descendants(matching: .any)
+            .matching(identifier: "transcript.sheet").firstMatch
+        guard sheet.waitForExistence(timeout: 10) else {
+            throw XCTSkip(
+                "transcript.sheet did not appear after tapping transcript.button — the viewer "
+                    + "cannot be opened deterministically on this build; copy/export behaviour "
+                    + "is device-smoke §12b")
+        }
+        let searchField = app.textFields["transcript.searchField"].firstMatch
+        guard searchField.waitForExistence(timeout: 15) else {
+            throw XCTSkip(
+                "Transcript sheet loaded without its search field (empty/error/loading state) — "
+                    + "no captions were available to copy/export for this video on this build, and "
+                    + "the sibling spec offers no copy/export buttons in that state; "
+                    + "copy/export behaviour is device-smoke §12b")
+        }
+
+        let copyOrExport = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format:
+                    "label CONTAINS[c] 'Copy Transcript' OR label CONTAINS[c] 'Export .srt' "
+                    + "OR label CONTAINS[c] 'Export SRT' OR identifier CONTAINS[c] 'copyTranscript' "
+                    + "OR identifier CONTAINS[c] 'exportSrt' OR identifier CONTAINS[c] 'transcriptExport'")
+        )
+        .firstMatch
+        guard copyOrExport.waitForExistence(timeout: 10) else {
+            throw XCTSkip(
+                "Loaded transcript sheet shows no Copy Transcript / Export .srt entry "
+                    + "(label/identifier probe) — depends on sibling transcript-export landing "
+                    + "the entries with queryable labels; pasted text and the saved .srt file "
+                    + "are device-smoke §12b, not asserted here")
+        }
+        XCTAssertTrue(
+            copyOrExport.exists,
+            "Loaded transcript sheet must offer a Copy Transcript or Export .srt entry")
+    }
 }
 #endif  // os(iOS)

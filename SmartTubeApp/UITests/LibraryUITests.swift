@@ -801,4 +801,93 @@ final class LibraryUITests: XCTestCase {
             entry.exists,
             "Subscription import entry point must exist in Library Subscriptions")
     }
+
+    // MARK: - W17 save queue as playlist (queue-to-playlist)
+
+    /// Dismisses the Queue Management sheet if it is showing, so a shared-
+    /// launch test never leaves the modal sheet up for the tests after it.
+    /// Best-effort only: a missing close button/sheet is not itself a failure
+    /// here — the caller asserts/skips on the element it actually probed.
+    private func dismissQueueManagementSheetIfPresent() {
+        let sheet = app.descendants(matching: .any)
+            .matching(identifier: "queueManagement.sheet").firstMatch
+        guard sheet.waitForExistence(timeout: 5) else { return }
+        let closeButton = app.buttons["queueManagement.closeButton"].firstMatch
+        guard closeButton.waitForExistence(timeout: 5) else { return }
+        closeButton.tap()
+        let sheetGone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: sheet)
+        _ = XCTWaiter().wait(for: [sheetGone], timeout: 5)
+    }
+
+    /// W17 (TUFEIN-W17-ROADMAP §1, sibling `queue-to-playlist`): with a
+    /// non-empty queue, Queue Management offers "Save Queue as Playlist" to
+    /// create a guest-local playlist in queue order.
+    ///
+    /// Deterministic slice only: the Current Queue row (and its Manage
+    /// button, `library.currentQueue.manageButton`) only appears in the
+    /// Playlists segment while the queue count is above zero, so reaching
+    /// that button at all proves the non-empty precondition this slice
+    /// needs. When no manage button is reachable it SKIPs with that
+    /// rationale instead of seeding a queue here: seeding one in this shared
+    /// launch would need deterministic Play Next/playback steps plus network
+    /// playback, and would mutate queue state the other tests share.
+    /// Seeding, naming, order and empty-queue behaviour are device-smoke
+    /// §12c. The save entry is probed by button label ("Save Queue …") with
+    /// an identifier fallback because the sibling's final identifier is not
+    /// centralised yet (integrator pass); it is never tapped here — tapping
+    /// opens the name prompt and creates a playlist, neither of which is
+    /// deterministic in this shared launch.
+    ///
+    /// Sibling-dependence: if Queue Management opens but no save entry is
+    /// reachable on this build, SKIP with that rationale after dismissing
+    /// the sheet (this file shares one launch; a leftover modal sheet would
+    /// break later tests). No fixed sleeps — existence waits only.
+    func testSaveQueueAsPlaylistEntryExistsWhenQueueNonEmpty() throws {
+        try openPlaylistsSegment()
+        let manageButton = app.buttons["library.currentQueue.manageButton"].firstMatch
+        guard manageButton.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "library.currentQueue.manageButton not found in Library Playlists — the "
+                    + "Current Queue row only appears with a non-empty queue, and seeding a "
+                    + "queue deterministically in this shared launch (Play Next + playback) "
+                    + "is not available in-file; queue setup/order/empty behaviour is "
+                    + "device-smoke §12c",
+                in: app)
+        }
+        manageButton.tap()
+        let sheet = app.descendants(matching: .any)
+            .matching(identifier: "queueManagement.sheet").firstMatch
+        guard sheet.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "queueManagement.sheet did not appear after tapping the Manage Queue button — "
+                    + "Queue Management cannot be reached deterministically on this build",
+                in: app)
+        }
+        var entry = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] 'Save Queue' OR identifier CONTAINS[c] 'saveQueue'")
+        ).firstMatch
+        if !entry.waitForExistence(timeout: 5) {
+            entry =
+                app.descendants(matching: .any)
+                .matching(
+                    NSPredicate(
+                        format: "identifier CONTAINS[c] 'saveQueue' OR identifier CONTAINS[c] 'save-queue'")
+                )
+                .firstMatch
+        }
+        guard entry.waitForExistence(timeout: 5) else {
+            dismissQueueManagementSheetIfPresent()
+            try captureAndSkip(
+                "No Save Queue entry found in Queue Management (button label containing "
+                    + "'Save Queue' or identifier containing 'saveQueue') — depends on sibling "
+                    + "queue-to-playlist landing the entry in the sheet; naming/order/empty-"
+                    + "queue behaviour is device-smoke §12c",
+                in: app)
+        }
+        XCTAssertTrue(
+            entry.exists,
+            "Save Queue as Playlist entry must exist in Queue Management when the queue is non-empty")
+        dismissQueueManagementSheetIfPresent()
+    }
 }

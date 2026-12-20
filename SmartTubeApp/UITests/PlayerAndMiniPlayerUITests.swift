@@ -859,5 +859,77 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
             screenshotRow.exists,
             "Screenshot row must exist in the AVPlayer more menu")
     }
+
+    // MARK: - W17 AVPlayer Video Fit tap (av-ambient-fill)
+
+    /// W17 (TUFEIN-W17-ROADMAP §1, sibling `av-ambient-fill`): switching the
+    /// AVPlayer to Fill — the mode whose host layer becomes transparent so
+    /// the blurred ambient backdrop shows behind it — must not lose or
+    /// crash the player.
+    ///
+    /// Determinism note, mirroring the W15 pinch test above: the backdrop
+    /// itself is a visual layer with no accessibility surface in the spec,
+    /// so NO backdrop assert is made here — the backdrop, Fit-stays-black
+    /// and persistence are device-smoke §12f. Only stable observables are
+    /// asserted after tapping the existing Video Fit row
+    /// (`testVideoFitRowExistsInMoreMenu` above proves the row on this
+    /// path): `player.titleLabel` still exists and the app is still
+    /// runningForeground. Menu open/skip handling mirrors the Screenshot
+    /// row test above: pre-player unreachable skips via
+    /// openPlayerFromHome(); a more button/menu that never opens skips as
+    /// timing-dependent; once the menu is proven open
+    /// (`player.moreMenu.cancel`), a missing Video Fit row is a FAILURE
+    /// (it landed in W13). Depends on sibling `av-ambient-fill` for the
+    /// Fill host-transparency change to be the path actually exercised;
+    /// pre-merge the tap still exercises the W13 toggle. This test adds no
+    /// fixed sleeps — existence/hittable waits only (the older helpers
+    /// above use Thread.sleep internally; new code here does not).
+    func testAVPlayerVideoFitTapKeepsPlayerReachableAndDoesNotCrash() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+        showControls()
+
+        let moreButton = app.buttons["player.moreButton"].firstMatch
+        guard moreButton.waitForExistence(timeout: 10), moreButton.isHittable else {
+            try captureAndSkip(
+                "player.moreButton not found or not hittable — controls overlay may not "
+                    + "respond reliably on simulator (timing-dependent)",
+                in: app)
+        }
+        moreButton.tap()
+
+        let cancelRow = app.buttons["player.moreMenu.cancel"].firstMatch
+        guard cancelRow.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "player.moreMenu.cancel not found — more menu did not open (timing-dependent)",
+                in: app)
+        }
+
+        let fitRow = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Video Fit'")).firstMatch
+        XCTAssertTrue(
+            fitRow.waitForExistence(timeout: 10),
+            "Video Fit row (label prefix 'Video Fit', e.g. 'Video Fit: Fit') must appear in the "
+                + "AVPlayer more menu")
+        if !fitRow.isHittable {
+            // Row may sit below the fold of the scrollable more-menu sheet.
+            let menu = app.scrollViews["player.moreMenu.scrollView"].firstMatch
+            if menu.exists { menu.swipeUp() }
+            let hittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hittable == true"), object: fitRow)
+            XCTAssertEqual(
+                XCTWaiter().wait(for: [hittable], timeout: 5), .completed,
+                "Video Fit row must become hittable after scrolling the more menu")
+        }
+        fitRow.tap()
+        XCTAssertTrue(
+            playerTitle.waitForExistence(timeout: 10),
+            "player.titleLabel must still exist after tapping the Video Fit row on the AVPlayer — "
+                + "the Fill host change must not dismiss or lose the player (the backdrop "
+                + "itself is device-smoke §12f, not asserted here)")
+        XCTAssertEqual(
+            app.state, .runningForeground,
+            "App must still be running after tapping the Video Fit row on the AVPlayer")
+    }
     #endif
 }

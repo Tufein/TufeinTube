@@ -1,6 +1,6 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0 + W17)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -20,6 +20,12 @@ For a build claiming V3.0, also run §11 below; on older builds mark §11 N-A
 ("not in this build") rather than failing it. Inside §11, cast (§11a) and
 comment-pin/playlist-privacy (§11h) carry their own honest N-A conditions —
 read those before judging an absence there.
+For a build claiming W17, also run §12 below; on older builds mark §12 N-A
+("not in this build") rather than failing it. Inside §12, comment-translate
+(§12d) and livechat-replay (§12e) carry their own honest N-A conditions —
+either may legitimately stop at its documented boundary on this build —
+and WS4 step 3 (§12g) is internal/regression-only: read those before
+judging an absence there.
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
 you saw, video id, account state). Copy the template at the bottom into the
@@ -1058,6 +1064,236 @@ Comment pin + playlist privacy (conditional — may remain blocked):
   persist, or their absence is recorded N-A above with the places looked
   and no fake controls are shown.
 
+## 12. W17 additions — Download format picker, transcript export, save queue as playlist, conditional translate/replay, AV ambient Fill, WS4 step 3 — on device only
+
+Run this section only on a build that claims to include W17. If a capability
+below is absent on this build (no "Download…" entry, no Copy/Export in the
+transcript viewer, and so on), mark that sub-item N-A with "not in this build"
+and note where you looked — absence on an older build is not a failure, but
+absence on the W17 candidate build is. Four exceptions carry their own honest
+N-A conditions, stated in place: (d) comment-translate and (e) livechat-replay
+may legitimately stop at a documented boundary on this build (the integrator
+records the shipped/blocked status in the release notes), (f) needs a
+reachable AVPlayer path, and (g) WS4 step 3 is internal with nothing new to
+tap. Record the app version/build from *Before you start* plus the account
+state for the whole section.
+
+Download format picker ("Download…") — before the download starts:
+
+- [ ] **(a) "Download…" opens the format picker; direct Download is
+      unchanged:** prerequisite: Downloads compiled in as in §8 (personal
+      build; only download content you have the rights/permission to test
+      with — note the video ids). If the §8 Downloads chip is missing on this
+      iOS build, mark N-A with "downloads not compiled in" and stop here.
+      Find the download menu this build offers for a video (note the exact
+      place/label — video-card context menu and/or player more-menu) and look
+      for **two** distinct actions: the existing direct **Download** action
+      and the new **"Download…"** action (note the exact labels). First the
+      regression: tap direct **Download** — expected: **no picker appears**,
+      the download starts immediately at the preferred quality (the §8/§10c
+      behaviour), and it completes and plays from Library → Downloads as
+      before. Then **"Download…"**: expected: the format picker opens
+      **before** anything downloads, offering the available video resolutions
+      (height/codec/mime from the existing format list; file size only where
+      that format's content length is actually known — a missing size where
+      the length is unknown is expected, not a failure), an **audio-only**
+      option, and the existing subtitle choice where it applies (note the
+      exact labels/values offered). Cancel the picker: expected **no download
+      starts** — no new progress row in Downloads and the §10c queue is
+      unchanged. Then pick a resolution **below** the preferred quality and
+      confirm: expected: the download runs through the existing pipeline
+      (same queue/pause behaviour as §10c), completes, and plays from
+      Downloads at the picked format — note the chosen label and the file
+      size shown; it must not silently be the preferred quality again (the
+      direct-download size above is only a rough sanity comparison, not a
+      byte-exact claim). Finally pick **audio-only** in the picker:
+      expected: an audio download completes and plays from Downloads like
+      the §11d audio download. If there is no "Download…" entry on this build
+      at all, mark N-A with "format picker not in this build" and list where
+      you looked (card menu, player more-menu) — on a W17 candidate build
+      that absence is a failure of this item, per the rule above.
+- Logs to check: filter for `[download]` (category Download) around the
+  picker and direct attempts; copy any exact line(s) into your notes if this
+  build logs the chosen format — the on-screen picker behaviour above is the
+  primary evidence.
+- Pass when: direct Download still starts instantly at the preferred quality
+  with no picker, "Download…" opens the picker before downloading (cancel
+  starts nothing), a picked lower resolution and a picked audio-only format
+  each download through the existing pipeline and play from Downloads as
+  chosen, and no download is lost or duplicated in the §10c queue.
+
+Transcript copy/export:
+
+- [ ] **(b) Copy Transcript + Export .srt from the transcript viewer:** open
+      a video **with captions** on the watch page (note the video id, player
+      path — TOS or AVPlayer — and caption language; cross-reference the §8d
+      transcript steps) and open the transcript viewer this build offers
+      (note where you found the entry point). The sheet shows timestamped
+      lines as in §8d. **Copy:** tap the Copy Transcript action this build
+      offers (note the exact label/place). Expected: plain text is copied —
+      verify outside the app by pasting into Notes or any text field: the
+      pasted text carries the caption lines **with their timestamps**, in
+      transcript order, and its first/last lines match the sheet.
+      **Export:** tap Export .srt (note the exact label) — expected: the
+      share sheet opens; use it once to save/share the file, then a second
+      time cancel out of it (expected: nothing extra is saved and the
+      transcript sheet is still usable). Open the saved `.srt` outside the
+      app (Files/quick look or a text editor — note which): expected: valid
+      SRT cues — sequential numbering, `HH:MM:SS,mmm --> HH:MM:SS,mmm`
+      timestamp pairs, cue text (multi-line cues stay multi-line, entities
+      are plain text), timestamps ascending, and a cue count matching the
+      transcript lines shown. **Honest empty case:** on a video **without**
+      captions (or where the transcript is unavailable), expected: the
+      honest empty/unavailable state from §8d and **no Copy/Export actions
+      offered** — a copy/export control on an empty transcript is a Fail.
+      Search and tap-to-seek (§8d) still work afterwards.
+- Pass when: Copy lands timestamped plain text matching the sheet, Export
+  .srt saves a valid, ordered SRT matching the transcript, cancelling the
+  share sheet saves nothing, and an empty/unavailable transcript offers no
+  copy/export actions.
+
+Save queue as playlist:
+
+- [ ] **(c) Save Queue as Playlist keeps the queue order:** set up a queue of
+      at least 3 videos (Play Next / Start Radio / queue actions; note the
+      video ids in queue order — queue the same video twice only if this
+      build's queue actions let you, and say whether your setup queue had a
+      duplicate). Open **Library → Current Queue → Manage Queue** as in §8f
+      (note the exact place/labels). With the queue non-empty, find **Save
+      Queue as Playlist** (note its exact label/place in the sheet) —
+      expected: it is present and enabled. Cancel first: tap it, then cancel
+      the name prompt this build offers (note the prompt/labels) — expected:
+      no playlist is created (the Playlists list is unchanged) and the queue
+      itself is untouched. Then save for real with a distinctive test name:
+      expected: a new **guest-local** playlist with that name appears in
+      Library → Playlists (no account is required for it — note the account
+      state you ran this signed in or out under), and opening it shows the
+      queued videos in **exactly the queue order** from the sheet, each video
+      once (deduplicated on video id if your setup queue contained a
+      duplicate). Relaunch the app: the playlist and its order persist, and
+      the live queue is unchanged by saving. **Empty-queue case (do last —
+      it destroys the setup):** clear/remove every queued video, reopen
+      Manage Queue — expected: the honest empty-queue state, and Save Queue
+      as Playlist is disabled or absent (record which; either is honest, a
+      tappable save on an empty queue is not).
+- Pass when: cancelling creates nothing, confirming creates a guest-local
+  playlist in the exact queue order (deduplicated on video id), it persists
+  across relaunch without disturbing the live queue, and an empty queue
+  cannot be saved.
+
+Comment-translate (conditional — only if present on this build):
+
+- [ ] **(d) Translate a comment, restore the original:** find a video with
+      comments **in a language different from your device language** (note
+      the video id, the comment's language and the account state) and open a
+      foreign-language comment's actions, looking for a **Translate** action
+      (note the exact label/place — comment menu on the watch page and/or the
+      §8 Shorts comments sheet). **If present on this build:** tap Translate
+      — expected: the comment's text is replaced by a translation into your
+      language (note the exact wording/state shown) while author, time and
+      like state stay the comment's own; then restore the original with
+      whatever this build offers (show-original action, or toggling Translate
+      off — note which) — expected: the original text returns verbatim.
+      Failure sanity: with Airplane Mode on, translate another
+      foreign-language comment — expected: an honest error (or an honestly
+      unchanged comment), never a fake translation presented as real; turn
+      networking back on afterwards. **If absent on this build:** mark N-A
+      with "comment-translate not in this build — documented blocker" and list
+      exactly where you looked (actions of at least two foreign-language
+      comments, watch page and Shorts sheet if reachable, account state) —
+      that is the honest outcome while the translate token/shape remains
+      unverified, the release notes carry the status, and the absence alone
+      is not a Fail of this smoke pass. A visible Translate control that does
+      nothing, or shows invented text, *is* a Fail.
+- Pass when: either Translate shows a real translation, restores the
+  original verbatim, and fails honestly offline — or its absence is recorded
+  N-A above with the places looked and no fake control is shown.
+
+Livechat replay (conditional — only if present on this build):
+
+- [ ] **(e) Chat replay on a finished stream (VOD):** find a **finished**
+      live stream (a VOD) that had live chat (note the video id and, if the
+      UI shows it, the original stream date). Open the watch page's livechat
+      section (the §2 live-chat surface; note the exact place/label).
+      **If this build offers replay here:** expected: the section shows the
+      original chat as a **replay from the beginning**, recognisable as
+      replay rather than live (note any replay label/indicator and any
+      timestamps shown); messages load page by page in order — refreshing /
+      loading more fetches the next page without duplicating or skipping
+      messages (spot-check the order against any timestamps shown), and
+      reaching the end of the replay ends cleanly (record the end state you
+      saw; an endless spinner or a crash while paging is a Fail). Playback
+      of the VOD itself is unaffected throughout. **If no replay is offered
+      on this build:** expected: the existing honest "Chat unavailable"
+      state for this VOD while the video plays normally — mark N-A with
+      "livechat replay not in this build — documented boundary", note the
+      video id tried, and try a second chat VOD before concluding (the first
+      VOD may simply have no chat data). That absence alone is not a Fail of
+      this smoke pass; the release notes carry the status. **Live unchanged:**
+      if a currently-live stream is reachable in this run, cross-reference
+      the §2 live-chat result (or do a one-minute §2 spot check) — replay
+      work must not change live chat.
+- Pass when: either replay loads paged from the beginning in order, ends
+  cleanly, and leaves the VOD playing — or its absence is recorded N-A above
+  (video ids tried, honest unavailable state, live chat unchanged) with no
+  fake replay section shown.
+
+AVPlayer ambient backdrop in Fill:
+
+- [ ] **(f) AVPlayer Fill shows the blurred backdrop; Fit stays black:** if
+      this build/device reaches the AVPlayer player (fallback or manual path
+      — note how you got there, plus video id and account state), repeat the
+      core of §9b on that path with attention to the backdrop: set **Fill**
+      (player menu or Player settings) — expected: the whole video frame
+      stays visible at aspect-fit (nothing cropped — §9b), and the area
+      around the video now shows a **blurred backdrop derived from the
+      video** (thumbnail/artwork, blurred edge-to-edge behind the player
+      surface — describe what you actually saw). Toggle back to **Fit**
+      live, without restarting playback or changing video: expected: black
+      bars return and no backdrop remnant/ghosting remains. Toggle Fill
+      again: the backdrop returns live. Persistence: leave it on Fill,
+      force-quit and relaunch, open a video on the AVPlayer path — still
+      Fill with the backdrop, no re-toggling. Note, without failing this
+      item for it, what the mini-player/PiP entry shows from Fill if you
+      minimize during the test. Quick TOS regression: cross-reference the
+      §9a result from this same run (or spot-check TOS Fill/Fit once) — the
+      TOS in-page backdrop must be unchanged. If AVPlayer is not reachable
+      on this build, mark N-A with that reason instead of forcing a fallback
+      mid-test.
+- Pass when: AVPlayer Fill keeps the whole frame visible and fills the
+  surrounding area with the blurred video backdrop (live toggle both ways,
+  no ghosting in Fit, persisted across relaunch), and TOS Fill/Fit are
+  unchanged from §9a.
+
+WS4 step 3 (internal — regression only):
+
+- [ ] **(g) Playback still starts via all paths:** this step is an internal
+      playback-engine refactor (the BotGuardWV fallback path delegated to
+      its own stream source) with **no new buttons, menus or behaviour** —
+      there is nothing new to tap. Run a short regression pass proving
+      playback still **starts** through every path reachable here, against
+      your §2/§8/§9/§11 results from this same run: on TOS, play a normal
+      video — it reaches ready/playing, the playhead advances, and
+      pause/resume, seek and changing to another video all work; on Shorts,
+      play one Short and page once each way; if this build/device reaches
+      AVPlayer, do the same there (note how you got there); if a fallback
+      attempt occurs during this run (note the video id, path and the steps
+      that led there — never force one mid-test), it still reaches a
+      listenable/watchable state, or the same honest error as before this
+      step with a working retry. Quick swipe-down sanity (§2): a
+      past-threshold swipe-down still lands on the mini-player/pop-up
+      fallback with Home return on this device, with no frozen frame or
+      double audio. Compare against those earlier sections from this same
+      run: any *new* dead player, stuck buffering, lost fallback or error
+      banner where those steps passed is a Fail for this item — note the
+      video id, player path and steps, and copy any `[pip]`/playback error
+      line from the log. Note explicitly: "no user-visible change observed"
+      is the expected Pass wording for this item; this step cannot be
+      proven beyond regression.
+- Pass when: playback starts and behaves as before on TOS, Shorts and
+  AVPlayer (each path reached, or its N-A reason recorded), the swipe-down
+  fallback behaves as in §2, and no user-visible change is observed.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -1106,5 +1342,12 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 11f. Trending shelf + page (V3)           | Pass/Fail/N-A    | shelf title/place, live cards open right videos?, full page browses?, honest empty/error if any |
 | 11g. WS4 step 2 regression (V3, internal) | Pass/Fail/N-A    | TOS/AVPlayer quick play/seek/change?, swipe-down fallback as §2?, "no user-visible change observed"? |
 | 11h. Comment pin / playlist privacy (V3)  | Pass/Fail/N-A    | actions present on this build? own-content pin/privacy persisted? or N-A "pin/privacy not in this build — documented blocker" + places looked |
+| 12a. Download format picker (W17)         | Pass/Fail/N-A    | "Download…" found where, resolutions/audio-only/subtitles offered?, cancel started nothing?, picked format downloaded + plays?, direct Download still instant at preferred quality? |
+| 12b. Transcript copy/export (W17)         | Pass/Fail/N-A    | video id, player path, caption language, copied text pasted outside app (timestamps/order match?), .srt opened outside app (valid cues/order/count)?, empty transcript offered no actions? |
+| 12c. Save Queue as Playlist (W17)         | Pass/Fail/N-A    | queue ids in order, account state, name prompt?, cancel created nothing?, playlist order exact + persisted after relaunch?, empty queue disabled/absent? |
+| 12d. Comment-translate (W17, conditional) | Pass/Fail/N-A    | present on this build? video/comment language, translation shown + original restored verbatim?, offline honest? or N-A "documented blocker" + places looked |
+| 12e. Livechat replay (W17, conditional)   | Pass/Fail/N-A    | VOD ids tried, replay from beginning paged in order + clean end?, VOD playback unaffected?, live §2 unchanged? or N-A "documented boundary" |
+| 12f. AVPlayer ambient Fill (W17)          | Pass/Fail/N-A    | how AVPlayer reached, Fill blurred backdrop seen edge-to-edge?, Fit black again live (no ghosting)?, Fill persisted after relaunch?, TOS §9a unchanged? or N-A reason |
+| 12g. WS4 step 3 regression (W17, internal) | Pass/Fail/N-A    | playback starts via TOS/Shorts/AVPlayer (paths reached or N-A reasons)?, pause/seek/change-video?, swipe-down fallback as §2?, "no user-visible change observed"? |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>

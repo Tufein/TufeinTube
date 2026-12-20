@@ -1,5 +1,65 @@
 # TufeinTube — release notes
 
+## W17-ronde — Downloadformaat-keuze, transcript-export, wachtrij-playlist en AV-ambient (20 december 2026)
+
+- **Downloadformaat per download kiezen:** naast de ongewijzigde directe
+  Download-actie (voorkeurskwaliteit, start meteen zonder tussenstap) opent
+  een nieuwe **"Download…"**-actie vóór het downloaden een formaatkiezer:
+  de beschikbare videoresoluties uit de bestaande formatenlijst
+  (hoogte/codec/mime; grootte alleen als de contentLength bekend is),
+  een audio-only-optie en de bestaande ondertitelkeuze waar van toepassing.
+  De keuze stroomt in de bestaande downloadpijplijn (dezelfde service en
+  queue-gedrag als voorheen); annuleren in de kiezer start geen download.
+- **Transcript kopiëren en exporteren:** in de transcript-viewer staan nu
+  **Copy Transcript** (platte tekst met timestamps) en **Export .srt**
+  (via de share-sheet naar een bestand), zodat een transcript buiten de app
+  te plakken of als SRT-ondertitelbestand te bewaren is. Lege of
+  onbeschikbare captions tonen de bestaande eerlijke lege staat en bieden
+  bewust geen kopieer-/exportknoppen aan.
+- **Wachtrij als playlist bewaren:** **Save Queue as Playlist** in
+  Queue Management maakt een gast-lokale playlist (zonder account) met de
+  huidige wachtrijvolgorde, gededupliceerd op video-ID met de bestaande
+  volgorde behouden; de naam gaat via de bestaande vraagprompts. Een lege
+  wachtrij kan niet bewaard worden (uitgeschakeld/eerlijke melding).
+- **AVPlayer-Fill met ambient-achtergrond:** in de AVPlayer toont de
+  Fill-stand nu een wazige, edge-to-edge backdrop achter de speler-host
+  (de host-laag is transparant in Fill, zwart in Fit — live te wisselen via
+  de bestaande Video Fit-schakelaar), terwijl de hele videoframe zichtbaar
+  blijft en er niets wordt gecropt. Het TOS-pad blijft ongewijzigd met zijn
+  eigen in-page backdrop.
+- **WS4 stap 3 — interne playback-engine-refactor, geen
+  gedragsverandering:** de BotGuardWV-extractie uit `racePathA` is nu een
+  eigen `BotGuardWVStreamSource` waarlangs pad A delegeert. Er is geen
+  nieuwe fallback-branch, geen andere pogingvolgorde en geen nieuwe knop
+  of instelling; log- en uitkomstgedrag blijven identiek. Dit is
+  uitsluitend een onderhoudsverbetering van de fallback-engine.
+- **Comment-vertaling (alleen als op deze build aanwezig):** een
+  Translate-actie in het commentmenu wordt alleen geïmplementeerd als de
+  tokenbron voor die actie in onze payloads aantoonbaar uit publieke
+  bronvormen geverifieerd is. Is die vorm op deze build niet bewezen, dan
+  blijft vertalen bewust afwezig en als gedocumenteerde blocker
+  beschreven — er wordt geen nep-knop getoond die niets verstuurt.
+- **Livechat-replay (alleen als op deze build aanwezig):** replay van de
+  chat bij een afgeronde stream (VOD) wordt alleen geïmplementeerd als de
+  replay-continuation-vorm uit publieke bronvormen geverifieerd is; dan
+  toont de bestaande livechat-sectie de chat paginagewijs vanuit het begin
+  als replay, terwijl live ongewijzigd blijft. Zonder bewezen vorm blijft
+  er een gedocumenteerde grens en toont de sectie "Chat unavailable" zoals
+  nu.
+- **Nog te verifiëren op toestel (eerlijke kanttekening):** de formaatkeuze
+  vóór de pijplijn (inclusief annuleren = geen download en de ongewijzigde
+  directe Download), Copy/Export met echte captions (inclusief plakken in
+  een externe editor en een .srt die buiten de app geopend wordt), de
+  bewaarde wachtrij-playlist in exacte volgorde, de AVPlayer-Fill-backdrop
+  tegenover zwart in Fit, en — waar aanwezig — comment-vertaling en
+  livechat-replay zijn pas “geverifieerd” na de toestel-smoke
+  (`docs/how-to/device-smoke-checklist.md` §12); de simulator kan geen
+  PiP/VP9/AV1 draaien en bewijst dit deel dus niet. Dit hoofdstuk noemt
+  bewust geen definitieve versie/build: die wordt bij de releasepoort door
+  de integrator gebumpt en in de gebouwde app geverifieerd vóór tagging.
+
+---
+
 ## V3.0-ronde — Casten, abonnementen-overdracht en de resterende concurrentie-features (20 december 2026)
 
 - **Chromecast-casten (waar ondersteund, als op deze build aanwezig):**

@@ -48,7 +48,10 @@ not on the App Store or TestFlight.
   frame visible (never crops) and fills the space around it with a blurred backdrop.
   The full-screen player surface is edge-to-edge on iOS, applying live in both the
   TOS embed and AVPlayer paths, persisting across video changes and relaunch, and
-  shown in the stats overlay. Pinch-zoom sits on top, opt-in: the default scale is
+  shown in the stats overlay. On the AVPlayer path, Fill also shows the blurred
+  backdrop behind the player surface edge-to-edge (the player host is transparent
+  in Fill and black in Fit, switching live); the TOS in-page backdrop is unchanged.
+  Pinch-zoom sits on top, opt-in: the default scale is
   1.0 (whole frame visible, exactly as above) until you pinch, which zooms up to
   4× with one-finger pan while zoomed, double-tap to reset when zoomed, auto-reset
   on video change/rotation (and mini/PiP entry on AVPlayer), and swipe-down
@@ -72,8 +75,10 @@ not on the App Store or TestFlight.
   start, the previous dismiss/mini-player fallback applies. Portrait PiP still
   needs on-device verification — the Simulator cannot run PiP.
 - Transcript viewer on the watch page, where captions are available for the
-  video: timestamped caption lines in a sheet you can search, and tapping a
-  line seeks playback to that moment.
+  video: timestamped caption lines in a sheet you can search, tapping a line
+  seeks playback to that moment, and Copy Transcript (timestamped plain text)
+  plus Export .srt (via the share sheet) are offered in the same viewer; an
+  empty/unavailable transcript offers neither
 - Orientation lock on iPhone, captions/subtitles, multi-track audio selection, and Now
   Playing metadata; iPad shows a two-column watch page in regular width / Stage Manager
 - SponsorBlock undo/report parity across TOS, AVPlayer and Shorts, with hidden-toast
@@ -106,7 +111,10 @@ not on the App Store or TestFlight.
 - Configurable watch-page action bar (order + visibility per action); live chat now
   polls by continuation with backoff and hides cleanly when unavailable
 - Smart Queue: Start Radio and Play Next build a queue from related videos; Feed
-  Focus modes (All / No Shorts / No Live / Calm) filter Home and subscriptions
+  Focus modes (All / No Shorts / No Live / Calm) filter Home and subscriptions.
+  The current queue can be saved as a guest-local playlist from Queue Management
+  (Library → Current Queue → Manage Queue), preserving queue order with
+  duplicates removed on video id; an empty queue offers no save
 - Trending shelf on Home with a full trending list, backed by the existing browse
   infrastructure (honest empty/error state when no trending data is returned)
 - Subscription import/export: import subscriptions from CSV (Takeout
@@ -152,8 +160,11 @@ not on the App Store or TestFlight.
   paid developer account)
 - **Downloads (personal builds, your responsibility):** downloads are compiled
   in for this personal build (`ENABLE_DOWNLOADS` on for the SmartTube target) —
-  download from the player or a video card, play from Library → Downloads, and
-  swipe to delete, with a download queue: pause/resume/retry per download (honest
+  download from the player or a video card, instantly at the preferred quality
+  with the plain Download action or with a per-download format chosen first via
+  "Download…" (available resolutions/audio-only/subtitles where offered, opened
+  before downloading; cancelling starts nothing), play from Library → Downloads,
+  and swipe to delete, with a download queue: pause/resume/retry per download (honest
   Range resume only when the server advertised it, otherwise a visible fresh
   restart) and a max-concurrent setting (default 2, FIFO waiting queue); audio
   downloads carry embedded title/channel/artwork metadata, and a Save Thumbnail
