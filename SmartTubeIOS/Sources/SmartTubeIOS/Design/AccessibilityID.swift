@@ -262,6 +262,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
 
         public static let moreMenuScrollView = "player.moreMenu.scrollView"
         public static let screenshotRow = "player.moreMenu.screenshotRow"
+        public static let submitSegmentRow = "player.moreMenu.submitSegmentRow"
         public static let moreMenuSpeedRow = "player.moreMenu.speedRow"
         public static let moreMenuQualityRow = "player.moreMenu.qualityRow"
         public static let moreMenuLikeRow = "player.moreMenu.likeRow"
@@ -283,6 +284,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let airPlayButton = "tosPlayer.airPlayButton"
         public static let videoFitRow = "tosPlayer.moreMenu.videoFitRow"
         public static let screenshotRow = "tosPlayer.moreMenu.screenshotRow"
+        public static let submitSegmentRow = "tosPlayer.moreMenu.submitSegmentRow"
         public static let speedMenuCustomRow = "tosPlayer.speedMenu.customRow"
         public static let speedEditor = "tosPlayer.speedEditor"
         public static let speedEditorAddField = "tosPlayer.speedEditor.addField"
@@ -675,6 +677,16 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     }
 
     // MARK: - Mini player
+
+    // MARK: - Submit Segment (V3; values byte-identical to former literals)
+
+    public enum SubmitSegment {
+        public static let sheet = "submitSegmentSheet"
+        public static let cancelButton = "submitSegment.cancelButton"
+        public static let categoryPicker = "submitSegment.categoryPicker"
+        public static let validationMessage = "submitSegment.validationMessage"
+        public static let submitButton = "submitSegment.submitButton"
+    }
 
     // MARK: - Trending (V3; values byte-identical to former literals)
 

@@ -812,7 +812,7 @@ extension PlayerView {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .accessibilityIdentifier("player.moreMenu.submitSegmentRow")
+        .accessibilityIdentifier(AccessibilityID.Player.submitSegmentRow)
         Divider()
     }
 

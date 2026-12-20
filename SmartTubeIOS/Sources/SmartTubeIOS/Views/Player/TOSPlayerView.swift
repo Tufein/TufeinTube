@@ -1592,7 +1592,7 @@ public struct TOSPlayerView: View {
             } label: {
                 Label("Submit Segment", systemImage: AppSymbol.flag)
             }
-            .accessibilityIdentifier("tosPlayer.moreMenu.submitSegmentRow")
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.submitSegmentRow)
         } label: {
             Image(systemName: "ellipsis")
                 .font(DesignTokens.Typography.glyph(size: topBarGlyphSize, weight: .semibold))

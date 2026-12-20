@@ -69,7 +69,7 @@ struct SubmitSegmentSheet: View {
             .frame(maxWidth: 420)
             .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 16))
-            .accessibilityIdentifier("submitSegmentSheet")
+            .accessibilityIdentifier(AccessibilityID.SubmitSegment.sheet)
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
         }
@@ -88,7 +88,7 @@ struct SubmitSegmentSheet: View {
         HStack {
             Button(String(localized: "Cancel", bundle: .module)) { dismissIfIdle() }
                 .disabled(isSubmitting)
-                .accessibilityIdentifier("submitSegment.cancelButton")
+                .accessibilityIdentifier(AccessibilityID.SubmitSegment.cancelButton)
             Spacer()
             Text(String(localized: "Submit Segment", bundle: .module))
                 .fontWeight(.semibold)
@@ -175,7 +175,7 @@ struct SubmitSegmentSheet: View {
             }
         }
         .pickerStyle(.menu)
-        .accessibilityIdentifier("submitSegment.categoryPicker")
+        .accessibilityIdentifier(AccessibilityID.SubmitSegment.categoryPicker)
         .onChange(of: category) { _, newValue in
             // A highlight is a single moment: collapse End onto Start so
             // the pair stays valid when switching into/out of it.
@@ -191,12 +191,12 @@ struct SubmitSegmentSheet: View {
             Text(message(for: validationError))
                 .font(.caption)
                 .foregroundStyle(.red)
-                .accessibilityIdentifier("submitSegment.validationMessage")
+                .accessibilityIdentifier(AccessibilityID.SubmitSegment.validationMessage)
         } else if let startTime, let endTime {
             Text(feedbackText(start: startTime, end: endTime))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .accessibilityIdentifier("submitSegment.validationMessage")
+                .accessibilityIdentifier(AccessibilityID.SubmitSegment.validationMessage)
         }
     }
 
@@ -220,7 +220,7 @@ struct SubmitSegmentSheet: View {
         }
         .buttonStyle(.borderedProminent)
         .disabled(!canSubmit)
-        .accessibilityIdentifier("submitSegment.submitButton")
+        .accessibilityIdentifier(AccessibilityID.SubmitSegment.submitButton)
     }
 
     private var footnote: some View {
