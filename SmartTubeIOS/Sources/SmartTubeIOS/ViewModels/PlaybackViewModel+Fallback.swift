@@ -2295,10 +2295,10 @@ extension PlaybackViewModel {
         playerLog.notice("[webView/HLS] master manifest OK bytes=\(data.count)")
 
         // 2. Parse ALL variants for the quality picker and best ≥720p for initial playback.
-        let allVariants = parseHLSAllVariants(from: manifestText, baseURL: masterURL)
+        let allVariants = HLSManifestParsing.parseHLSAllVariants(from: manifestText, baseURL: masterURL)
         let bestURL =
-            parseHLSBestVariant(from: manifestText, baseURL: masterURL, minHeight: 720)
-            ?? parseHLSBestVariant(from: manifestText, baseURL: masterURL, minHeight: 0)
+            HLSManifestParsing.parseHLSBestVariant(from: manifestText, baseURL: masterURL, minHeight: 720)
+            ?? HLSManifestParsing.parseHLSBestVariant(from: manifestText, baseURL: masterURL, minHeight: 0)
         guard let bestURL else {
             playerLog.error("❌ [webView/HLS] no quality URL found in master manifest")
             return false
@@ -2361,7 +2361,7 @@ extension PlaybackViewModel {
         //     YouTube encodes dubbed languages in #EXT-X-STREAM-INF lines (not #EXT-X-MEDIA
         //     TYPE=AUDIO), so loadMediaSelectionGroup returns nil. We parse them directly here
         //     and populate AudioTrackManager so the language selector appears immediately.
-        let hlsLanguageTracks = parseHLSAudioLanguages(from: manifestText)
+        let hlsLanguageTracks = HLSManifestParsing.parseHLSAudioLanguages(from: manifestText)
         playerLog.notice(
             "[webView/HLS] YT-EXT-AUDIO-CONTENT-ID tracks: \(hlsLanguageTracks.count) — \(hlsLanguageTracks.map { $0.name }.joined(separator: ", "))"
         )
@@ -2569,7 +2569,7 @@ extension PlaybackViewModel {
         playerLog.notice("[wkHLS/lang] switching to contentID=\(idDisplay)")
 
         // Update hlsVariantURLs so quality switching preserves the selected language.
-        let langVariants = parseHLSVariantURLsForLanguage(
+        let langVariants = HLSManifestParsing.parseHLSVariantURLsForLanguage(
             contentID, from: manifestText,
             baseURL: masterURL)
         if !langVariants.isEmpty {
@@ -2657,57 +2657,6 @@ extension PlaybackViewModel {
         }
         playerLog.notice("[wkHLS/probe] HEAD probe timeout or failed — treating as expired")
         return false
-    }
-
-    /// Parses YouTube's HLS master manifest for dubbed-audio language tracks encoded via
-    /// YT-EXT-AUDIO-CONTENT-ID attributes on #EXT-X-STREAM-INF lines.
-    ///
-    /// YouTube does NOT use standard #EXT-X-MEDIA:TYPE=AUDIO groups for dubbed content.
-    /// Instead each quality level appears N times — once per audio language — with
-    /// YT-EXT-AUDIO-CONTENT-ID="xx-XX.N" identifying the language. The original audio
-    /// variant has no YT-EXT-AUDIO-CONTENT-ID and is NOT returned here.
-    ///
-    /// The YT-EXT-XTAGS attribute on each variant is base64-encoded protobuf containing
-    /// "acont=original" or "acont=dubbed-auto" plus "lang=xx-XX". We use this to mark
-    /// the `acont=original` track as isOriginal=true.
-    ///
-    /// Returns deduplicated AudioTrack array (original first if present, then dubbed).
-    private func parseHLSAudioLanguages(from manifest: String) -> [AudioTrack] {
-        SmartTubeIOSCore.parseHLSAudioLanguages(from: manifest)
-    }
-
-    /// Parses a map of stream height → variant URL from the HLS master manifest for a
-    /// specific dubbed-audio content ID. Used by switchHLSLanguage to update hlsVariantURLs.
-    /// If `contentID` is nil, returns original-audio variant URLs (no YT-EXT-AUDIO-CONTENT-ID).
-    private func parseHLSVariantURLsForLanguage(
-        _ contentID: String?,
-        from manifest: String,
-        baseURL: URL
-    ) -> [Int: URL] {
-        SmartTubeIOSCore.parseHLSVariantURLsForLanguage(contentID, from: manifest, baseURL: baseURL)
-    }
-
-    /// Extracts the value of a quoted HLS attribute (e.g. `ATTR="value"`) from a tag line.
-    private func extractQuotedHLSAttribute(_ name: String, from line: String) -> String? {
-        SmartTubeIOSCore.extractQuotedHLSAttribute(name, from: line)
-    }
-
-    /// Parses an HLS master M3U8 manifest and returns a map of stream height → variant URL
-    /// for all streams present. Handles both absolute and relative URIs.
-    /// Returns one URL per quality level — the first variant seen per height (original audio when
-    /// available, first dubbed entry as fallback when the manifest omits no-CONTENT-ID variants).
-    private func parseHLSAllVariants(from manifest: String, baseURL: URL) -> [Int: URL] {
-        SmartTubeIOSCore.parseHLSAllVariants(from: manifest, baseURL: baseURL)
-    }
-
-    /// Parses an HLS master M3U8 manifest and returns the URL of the best stream at ≥ `minHeight`.
-    /// Handles both absolute URIs and relative paths (resolved against `baseURL`).
-    private func parseHLSBestVariant(from manifest: String, baseURL: URL, minHeight: Int) -> URL? {
-        let result = SmartTubeIOSCore.parseHLSBestVariant(from: manifest, baseURL: baseURL, minHeight: minHeight)
-        if let result {
-            playerLog.notice("[webView/HLS] best variant ≥\(minHeight)p: \(result.absoluteString.prefix(80))")
-        }
-        return result
     }
 
     /// Proactively extracts and caches the WKWebView HLS master manifest URL for a neighbour
