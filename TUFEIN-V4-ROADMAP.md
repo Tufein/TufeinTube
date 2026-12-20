@@ -66,3 +66,22 @@
 - [ ] Resign-audit groen of eerlijk gerapporteerd; geen App Group-entitlements, PrivacyInfo klopt met gebruik.
 - [ ] WS4 voltooid (stap 4), zoekfilters/archief/transfer/hash/cast-URL elk geïmplementeerd uit bewijs óf precieze grens gedocumenteerd.
 - [ ] CI + alle builds groen; app toont 4.0.0 (36); gepusht; release live; iPhone bijgewerkt (Xcode-build; AltStore-installatie door gebruiker via de gids).
+
+---
+
+## 6. Uitvoeringsstatus V4 (20 december 2026)
+
+Acht van de tien agents geïntegreerd; altstore-ipa loopt nog (archive-build in achtergrond). Integratiewerk: centrale AccessibilityIDs (trending/screenshot/submit/download-format/transcript/replay/queue/translate/playlists). i18n + definitieve poort + IPA/release volgen zodra altstore-ipa landt.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| altstore-source ⭐ | Generator + source.json-template (schema uit officiële docs/code) | `6b5f215` |
+| docs-qa-v4 | Installatiegids + smoke §13 + release-notes/RREADME/XCUI | `f5a0c1a` |
+| altstore-audit | Geen resign-blockers; 2 PrivacyInfo-gaten gefixt; integratienotities | `24cba5e` |
+| ws4-step4 | AndroidVRStreamSource bedraad — **WS4 compleet** | `9a60cdd` |
+| tos-cast-url | Docs-only: geen betrouwbare TOS-stream-URL, knop blijft verborgen (evidentie in code) | `cac8c95` |
+| downloads-archive | Archive-skip in playlist/wachtrij; hoofdstuk-embed empirisch geblokkeerd (gedocumenteerd) | `68ec3a9` |
+| search-filters | Bestaande filters bleken correct behalve verwisselde medium/long-wirewaarden — gefixt + golden tests | `5dc5407` |
+| sb-privacy-hash | Gehashte SB-queries live geverifieerd + geïmplementeerd (fallback op full-ID) | `c2e1b8b` |
+| playlist-transfer | M3U/tekst export+import met preview (gast bulk / account per-video) | `be12c41` |
+| altstore-ipa ⭐ | Loopt nog (archive-build) | — |
