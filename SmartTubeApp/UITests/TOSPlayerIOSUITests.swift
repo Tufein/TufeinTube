@@ -878,5 +878,77 @@ final class TOSPlayerIOSUITests: XCTestCase {
                     + "after label='\(reopenedRow.label)' value='\(reopenedValue)')")
         }
     }
+
+    // MARK: - W15 pinch-zoom smoke (deterministic slice)
+
+    /// W15 (TUFEIN-W15-ROADMAP §1, sibling `pinch-tos`): pinching the TOS
+    /// player surface must not crash or lose the player.
+    ///
+    /// Determinism note: the zoom scale lives inside the WKWebView
+    /// (`window.__tufeinVideoZoom` via the zoom JS channel per the roadmap)
+    /// and is not exposed as an accessibility attribute/value in the spec,
+    /// and the TOS surface itself is not exposed under a stable identifier
+    /// (this file gestures on `app`/coordinates — see the swipe-down test).
+    /// So NO zoom-magnitude assert is made here. The pinch target is the
+    /// web view when it is exposed and hittable, else the app window (whose
+    /// centre is the player surface in fullscreen); if neither is hittable
+    /// the test SKIPs with that rationale. Only stable observables are
+    /// asserted: `tosPlayer.stateLabel` still exists and the app is still
+    /// runningForeground after pinch-out and pinch-in. Zoom/pan/reset
+    /// magnitudes, the 4× cap, and swipe-down-while-zoomed safety are
+    /// device-smoke §10a.
+    ///
+    /// Depends on sibling `pinch-tos` landing the magnification handler for
+    /// the gesture to have an effect; pre-merge the gesture is a no-op and
+    /// this passes on the no-crash/reachable observable only — it does NOT
+    /// prove zoom landed. Skip doctrine (file header): pre-player
+    /// unreachable skips; once playing, a lost player is a FAILURE.
+    /// No fixed sleeps — existence/hittable waits only.
+    func testTOSPlayerPinchZoomKeepsPlayerReachableAndDoesNotCrash() throws {
+        launchApp()
+        guard let cards = waitForVideoCards() else {
+            throw XCTSkip("No video cards found — network unavailable or home feed empty")
+        }
+        guard let card = firstNonShortCard(from: cards) else {
+            throw XCTSkip("No non-short video card found in first 20 cards")
+        }
+        let playingNote = XCTDarwinNotificationExpectation(notificationName: "com.void.smarttube.tosplayer.playing")
+        guard let stateLabel = openTOSPlayer(from: card) else {
+            throw XCTSkip("tosPlayer.stateLabel did not appear — TOS player was not opened")
+        }
+        guard XCTWaiter().wait(for: [playingNote], timeout: 20) == .completed else {
+            throw XCTSkip("playing notification never fired — IFrame embed failed to load")
+        }
+
+        let webView = app.webViews.firstMatch
+        let window = app.windows.firstMatch
+        let target: XCUIElement
+        if webView.waitForExistence(timeout: 2), webView.isHittable {
+            target = webView
+        } else if window.waitForExistence(timeout: 5) {
+            target = window
+        } else {
+            throw XCTSkip(
+                "No hittable TOS player surface or window for pinch on this build — "
+                    + "pinch needs a hittable player element; zoom behaviour is device-smoke §10a")
+        }
+
+        target.pinch(withScale: 2.0)
+        XCTAssertTrue(
+            stateLabel.waitForExistence(timeout: 5),
+            "tosPlayer.stateLabel must still exist after a pinch-out on the TOS player — "
+                + "pinch-zoom must not dismiss or lose the player (magnitude is device-smoke §10a)")
+        XCTAssertEqual(
+            app.state, .runningForeground,
+            "App must still be running after a pinch-out on the TOS player")
+
+        target.pinch(withScale: 0.5)
+        XCTAssertTrue(
+            stateLabel.waitForExistence(timeout: 5),
+            "tosPlayer.stateLabel must still exist after a pinch-in on the TOS player")
+        XCTAssertEqual(
+            app.state, .runningForeground,
+            "App must still be running after a pinch-in on the TOS player")
+    }
 }
 #endif  // os(iOS)

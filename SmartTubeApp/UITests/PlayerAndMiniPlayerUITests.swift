@@ -738,5 +738,59 @@ final class PlayerAndMiniPlayerUITests: XCTestCase {
             fitRow.isHittable,
             "Video Fit row must be hittable in the AVPlayer more menu")
     }
+
+    // MARK: - W15 pinch-zoom smoke (deterministic slice)
+
+    /// W15 (TUFEIN-W15-ROADMAP §1, sibling `pinch-avplayer`): pinching the
+    /// AVPlayer surface must not crash or lose the player.
+    ///
+    /// Determinism note: AVPlayer zoom is a CATransform3D scale+translate on
+    /// the player layer (roadmap §1) — it is not reflected in the
+    /// accessibility frame/label/value of any existing identifier
+    /// (`player.titleLabel` etc.), and no zoom-scale accessibility attribute
+    /// is in the spec. So NO zoom-magnitude assert is made here. The pinch
+    /// target is the app window (whose centre is the player surface in
+    /// fullscreen, the same element this file's swipe-down test gestures
+    /// on); if the window never appears the test SKIPs via captureAndSkip.
+    /// Only stable observables are asserted: `player.titleLabel` still
+    /// exists and the app is still runningForeground after pinch-out and
+    /// pinch-in. Magnitudes, pan clamping, video-change/mini/PiP reset, and
+    /// the double-tap arbitrage (zoomed reset instead of seek/aspect) are
+    /// device-smoke §10b.
+    ///
+    /// Depends on sibling `pinch-avplayer` landing the transform handler for
+    /// the gesture to have an effect; pre-merge the gesture is a no-op and
+    /// this passes on the no-crash/reachable observable only — it does NOT
+    /// prove zoom landed. Skip doctrine as in the Video Fit test above:
+    /// pre-player unreachable skips via openPlayerFromHome(); once the
+    /// player is open, a lost player is a FAILURE. No fixed sleeps —
+    /// existence waits only.
+    func testAVPlayerPinchZoomKeepsPlayerReachableAndDoesNotCrash() throws {
+        try XCTSkipIf(Self.skipAllTests, Self.skipReason)
+        try openPlayerFromHome()
+
+        let window = app.windows.firstMatch
+        guard window.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "App window did not appear — no hittable element to pinch deterministically on this build",
+                in: app)
+        }
+        window.pinch(withScale: 2.0)
+        XCTAssertTrue(
+            playerTitle.waitForExistence(timeout: 5),
+            "player.titleLabel must still exist after a pinch-out on the AVPlayer — "
+                + "pinch-zoom must not dismiss or lose the player (magnitude is device-smoke §10b)")
+        XCTAssertEqual(
+            app.state, .runningForeground,
+            "App must still be running after a pinch-out on the AVPlayer")
+
+        window.pinch(withScale: 0.5)
+        XCTAssertTrue(
+            playerTitle.waitForExistence(timeout: 5),
+            "player.titleLabel must still exist after a pinch-in on the AVPlayer")
+        XCTAssertEqual(
+            app.state, .runningForeground,
+            "App must still be running after a pinch-in on the AVPlayer")
+    }
     #endif
 }

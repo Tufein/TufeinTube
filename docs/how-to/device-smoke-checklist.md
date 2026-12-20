@@ -1,6 +1,6 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -13,6 +13,8 @@ the physical phone. Background: [TUFEIN-FLUID-ROADMAP.md](../../TUFEIN-FLUID-ROA
 (W3 scope and honest leftovers in §5). For a build claiming V2.0, also run §8
 below; on older builds mark §8 N-A ("not in this build") rather than failing it.
 For a build claiming W13, also run §9 below; on older builds mark §9 N-A
+("not in this build") rather than failing it.
+For a build claiming W15, also run §10 below; on older builds mark §10 N-A
 ("not in this build") rather than failing it.
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
@@ -623,6 +625,193 @@ Stats overlay — Video Fit row:
 - Pass when: the Video Fit row exists, matches the current mode before and
   after toggling, on each path tested.
 
+## 10. W15 additions — Pinch-zoom, downloads queue, history/search, Shorts like — on device only
+
+Run this section only on a build that claims to include W15. If a capability
+below is absent on this build (no pinch-zoom, no downloads pause, no history
+search field, and so on), mark that sub-item N-A with "not in this build" and
+note where you looked — absence on an older build is not a failure, but absence
+on the W15 candidate build is. Pinch-zoom is opt-in: the default scale is 1.0
+in both players, so until the user pinches the W14 behaviour (whole frame
+visible, nothing cropped) is unchanged.
+
+Pinch-zoom — TOS embed (portrait + landscape):
+
+- [ ] **(a) TOS pinch-zoom — zoom to 4×, pan, reset cases, swipe-down safety:**
+      open a 16:9 video in portrait (note the video id). Default check first:
+      the whole frame is visible exactly as in §9 (Fit letterbox, or the Fill
+      backdrop if you left it on Fill), with no crop introduced by default.
+      Pinch out on the video surface: the image zooms in, up to **4× maximum**
+      — pinch further and it must not zoom past 4×, glitch, or crash. While
+      zoomed, drag with one finger: the zoomed image pans, and panning stops
+      at the edges (the zoomed content never pans past the viewport edges and
+      never reveals empty space beyond the image). Pan to each edge and back;
+      playback continues throughout. **Double-tap reset:** while zoomed,
+      double-tap the surface — the zoom and pan reset to 1.0 and the whole
+      frame is visible again. Then run each reset case separately:
+      (i) zoom in, then change video (back + pick another video, or up-next) —
+      the new video starts at 1.0, whole frame visible;
+      (ii) zoom in, then rotate portrait ↔ landscape — after the rotation the
+      zoom is reset to 1.0 and the whole frame is visible (in landscape also
+      re-check §9a2: edge-to-edge, subtitles fully visible, nothing cut off).
+      Landscape from the start: rotate to landscape fullscreen first, then
+      pinch to zoom, pan, and double-tap to reset — same 4× cap, same pan
+      clamping, same whole-frame reset. **Swipe-down safety while zoomed:**
+      zoom in past 1.0, then swipe down past the §2 threshold (at least 90pt,
+      or a fast flick at or above 800pt/s) starting on the video surface.
+      Expected: swipe-down-to-mini/PiP + Home return (§2) does **not** engage
+      while zoomed — the drag pans instead, you stay fullscreen in the same
+      video, and playback continues (no mini-player, no pop-up, no tab
+      switch). Double-tap to reset to 1.0 and repeat the same swipe-down:
+      now §2 behaviour applies again (pop-up/mini + Home return). Try the
+      zoomed swipe-down 2–3 times, varying direction, before concluding.
+- Pass when: default 1.0 keeps the whole frame visible, pinch zooms to at
+  most 4×, one-finger pan works while zoomed and clamps at the edges,
+  double-tap resets only-when-zoomed behaviour holds, zoom resets on video
+  change and on portrait↔landscape rotation in both orientations, a
+  past-threshold swipe-down never engages mini/PiP/Home-return while zoomed
+  (and works again after reset), and playback never freezes or crashes.
+
+Pinch-zoom — AVPlayer path:
+
+- [ ] **(b) AVPlayer pinch-zoom + double-tap arbitrage:** if this
+      build/device reaches the AVPlayer player (fallback or manual path —
+      note how you got there, plus video id and account state), repeat the
+      core of (a) on that path: default 1.0 with the whole frame visible,
+      pinch zooms to at most 4×, one-finger pan while zoomed clamps at the
+      edges, a past-threshold swipe-down does not engage mini/PiP while
+      zoomed, and zoom resets on video change. Mini/PiP reset: zoom in, then
+      minimize via the back button (after resetting, if swipe-down is what
+      you normally use) — the mini-player/PiP entry must show scale 1.0, and
+      reopening fullscreen also starts at 1.0. **Double-tap arbitrage
+      (explicit):** while zoomed, double-tap must reset the zoom *instead
+      of* the existing double-tap actions — no seek jump (playhead does not
+      jump forward/back by the usual seek increment) and no aspect toggle;
+      only the zoom resets to 1.0. While **not** zoomed, double-tap keeps
+      the build's existing behaviour unchanged — note what it did (seek
+      and/or aspect toggle) and confirm that still happens at 1.0. If
+      AVPlayer is not reachable on this build, mark N-A with that reason
+      instead of forcing a fallback mid-test.
+- Pass when: pinch/pan/reset match (a) on the AVPlayer path, mini/PiP entry
+  is always scale 1.0, double-tap while zoomed resets zoom only (no seek, no
+  aspect change), and double-tap while unzoomed behaves exactly as before.
+
+Downloads queue — pause/resume/retry + concurrency:
+
+- [ ] **(c) Downloads pause/resume (Range-restart honesty)/retry/concurrency:**
+      prerequisite: Downloads compiled in as in §8 (personal build; only
+      download content you have the rights/permission to test with, and note
+      the video ids). Find the max-concurrent-downloads setting on this build
+      (note the exact label/place; the default on a fresh/reset install is
+      **2**, range 1–4 where offered). Concurrency first: with the setting at
+      its default 2, start three downloads — at most two should be active at
+      once and the third should wait (queued/waiting state, not failed);
+      when one finishes or is paused, the waiting download starts next, in
+      the order started (FIFO). Set the limit to 1 and confirm only one
+      download is active while the rest wait; set it to the maximum offered
+      and confirm more downloads run in parallel (note the states you
+      actually saw — network-dependent timing is not a failure). Pause/resume:
+      pause an active download part-way and note its progress; leave
+      Downloads (and relaunch the app once if time permits) — the paused
+      state and partial progress must survive. Resume it and watch the
+      progress counter immediately: **either** it continues from the paused
+      progress (honest HTTP Range resume — only possible when the server
+      advertised `Accept-Ranges: bytes` in the initial response) **or** it
+      restarts from zero with a visibly fresh status. A restart presented as
+      a resume from the partial file (or a progress jump that fakes it) is a
+      Fail — the honesty check is the point of this step; record the
+      progress before pause, right after resume, and which of the two
+      behaviours happened. Retry: retry a paused or failed download —
+      expected: its status/progress clears and the download starts again;
+      completed downloads are unaffected. Finish with the limit back at the
+      default 2 and note the final setting you left.
+- Logs to check: filter for `[download]` (category Download) around the
+  pause/resume/retry attempts and copy the exact pause/resume/restart
+  line(s) into your notes if this build logs them; the on-screen progress
+  behaviour above is the primary evidence for the Range-restart honesty
+  check.
+- Pass when: the concurrency limit is honoured with FIFO waiting, pause
+  keeps partial progress/status across navigation and relaunch, resume
+  either truly continues (Range) or visibly restarts fresh — never fakes a
+  resume — retry restarts a paused/failed download cleanly, and no download
+  is lost or duplicated.
+
+History search/filter/bulk-delete:
+
+- [ ] **(d) History search, date filter, bulk delete:** make sure local
+      history is non-empty first (watch a few videos if needed; note roughly
+      how many entries and a distinctive title word and channel name). Open
+      **Library → History** (note where the search field sits on this build).
+      Search: type a word from a known title — expected: the list filters to
+      matching entries live as you type (or on submit, per this build — note
+      which). Clear it, then search by channel name — the same entry must be
+      found by channel too. Type nonsense: an honest empty/no-results state,
+      no crash, and clearing restores the full list. Date filter: apply each
+      filter this build offers (Today / This week / This month / All — note
+      the exact labels) — the count should shrink sensibly (Today ⊆ week ⊆
+      month ⊆ All) and returning to All restores everything. Per-item delete
+      first: remove one entry the existing way and confirm only it disappears.
+      Bulk delete filtered: apply a filter/search that matches a subset, then
+      delete the filtered results and confirm the confirmation dialog —
+      expected: only the filtered subset is removed; entries outside the
+      filter remain (clear the filter/search and verify). Finally use
+      clear-all/wis-alles with its confirmation: history empties, stays empty
+      after relaunch, and the per-item flow is unaffected on whatever entries
+      remain if you test it before the clear-all.
+- Pass when: title and channel search both find entries, nonsense shows an
+  honest empty state, date filters nest sensibly, filtered bulk-delete
+  removes only the subset, clear-all empties persistently, and single-item
+  delete still works.
+
+Search recents + Incognito:
+
+- [ ] **(e) Search recents, Incognito records nothing, clear:**
+      open **Search** with an empty query (note whether a recents section is
+      shown and what it contains — on a fresh install it may legitimately be
+      empty; say so instead of failing it). Submit a distinctive search the
+      real way — type it and press return/search (not per-keystroke
+      suggestions). Clear the query back to empty: the submitted term now
+      appears in the recents. Submit the same term again — expected: it
+      moves to the front with no duplicate entry (recents are capped; the
+      cap is 20 — only submit 20+ distinct terms if you have time, and note
+      whether you tested the cap or not). Tap a recent: that exact search
+      runs. Removal: remove one recent with its per-item action if this build
+      offers one, then use clear-all-recents and confirm — expected: the
+      list is empty and stays empty after relaunch. **Incognito:** turn
+      Incognito mode on (note where you found it), submit a distinctive
+      search, turn Incognito off, and clear the query: that term must **not**
+      appear in the recents. Afterwards, one normal (non-Incognito) submit
+      must still be recorded, proving recording itself still works.
+- Pass when: only explicit submits are recorded (once per term, moved to
+  front on re-submit, capped at 20), tapping a recent runs it, per-item and
+  clear-all removal persist across relaunch, and an Incognito search records
+  nothing while normal recording still works afterwards.
+
+Shorts double-tap like (conditional):
+
+- [ ] **(f) Shorts double-tap like — only if the toggle exists on this build:**
+      first establish whether this build has the toggle at all: double-tap a
+      Short you have not liked and look for a like state change (like
+      button/count/heart), noting any like toggle this build offers in the
+      Shorts overlay. **If no double-tap-like toggle exists on this build,
+      mark N-A with "no double-tap-like toggle on this build"** (a like path
+      may be unavailable on this build — that is a documented blocker, not
+      something to fake) and still do the play/pause sanity check below.
+      If the toggle exists: double-tap an unliked Short — expected: it
+      becomes liked (button/count/heart state changes; a heart animation may
+      show, but not when Reduce Motion is on — note which you saw), and
+      double-tap again unlikes it. Note the account state used: liking needs
+      a signed-in account, so a signed-out attempt may honestly no-op or
+      prompt — record what actually happened instead of forcing it.
+      Play/pause sanity (either branch): single-tap toggles play/pause
+      exactly once on the same Short and never likes/unlikes it; page up/down
+      between Shorts still pages once per swipe (§2e/§8 unchanged). Note any
+      pause delay you observe from double-tap detection — a short, documented
+      delay is acceptable, a lost or doubled toggle is not.
+- Pass when: either the toggle exists and like/unlike via double-tap works
+  with play/pause intact, or its absence is documented as N-A above with
+  play/pause and paging sanity still passing.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -657,5 +846,11 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 9b. Video Fit AVPlayer (W13/W14)          | Pass/Fail/N-A    | how AVPlayer reached, whole frame visible in Fit/Fill + relaunch persistence? or N-A reason |
 | 9c. Service Health no-data (W13)          | Pass/Fail/N-A    | no-segments video id → SponsorBlock no-data (not failure/404)? no-branding video id → DeArrow healthy? |
 | 9d. Stats Video Fit row (W13)             | Pass/Fail/N-A    | TOS/AVPlayer? row matched Fit/Fill before and after toggle? |
+| 10a. Pinch-zoom TOS (W15)                 | Pass/Fail/N-A    | video id, 4× cap?, pan clamps?, double-tap reset?, reset on video change/rotation?, swipe-down safe while zoomed? |
+| 10b. Pinch-zoom AVPlayer (W15)            | Pass/Fail/N-A    | how AVPlayer reached, 4× cap/pan?, mini/PiP scale 1?, double-tap arbitrage (zoomed reset vs unzoomed seek/aspect)? or N-A reason |
+| 10c. Downloads queue (W15)                | Pass/Fail/N-A    | concurrency setting/label, FIFO?, pause kept progress?, resume = Range-continue or honest restart?, retry? `[download]` line |
+| 10d. History search/filter/bulk-delete (W15) | Pass/Fail/N-A | title+channel found?, date filters nest?, filtered delete subset only?, clear-all persisted? |
+| 10e. Search recents + Incognito (W15)     | Pass/Fail/N-A    | submit recorded/dedupe-to-front?, tap runs?, clear-all persisted?, Incognito recorded nothing? |
+| 10f. Shorts double-tap like (W15)         | Pass/Fail/N-A    | toggle exists on this build? like/unlike?, single-tap play/pause intact? or N-A "no toggle on this build" |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>

@@ -48,7 +48,11 @@ not on the App Store or TestFlight.
   frame visible (never crops) and fills the space around it with a blurred backdrop.
   The full-screen player surface is edge-to-edge on iOS, applying live in both the
   TOS embed and AVPlayer paths, persisting across video changes and relaunch, and
-  shown in the stats overlay
+  shown in the stats overlay. Pinch-zoom sits on top, opt-in: the default scale is
+  1.0 (whole frame visible, exactly as above) until you pinch, which zooms up to
+  4× with one-finger pan while zoomed, double-tap to reset when zoomed, auto-reset
+  on video change/rotation (and mini/PiP entry on AVPlayer), and swipe-down
+  dismissal disabled while zoomed so panning never dismisses the player
 - Audio-only mode (AVPlayer), Picture-in-Picture (including background/auto-PiP on
   supported devices), mini-player with background audio, adjustable and custom speeds
   (including per-channel speed memory), seek intervals, sleep timer with fade-out, and
@@ -79,6 +83,10 @@ not on the App Store or TestFlight.
 - Home, Subscriptions, Shorts, History, Search, Playlists, Library, and channel pages
   (Videos/Shorts/Live/Playlists/About)
 - Local subscriptions (RSS feeds without a Google account) and local watch history
+- Searchable local history (title/channel search, Today/This week/This month/All
+  date filters, delete filtered results or clear all with confirmation) and recent
+  searches on the Search tab (recorded only on submit, never in Incognito;
+  per-item removal and clear-all)
 - Google OAuth sign-in via the YouTube TV device-code flow, with Brand Account switching
   and multiple saved Google accounts with an in-app account switcher
 - Live badges, scheduled/upcoming states and a read-only live chat panel (experimental;
@@ -133,8 +141,11 @@ not on the App Store or TestFlight.
 - **Downloads (personal builds, your responsibility):** downloads are compiled
   in for this personal build (`ENABLE_DOWNLOADS` on for the SmartTube target) —
   download from the player or a video card, play from Library → Downloads, and
-  swipe to delete. This is a personal Xcode / Personal Team build, not an App
-  Store build: only download content you have the rights or permission for, and
+  swipe to delete, with a download queue: pause/resume/retry per download (honest
+  Range resume only when the server advertised it, otherwise a visible fresh
+  restart) and a max-concurrent setting (default 2, FIFO waiting queue). This is
+  a personal Xcode / Personal Team build, not an App Store build: only download
+  content you have the rights or permission for, and
   you are responsible for how you use the feature.
 
 ### Known limitations

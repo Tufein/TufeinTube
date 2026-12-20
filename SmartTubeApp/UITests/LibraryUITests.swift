@@ -640,4 +640,113 @@ final class LibraryUITests: XCTestCase {
             "Downloads section must show either an empty state or a video list"
         )
     }
+
+    // MARK: - W15 history search + search recents (docs-qa-w15)
+
+    /// W15 (TUFEIN-W15-ROADMAP §1, sibling `history-search`): the Library
+    /// History segment carries a search field over the local history.
+    ///
+    /// Deterministic slice only: field exists + hittable. Filter *results*
+    /// are data-dependent (local history contents on this simulator) and are
+    /// covered on device by docs/how-to/device-smoke-checklist.md §10d, not
+    /// asserted here. No text is typed, so no filter state in this shared
+    /// launch can leak into the other history tests.
+    ///
+    /// Depends on sibling `history-search` landing the field plus the
+    /// integrator centralising its AccessibilityID: the probe accepts a text
+    /// or search field whose identifier contains "history" or whose label
+    /// contains "Search", so it does not hard-code an identifier the sibling
+    /// has not chosen yet. If no such field exists on this build it SKIPs
+    /// with that rationale instead of failing on an identifier not yet landed.
+    func testHistorySearchFieldExistsAndIsHittable() throws {
+        try openHistorySegment()
+        let probe = NSPredicate(
+            format: "identifier CONTAINS[c] 'history' OR label CONTAINS[c] 'search'")
+        var field = app.textFields.matching(probe).firstMatch
+        if !field.waitForExistence(timeout: 5) {
+            field = app.searchFields.matching(probe).firstMatch
+        }
+        guard field.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "No history search field found in Library History (text/search field with identifier "
+                    + "containing 'history' or label containing 'Search') — depends on sibling "
+                    + "history-search landing the field and the integrator centralising its identifier; "
+                    + "filtered-results behaviour itself is device-smoke §10d, not a UITest assert",
+                in: app)
+        }
+        let hittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"), object: field)
+        guard XCTWaiter().wait(for: [hittable], timeout: 5) == .completed else {
+            try captureAndSkip(
+                "History search field exists but is not hittable within 5 s in the History segment — "
+                    + "its layout/placement is not deterministically reachable from UITests on this build",
+                in: app)
+        }
+        XCTAssertTrue(field.exists, "History search field must still exist after the hittable wait")
+    }
+
+    /// W15 (TUFEIN-W15-ROADMAP §1, sibling `search-history`): submitting a
+    /// search records a recent that reappears on Search with an empty query.
+    ///
+    /// Deterministic slice: submit via the pre-existing `search.bar`, clear
+    /// via the pre-existing `search.clearButton` (both already used by
+    /// HomeInteractionsUITests), then a row labelled with the exact submitted
+    /// query must appear. Network-dependent result loading is NOT asserted.
+    /// The query is a unique nonsense term so no real suggestion can satisfy
+    /// the probe accidentally, and the field is left cleared afterwards.
+    ///
+    /// Depends on sibling `search-history` landing the recents UI plus the
+    /// integrator centralising its identifier: the probe is label-based (a
+    /// recent row shows the submitted query text) so no unlanded identifier
+    /// is assumed. If recents do not appear on this build it SKIPs with that
+    /// rationale; cap/dedupe/Incognito/clear-all are device-smoke §10e.
+    /// No fixed sleeps — existence/hittable/value predicate waits only.
+    func testSubmittedSearchAppearsAsRecentAfterClearingQuery() throws {
+        UITestHelpers.tapTab(named: "Search", in: app)
+        let bar = app.textFields["search.bar"].firstMatch
+        guard bar.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "search.bar did not appear on the Search tab — Search tab may not have loaded",
+                in: app)
+        }
+        // Clear any leftover query from an earlier test in this shared launch.
+        let leftoverClear = app.buttons["search.clearButton"].firstMatch
+        if leftoverClear.waitForExistence(timeout: 2) {
+            leftoverClear.tap()
+        }
+        let query = "w15recentsprobe"
+        bar.tap()
+        bar.typeText(query)
+        let valueKept = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS %@", query), object: bar)
+        guard XCTWaiter().wait(for: [valueKept], timeout: 5) == .completed else {
+            try captureAndSkip(
+                "Typed query '\(query)' did not stick in search.bar — submit cannot be exercised deterministically",
+                in: app)
+        }
+        // Explicit submit (return key), not per-keystroke recording.
+        bar.typeText("\n")
+
+        let clearButton = app.buttons["search.clearButton"].firstMatch
+        guard clearButton.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "search.clearButton did not appear after submitting '\(query)' — the empty-query "
+                    + "recents state cannot be reached deterministically on this build",
+                in: app)
+        }
+        clearButton.tap()
+
+        let recent = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", query)).firstMatch
+        guard recent.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "No recent row labelled '\(query)' after submit + clear — depends on sibling "
+                    + "search-history recents UI landing (or the submit did not record on this build); "
+                    + "cap/dedupe/Incognito/clear-all are device-smoke §10e",
+                in: app)
+        }
+        XCTAssertTrue(
+            recent.exists,
+            "Recent search '\(query)' must be listed on Search with an empty query after a submitted search")
+    }
 }

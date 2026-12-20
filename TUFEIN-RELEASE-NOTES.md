@@ -1,5 +1,67 @@
 # TufeinTube — release notes
 
+## W15-ronde — Pinch-zoom zonder crop, downloads-queue en doorzoekbare geschiedenis (20 december 2026)
+
+- **Pinch-zoom in TOS én AVPlayer — standaard blijft alles zichtbaar:**
+  knijpen is opt-in bovenop het W14-gedrag. De standaardzoom is **1.0** in
+  beide spelers: de hele frame blijft zichtbaar en niets wordt gecropt tot
+  de gebruiker actief knijpt. Knijpen zoomt tot maximaal **4×**, met
+  éénvinger-pan zolang gezoomd (begrensd aan de schermranden, zodat de
+  inhoud nooit voorbij de randen schuift); een dubbeltik reset naar 1.0 als
+  gezoomd. De zoom reset bij videowissel en bij portret↔landschap-rotatie
+  (TOS), respectievelijk bij videowissel en mini/PiP-intrede (AVPlayer —
+  mini/PiP toont altijd schaal 1). Swipe-down-naar-mini/PiP schakelt
+  **nooit** in zolang gezoomd is, zodat pannen nooit als sluiten voelt.
+  AVPlayer-dubbeltik-arbitrage is expliciet: gezoomd reset een dubbeltik de
+  zoom in plaats van seek/aspect-toggle; ongezoomd blijft het bestaande
+  dubbeltik-gedrag ongewijzigd. Met Reduce Motion is er geen animatie op
+  zoom, pan of reset.
+- **WS4 stap 1 — StreamSource-fundering, geen gedragsverandering:** alleen
+  de eerste decompositiestap van de fallback-code: het `StreamSource`-
+  protocoltype beschrijft het toekomstige attempt-contract en de pure
+  HLS-manifest-helpers zijn uit `PlaybackViewModel+Fallback.swift`
+  geëxtraheerd naar een apart type (`HLSManifestParsing`), met tests die het
+  huidige gedrag op fixtures pinnen. De call-sites roepen daarna alleen nog
+  het nieuwe type aan; er is geen nieuwe fallback-branch en geen
+  herschikking van de pogingvolgorde — de uitkomsten blijven identiek.
+- **Downloads-queue — pauzeren, hervatten, herproberen:** per download in
+  Downloads pauzeren/hervatten/herproberen. Pauzeren behoudt het
+  deelbestand en de status. Hervatten gebruikt HTTP Range **alleen** als de
+  server `Accept-Ranges: bytes` adverteerde in de initiële responseheaders;
+  kan dat niet, dan start de download eerlijk opnieuw met een verse status —
+  geen nep-pauze en geen nep-hervatting. Herproberen wist de status en
+  start opnieuw. Een instelling voor het maximum aantal gelijktijdige
+  downloads (standaard **2**, bereik 1–4) begrenst hoeveel downloads tegelijk
+  lopen; de rest wacht in FIFO-volgorde.
+- **Geschiedenis doorzoekbaar en filterbaar:** de lokale geschiedenis heeft
+  een zoekveld (titel/kanaal) en een datumfilter (vandaag / deze week /
+  deze maand / alles). De gefilterde resultaten zijn in één keer te
+  verwijderen en alles is met bevestiging te wissen; het bestaande
+  verwijderen per item blijft werken.
+- **Recente zoekopdrachten:** de Zoek-tab toont recents bij een lege query
+  (max. 20, een herhaling schuift naar voren zonder duplicaten; per item te
+  verwijderen en in één keer te wissen; tikken voert de zoekopdracht uit).
+  Alleen een expliciete submit legt iets vast — niet per toetsaanslag —
+  nooit in Incognito-modus en nooit een lege/leegruimte-opdracht.
+- **Shorts dubbeltik-like (alleen als de schakelaar op deze build bestaat):**
+  een dubbeltik op een Short schakelt like in/uit via het bestaande
+  like-pad van de Shorts-speler, zonder de single-tap play/pause te breken.
+  Bestaat dat pad op deze build niet, dan is er bewust geen nep-actie: de
+  ontbrekende schakelaar wordt als blocker gedocumenteerd (zie de
+  toestelchecklist §10f) in plaats van een like te veinzen.
+- **Nog te verifiëren op toestel (eerlijke kanttekening):** het
+  pinch-/pan-/resetgedrag in de echte speleroppervlakken (inclusief
+  swipe-down-veiligheid tijdens pan en de dubbeltik-arbitrage), de
+  Range-hervatting versus eerlijke herstart, de concurrency/FIFO-wachtrij,
+  history-search/filter/bulk-delete, recents inclusief Incognito-gedrag en
+  de Shorts-like zijn pas “geverifieerd” na de toestel-smoke
+  (`docs/how-to/device-smoke-checklist.md` §10); de simulator kan
+  PiP/VP9/AV1 niet draaien en bewijst dit deel dus niet. Dit hoofdstuk noemt
+  bewust geen definitieve versie/build: die wordt bij de releasepoort door
+  de integrator gebumpt en in de gebouwde app geverifieerd vóór tagging.
+
+---
+
 ## W14-fix — Video volledig zichtbaar + schermvullend (20 december 2026, na v2.2.0)
 
 - **Niets meer afgekapt: de hele video is altijd zichtbaar.** De W13
