@@ -92,6 +92,7 @@ public struct VideoCardView: View {
     #if !os(tvOS)
     #if ENABLE_DOWNLOADS
     @Environment(VideoDownloadService.self) private var downloadService
+    @State private var showDownloadFormatPicker = false
     #endif
     #endif
     #if os(tvOS)
@@ -342,6 +343,11 @@ public struct VideoCardView: View {
                     onFinished: handlePlaylistPickerResult
                 )
             }
+            #if ENABLE_DOWNLOADS
+        .sheet(isPresented: $showDownloadFormatPicker) {
+            DownloadFormatPickerView(video: video, downloadService: downloadService)
+        }
+            #endif
             .sheet(item: $deArrowEditorMode) { mode in
                 DeArrowLocalOverrideEditorView(
                     video: video, mode: mode, existing: localOverride
@@ -562,6 +568,14 @@ public struct VideoCardView: View {
             }
         }
         .disabled(downloadService.state.isActive)
+        Button {
+            showDownloadFormatPicker = true
+        } label: {
+            Label("Download…", systemImage: AppSymbol.download)
+        }
+        .disabled(downloadService.state.isActive)
+        // Literal flagged: integrator to register in AccessibilityID.
+        .accessibilityIdentifier("video.menu.downloadFormats")
         Button {
             downloadService.download(video: video, mode: .audioOnly)
         } label: {

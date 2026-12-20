@@ -122,6 +122,13 @@ public final class VideoDownloadService {
         let mode: DownloadMode
         let includeSubtitles: Bool
         let preferredCaptionLanguage: String?
+        /// Per-download format choice (W17): the exact video height the
+        /// user picked in the format picker, or nil for the historic
+        /// selection (best muxed, else best adaptive merge). In-memory
+        /// only — the persisted `PendingDownload` record is unchanged, so
+        /// a pause/resume or app-restart retry re-resolves with default
+        /// selection rather than resurrecting a stale rendition choice.
+        let preferredHeight: Int?
         let playlistId: String?
         let playlistTitle: String?
     }
@@ -235,21 +242,43 @@ public final class VideoDownloadService {
     /// compiling: defaults are video+audio with a best-effort subtitle
     /// sidecar. `mode: .audioOnly` stores only the adaptive audio track
     /// (`.m4a`, no Photos save); see `DownloadMode.streamURL(in:)`.
+    ///
+    /// `preferredHeight` (W17, default nil) is the per-download format
+    /// picker's choice: stream selection is constrained to that exact
+    /// height (muxed first, then the adaptive merge at that height),
+    /// instead of the historic best-available pick. Nil keeps today's
+    /// behavior byte-for-byte, and `.audioOnly` ignores the height.
     public func download(
         video: Video,
         mode: DownloadMode = .videoAudio,
         includeSubtitles: Bool = true,
-        preferredCaptionLanguage: String? = nil
+        preferredCaptionLanguage: String? = nil,
+        preferredHeight: Int? = nil
     ) {
         let request = DownloadRequest(
             video: video,
             mode: mode,
             includeSubtitles: includeSubtitles,
             preferredCaptionLanguage: preferredCaptionLanguage,
+            preferredHeight: preferredHeight,
             playlistId: nil,
             playlistTitle: nil
         )
         enqueue(request)
+    }
+
+    /// Resolves the format picker's options for one video (W17) using the
+    /// same player-info fetches the download pipeline itself uses — Web
+    /// (`fetchPlayerInfoForDownload`, the direct-muxed candidate) and
+    /// Android (`fetchPlayerInfoAndroid`, the adaptive-merge and
+    /// audio-only candidate). No new network shapes. A client that fails
+    /// simply contributes no formats; when neither resolves, the result
+    /// is honestly empty and the picker shows its unavailable state.
+    public func fetchDownloadFormatOptions(videoId: String) async -> DownloadFormatAvailability {
+        async let webInfo = try? api.fetchPlayerInfoForDownload(videoId: videoId)
+        async let androidInfo = try? api.fetchPlayerInfoAndroid(videoId: videoId)
+        let (web, android) = await (webInfo, androidInfo)
+        return DownloadFormatOptions.availability(webInfo: web, androidInfo: android)
     }
 
     /// Outcome of `saveThumbnailToPhotos(video:)`, surfaced to the card
@@ -537,6 +566,7 @@ public final class VideoDownloadService {
             mode: item.mode,
             includeSubtitles: item.includeSubtitles,
             preferredCaptionLanguage: item.preferredCaptionLanguage,
+            preferredHeight: nil,
             playlistId: item.playlistId,
             playlistTitle: item.playlistTitle)
         scheduler.enqueue(videoId)
@@ -559,6 +589,7 @@ public final class VideoDownloadService {
                     mode: item.mode,
                     includeSubtitles: item.includeSubtitles,
                     preferredCaptionLanguage: item.preferredCaptionLanguage,
+                    preferredHeight: nil,
                     playlistId: item.playlistId,
                     playlistTitle: item.playlistTitle)
                 scheduler.enqueue(item.videoId)
@@ -867,7 +898,9 @@ public final class VideoDownloadService {
                 return .failed("Photo library access is required to save the video")
             }
 
-            if let (tempURL, captionTracks) = await tryDirectDownload(videoId: video.id, mode: request.mode) {
+            if let (tempURL, captionTracks) = await tryDirectDownload(
+                videoId: video.id, mode: request.mode, preferredHeight: request.preferredHeight)
+            {
                 downloadLog.notice("[download] remuxing for Photos compatibility")
                 #if os(iOS)
                 if #available(iOS 16.1, *) { await updateLiveActivity(phase: .saving, progress: 1) }
@@ -898,7 +931,9 @@ public final class VideoDownloadService {
                     "[download]   [\(i)] mime=\(fmt.mimeType) label=\(fmt.label) hasURL=\(fmt.url != nil) bitrate=\(fmt.bitrate ?? 0)"
                 )
             }
-            guard let videoURL = androidInfo.bestAdaptiveVideoURL,
+            guard
+                let videoURL = DownloadFormatOptions.adaptiveVideoURL(
+                    in: androidInfo, preferredHeight: request.preferredHeight),
                 let audioURL = androidInfo.bestAdaptiveAudioURL
             else {
                 downloadLog.error("[download] ❌ no adaptive video/audio streams found")
@@ -1088,6 +1123,7 @@ public final class VideoDownloadService {
                 mode: job.mode,
                 includeSubtitles: includeSubtitles,
                 preferredCaptionLanguage: preferredCaptionLanguage,
+                preferredHeight: nil,
                 playlistId: job.playlistId,
                 playlistTitle: job.title
             )
@@ -1130,7 +1166,7 @@ public final class VideoDownloadService {
     /// Note: TVHTML5-signed CDN URLs always return 403 when fetched without session cookies,
     /// so the Android client (c=ANDROID URLs) is used as the reliable fallback.
     private func tryDirectDownload(
-        videoId: String, mode: DownloadMode
+        videoId: String, mode: DownloadMode, preferredHeight: Int? = nil
     ) async -> (tempURL: URL, captionTracks: [CaptionTrack])? {
         let candidates: [ClientCandidate] = [
             ClientCandidate(
@@ -1154,7 +1190,9 @@ public final class VideoDownloadService {
                     "[download]   [\(i)] mime=\(fmt.mimeType) label=\(fmt.label) hasURL=\(fmt.url != nil) bitrate=\(fmt.bitrate ?? 0)"
                 )
             }
-            guard let muxedURL = info.bestMuxedDownloadURL else {
+            guard
+                let muxedURL = DownloadFormatOptions.muxedURL(in: info, preferredHeight: preferredHeight)
+            else {
                 downloadLog.notice("[download] \(label) — no muxed MP4, trying next")
                 continue
             }
@@ -1936,6 +1974,218 @@ public final class VideoDownloadService {
         #else
         throw URLError(.unsupportedURL)
         #endif
+    }
+}
+
+// MARK: - Download format options (W17 per-download format picker)
+//
+// Pure derivation of the picker's rows from the same PlayerInfo formats
+// the pipeline already selects from, mirroring today's preference order
+// exactly instead of inventing a new one:
+//   - Per client, the representative format at a height is the
+//     highest-bitrate eligible format — the same sort
+//     `PlayerInfo.bestMuxedDownloadURL` / `bestAdaptiveVideoURL` use.
+//   - A height offered as muxed when either client (Web first, then
+//     Android — `tryDirectDownload`'s candidate order) has a muxed MP4
+//     at that height; the pipeline tries the direct muxed download
+//     before the adaptive merge, so muxed wins the row when both exist.
+//   - A height offered as adaptive-merge only from the Android info
+//     (the pipeline's adaptive fallback client) and only when that info
+//     also has an `audio/mp4` partner to merge with.
+//   - Audio-only follows `tryAudioOnlyDownload`'s order (Android, then
+//     Web) and exists only when an `audio/mp4` rendition is present.
+// Eligibility itself is the pipeline's own: `video/mp4` (+ URL) for
+// video, split muxed (two codecs, `", "`) vs adaptive (one codec), and
+// `audio/mp4` (+ URL) for audio. WebM/other renditions the MP4-only
+// pipeline cannot save to Photos are never offered.
+//
+// `contentLength` is carried on the option but `VideoFormat` has no
+// such field today (the parser drops the payload's `contentLength`),
+// so production rows have no size until Core carries it; the
+// `contentLengths` map is the seam for that follow-up, and rows
+// without a known length simply show no size.
+
+/// One selectable row in the download format picker.
+public struct DownloadFormatOption: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case video(height: Int)
+        case audioOnly
+    }
+
+    public let kind: Kind
+    public let mimeType: String
+    /// Short codec name from the format (`VideoFormat.codecShortLabel`).
+    public let codecLabel: String
+    public let fps: Int
+    public let bitrate: Int?
+    /// True when the representative format is a direct muxed MP4;
+    /// false for adaptive-merge video and for audio-only.
+    public let isMuxed: Bool
+    /// Total bytes when known; nil means the row shows no size.
+    public let contentLength: Int64?
+
+    public init(
+        kind: Kind,
+        mimeType: String,
+        codecLabel: String,
+        fps: Int = 0,
+        bitrate: Int? = nil,
+        isMuxed: Bool = false,
+        contentLength: Int64? = nil
+    ) {
+        self.kind = kind
+        self.mimeType = mimeType
+        self.codecLabel = codecLabel
+        self.fps = fps
+        self.bitrate = bitrate
+        self.isMuxed = isMuxed
+        self.contentLength = contentLength
+    }
+
+    public var id: String {
+        switch kind {
+        case .video(let height): return "video-\(height)"
+        case .audioOnly: return "audio-only"
+        }
+    }
+
+    public var height: Int? {
+        if case .video(let height) = kind { return height }
+        return nil
+    }
+}
+
+/// What the picker resolved for one video: the offered rows plus
+/// whether a subtitle sidecar is expected (any resolved info carries
+/// caption tracks — the pipeline's existing best-effort sidecar).
+public struct DownloadFormatAvailability: Equatable, Sendable {
+    public let options: [DownloadFormatOption]
+    public let hasSubtitleSidecar: Bool
+
+    public init(options: [DownloadFormatOption], hasSubtitleSidecar: Bool) {
+        self.options = options
+        self.hasSubtitleSidecar = hasSubtitleSidecar
+    }
+
+    public var isEmpty: Bool { options.isEmpty }
+}
+
+public enum DownloadFormatOptions {
+
+    /// Derives picker rows from the Web and Android player infos. Either
+    /// info may be nil (fetch failed); heights are de-duplicated (best
+    /// format per height), sorted descending, audio-only last.
+    public static func availability(
+        webInfo: PlayerInfo?,
+        androidInfo: PlayerInfo?,
+        contentLengths: [UUID: Int64] = [:]
+    ) -> DownloadFormatAvailability {
+        let hasSubtitleSidecar = [webInfo, androidInfo].contains {
+            $0?.captionTracks.isEmpty == false
+        }
+
+        // Muxed representatives per height, Web client first (the direct
+        // candidate order in `tryDirectDownload`).
+        var muxedByHeight: [Int: VideoFormat] = [:]
+        for info in [webInfo, androidInfo].compactMap({ $0 }) {
+            for format in info.formats where isMuxedMP4(format) && format.height > 0 {
+                guard muxedByHeight[format.height] == nil,
+                    let best = bestFormat(atHeight: format.height, among: info.formats, where: isMuxedMP4)
+                else { continue }
+                muxedByHeight[format.height] = best
+            }
+        }
+
+        // Adaptive representatives per height, Android only (the merge
+        // fallback client), and only with an audio partner to merge.
+        var adaptiveByHeight: [Int: VideoFormat] = [:]
+        if let androidInfo, androidInfo.bestAdaptiveAudioURL != nil {
+            var seenHeights: Set<Int> = []
+            for format in androidInfo.formats where isAdaptiveVideoMP4(format) && format.height > 0 {
+                guard seenHeights.insert(format.height).inserted,
+                    let best = bestFormat(
+                        atHeight: format.height, among: androidInfo.formats, where: isAdaptiveVideoMP4)
+                else { continue }
+                adaptiveByHeight[format.height] = best
+            }
+        }
+
+        var options: [DownloadFormatOption] = []
+        for height in Set(muxedByHeight.keys).union(adaptiveByHeight.keys).sorted(by: >) {
+            let muxed = muxedByHeight[height]
+            guard let representative = muxed ?? adaptiveByHeight[height] else { continue }
+            options.append(
+                DownloadFormatOption(
+                    kind: .video(height: height),
+                    mimeType: representative.mimeType,
+                    codecLabel: representative.codecShortLabel,
+                    fps: representative.fps,
+                    bitrate: representative.bitrate,
+                    isMuxed: muxed != nil,
+                    contentLength: contentLengths[representative.id]))
+        }
+
+        // Audio-only, Android first (the `tryAudioOnlyDownload` order);
+        // an info without an audio rendition falls through to the next.
+        let audioRepresentative = [androidInfo, webInfo].compactMap({ $0 })
+            .lazy
+            .compactMap(bestAudioFormat(in:))
+            .first
+        if let audio = audioRepresentative {
+            options.append(
+                DownloadFormatOption(
+                    kind: .audioOnly,
+                    mimeType: audio.mimeType,
+                    codecLabel: audio.codecShortLabel,
+                    bitrate: audio.bitrate,
+                    contentLength: contentLengths[audio.id]))
+        }
+
+        return DownloadFormatAvailability(options: options, hasSubtitleSidecar: hasSubtitleSidecar)
+    }
+
+    /// Muxed download URL for a height-constrained download; a nil
+    /// height delegates to `bestMuxedDownloadURL` (today's selection).
+    static func muxedURL(in info: PlayerInfo, preferredHeight: Int?) -> URL? {
+        guard let preferredHeight else { return info.bestMuxedDownloadURL }
+        return bestFormat(atHeight: preferredHeight, among: info.formats, where: isMuxedMP4)?.url
+    }
+
+    /// Adaptive video URL for the merge fallback; a nil height delegates
+    /// to `bestAdaptiveVideoURL` (today's selection).
+    static func adaptiveVideoURL(in info: PlayerInfo, preferredHeight: Int?) -> URL? {
+        guard let preferredHeight else { return info.bestAdaptiveVideoURL }
+        return bestFormat(atHeight: preferredHeight, among: info.formats, where: isAdaptiveVideoMP4)?.url
+    }
+
+    /// Highest-bitrate eligible format at a height — the existing
+    /// `PlayerInfo` selection sort (`bitrate` descending, nil as 0).
+    private static func bestFormat(
+        atHeight height: Int,
+        among formats: [VideoFormat],
+        where eligible: (VideoFormat) -> Bool
+    ) -> VideoFormat? {
+        formats
+            .filter { eligible($0) && $0.height == height }
+            .sorted { ($0.bitrate ?? 0) > ($1.bitrate ?? 0) }
+            .first
+    }
+
+    /// Highest-bitrate `audio/mp4` rendition, mirroring
+    /// `bestAdaptiveAudioURL`'s selection.
+    private static func bestAudioFormat(in info: PlayerInfo) -> VideoFormat? {
+        info.formats
+            .filter { $0.mimeType.hasPrefix("audio/mp4") && $0.url != nil }
+            .sorted { ($0.bitrate ?? 0) > ($1.bitrate ?? 0) }
+            .first
+    }
+
+    private static func isMuxedMP4(_ format: VideoFormat) -> Bool {
+        format.mimeType.hasPrefix("video/mp4") && format.mimeType.contains(", ") && format.url != nil
+    }
+
+    private static func isAdaptiveVideoMP4(_ format: VideoFormat) -> Bool {
+        format.mimeType.hasPrefix("video/mp4") && !format.mimeType.contains(", ") && format.url != nil
     }
 }
 
