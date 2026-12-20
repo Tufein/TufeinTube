@@ -1115,7 +1115,7 @@ extension PlayerView {
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
         // swiftlint:disable:next raw_accessibility_identifier
-        .accessibilityIdentifier("player.moreMenu.screenshotRow")
+        .accessibilityIdentifier(AccessibilityID.Player.screenshotRow)
         Divider()
         #endif
     }

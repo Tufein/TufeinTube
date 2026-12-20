@@ -261,6 +261,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         // row was the only more-menu row without an identifier).
 
         public static let moreMenuScrollView = "player.moreMenu.scrollView"
+        public static let screenshotRow = "player.moreMenu.screenshotRow"
         public static let moreMenuSpeedRow = "player.moreMenu.speedRow"
         public static let moreMenuQualityRow = "player.moreMenu.qualityRow"
         public static let moreMenuLikeRow = "player.moreMenu.likeRow"
@@ -281,6 +282,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     public enum TOSPlayer {
         public static let airPlayButton = "tosPlayer.airPlayButton"
         public static let videoFitRow = "tosPlayer.moreMenu.videoFitRow"
+        public static let screenshotRow = "tosPlayer.moreMenu.screenshotRow"
         public static let speedMenuCustomRow = "tosPlayer.speedMenu.customRow"
         public static let speedEditor = "tosPlayer.speedEditor"
         public static let speedEditorAddField = "tosPlayer.speedEditor.addField"

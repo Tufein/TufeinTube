@@ -1549,7 +1549,7 @@ public struct TOSPlayerView: View {
                 Label("Screenshot", systemImage: "camera")
             }
             // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("tosPlayer.moreMenu.screenshotRow")
+            .accessibilityIdentifier(AccessibilityID.TOSPlayer.screenshotRow)
             #endif
 
             Button {
