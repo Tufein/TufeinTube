@@ -359,6 +359,8 @@ struct SubmitSegmentSheet: View {
     }
 
     private func timestampText(_ seconds: TimeInterval) -> String {
-        TOSPlaybackStats.formatTime(seconds)
+        // Core `formatTimestamp` (tvOS-safe); `TOSPlaybackStats` is
+        // `!os(tvOS)`-gated and must not be referenced from this shared sheet.
+        formatTimestamp(seconds)
     }
 }
