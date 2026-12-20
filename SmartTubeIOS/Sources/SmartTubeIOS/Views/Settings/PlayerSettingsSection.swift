@@ -202,6 +202,15 @@ struct PlayerSettingsSection: View {
             Toggle("Sleep Timer Fade-Out", isOn: $store.settings.sleepTimerFadeOutEnabled)
                 .accessibilityIdentifier(AccessibilityID.Settings.sleepTimerFadeOutToggle)
         }
+        // W15 integrator wiring: concurrency setting from downloads-queue.
+        if filter.includes(section, row: "Simultaneous Downloads") {
+            Picker("Simultaneous Downloads", selection: $store.settings.downloadMaxConcurrentDownloads) {
+                ForEach(1...4, id: \.self) { count in
+                    Text("\(count)").tag(count)
+                }
+            }
+            .accessibilityIdentifier(AccessibilityID.Settings.downloadConcurrencyPicker)
+        }
     }
 }
 

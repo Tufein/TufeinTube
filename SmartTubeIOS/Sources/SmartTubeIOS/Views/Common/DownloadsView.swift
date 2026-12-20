@@ -15,12 +15,9 @@ import SwiftUI
 /// required). Swipe-to-delete removes the media file, its subtitle sidecar,
 /// and the DownloadStore record.
 ///
-/// Accessibility identifiers in this file are string literals on purpose:
-/// they are flagged for centralisation in `AccessibilityID` by the integrator
-/// (that file was outside this change's exclusive file set). This includes the
-/// W15 queue identifiers (`downloads.pauseCurrent`,
-/// `downloads.queueRow.<videoId>`, `downloads.queue.<action>.<videoId>`):
-/// literals with this note, for the integrator to centralise like the rest.
+/// Most accessibility identifiers in this file are string literals on purpose
+/// (pre-existing convention, baseline-covered); the W15 queue identifiers are
+/// centralised in `AccessibilityID.Downloads` by the integrator.
 
 struct DownloadsView: View {
     // Large decorative glyph: no Typography role above title2, so it stays
@@ -169,7 +166,7 @@ struct DownloadsView: View {
                             downloadService.pauseDownload(videoId: videoId)
                         }
                         .font(DesignTokens.Typography.caption)
-                        .accessibilityIdentifier("downloads.pauseCurrent")
+                        .accessibilityIdentifier(AccessibilityID.Downloads.pauseCurrent)
                     }
                     Button("Cancel", role: .destructive) {
                         downloadService.cancelCurrentVideo()
@@ -217,7 +214,7 @@ struct DownloadsView: View {
                             queueButtons(item)
                         }
                     }
-                    .accessibilityIdentifier("downloads.queueRow.\(item.videoId)")
+                    .accessibilityIdentifier(AccessibilityID.Downloads.queueRow(item.videoId))
                 }
             } header: {
                 Text("Download queue")
@@ -262,40 +259,40 @@ struct DownloadsView: View {
                 downloadService.pauseDownload(videoId: item.videoId)
             }
             .font(DesignTokens.Typography.caption)
-            .accessibilityIdentifier("downloads.queue.pause.\(item.videoId)")
+            .accessibilityIdentifier(AccessibilityID.Downloads.queuePause(item.videoId))
             Button("Cancel", role: .destructive) {
                 downloadService.cancelDownload(videoId: item.videoId)
             }
             .font(DesignTokens.Typography.caption)
-            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
+            .accessibilityIdentifier(AccessibilityID.Downloads.queueCancel(item.videoId))
         case .queued:
             Button("Cancel", role: .destructive) {
                 downloadService.cancelDownload(videoId: item.videoId)
             }
             .font(DesignTokens.Typography.caption)
-            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
+            .accessibilityIdentifier(AccessibilityID.Downloads.queueCancel(item.videoId))
         case .paused:
             Button("Resume") {
                 downloadService.resumeDownload(videoId: item.videoId)
             }
             .font(DesignTokens.Typography.caption)
-            .accessibilityIdentifier("downloads.queue.resume.\(item.videoId)")
+            .accessibilityIdentifier(AccessibilityID.Downloads.queueResume(item.videoId))
             Button("Cancel", role: .destructive) {
                 downloadService.cancelDownload(videoId: item.videoId)
             }
             .font(DesignTokens.Typography.caption)
-            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
+            .accessibilityIdentifier(AccessibilityID.Downloads.queueCancel(item.videoId))
         case .failed:
             Button("Retry") {
                 downloadService.retryDownload(videoId: item.videoId)
             }
             .font(DesignTokens.Typography.caption)
-            .accessibilityIdentifier("downloads.queue.retry.\(item.videoId)")
+            .accessibilityIdentifier(AccessibilityID.Downloads.queueRetry(item.videoId))
             Button("Cancel", role: .destructive) {
                 downloadService.cancelDownload(videoId: item.videoId)
             }
             .font(DesignTokens.Typography.caption)
-            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
+            .accessibilityIdentifier(AccessibilityID.Downloads.queueCancel(item.videoId))
         }
     }
 

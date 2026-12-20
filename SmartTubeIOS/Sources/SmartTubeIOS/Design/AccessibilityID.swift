@@ -57,6 +57,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let notificationHistoryLink = "settings.notificationHistoryLink"
         public static let searchRegionPicker = "settings.searchRegionPicker"
         public static let videoFitPicker = "settings.videoFitPicker"
+        public static let downloadConcurrencyPicker = "settings.downloadConcurrencyPicker"
         public static let addAccountButton = "settings.account.addAccountButton"
         public static let signOutButton = "settings.account.signOutButton"
 
@@ -361,6 +362,33 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
     //   which already includes the fit mode via `accessibilitySummary`.
     // The Player-settings picker lives with the other settings pickers:
     // `Settings.videoFitPicker`.
+    // MARK: - Downloads (W15 queue controls; values byte-identical to the
+    // former DownloadsView literals)
+
+    public enum Downloads {
+        public static let pauseCurrent = "downloads.pauseCurrent"
+
+        public static func queueRow(_ videoId: String) -> String {
+            "downloads.queueRow.\(videoId)"
+        }
+
+        public static func queuePause(_ videoId: String) -> String {
+            "downloads.queue.pause.\(videoId)"
+        }
+
+        public static func queueCancel(_ videoId: String) -> String {
+            "downloads.queue.cancel.\(videoId)"
+        }
+
+        public static func queueResume(_ videoId: String) -> String {
+            "downloads.queue.resume.\(videoId)"
+        }
+
+        public static func queueRetry(_ videoId: String) -> String {
+            "downloads.queue.retry.\(videoId)"
+        }
+    }
+
     public enum VideoFit {
         public static let toggle = "player.videoFit.toggle"
         public static let canvas = "player.videoFit.canvas"
