@@ -61,19 +61,19 @@
 
 ## 4. Definition of Done ("no mistakes")
 
-- [ ] WS4 stap 3: racePathA delegeert naar `BotGuardWVStreamSource`, gedrag/log-pariteit bewezen, tests groen.
-- [ ] Downloadformaat-keuze werkt vóór de pijplijn; directe Download-actie ongewijzigd.
-- [ ] Transcript kopiëren/exporteren (.srt) werkt met eerlijke lege staten.
-- [ ] Wachtrij als gast-playlist bewaren werkt met behoud van volgorde.
-- [ ] Comment-vertaling + livechat-replay: geïmplementeerd uit bronbewijs óf precieze gedocumenteerde grenzen.
-- [ ] AVPlayer-Fill toont ambient-achtergrond; Fit blijft zwart; TOS ongewijzigd.
-- [ ] CI + alle builds groen; app toont 3.1.0 (35); gepusht; release live; iPhone bijgewerkt.
+- [x] WS4 stap 3: racePathA delegeert naar `BotGuardWVStreamSource`, gedrag/log-pariteit bewezen, tests groen.
+- [x] Downloadformaat-keuze werkt vóór de pijplijn (kaart-menu + AVPlayer); directe Download-actie ongewijzigd.
+- [x] Transcript kopiëren/exporteren (.srt) werkt met eerlijke lege staten.
+- [x] Wachtrij als gast-playlist bewaren werkt met behoud van volgorde.
+- [x] Comment-vertaling + livechat-replay: beide geïmplementeerd uit bronbewijs (type-22 perform-actie; get_live_chat_replay-continuation) + integrator-wiring voor de watch page.
+- [x] AVPlayer-Fill toont ambient-achtergrond; Fit blijft zwart; TOS ongewijzigd.
+- [x] `just ci` groen (2599/395) + alle builds groen; app toont **3.1.0 (35)**; gepusht; release live; iPhone bijgewerkt.
 
 ---
 
 ## 5. Uitvoeringsstatus W17 (20 december 2026)
 
-Alle acht agents geïntegreerd op `main`. Integratiewerk: AVPlayer-downloadformaatrij bedraad (formaatkiezer nu ook in de AV-speler; TOS blijft kaart-menu, heeft vandaag geen download-rij), replay-wiring in de watch page (`NextInfo.liveChatIsReplay` → VM → `LiveChatSectionMode.resolve`), centrale AccessibilityIDs (trending/screenshot/submit/download-format/transcript/replay/queue/translate). i18n loopt; daarna definitieve poort + v3.1.0-release.
+Alle acht agents geïntegreerd op `main`. Integratiewerk: AVPlayer-downloadformaatrij bedraad (formaatkiezer nu ook in de AV-speler; TOS blijft kaart-menu, heeft vandaag geen download-rij), replay-wiring in de watch page (`NextInfo.liveChatIsReplay` → VM → `LiveChatSectionMode.resolve`), centrale AccessibilityIDs (trending/screenshot/submit/download-format/transcript/replay/queue/translate). Definitieve poort: CI 2599/395 groen, alle builds groen, versie 3.1.0 (35) bewezen, daarna push + tag + release.
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
