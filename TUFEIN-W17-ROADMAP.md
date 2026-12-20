@@ -77,8 +77,8 @@ Alle acht agents geïntegreerd op `main`. Integratiewerk: AVPlayer-downloadforma
 
 | Agent | Resultaat | Commit op main |
 |---|---|---|
-| ws4-step3 ⭐ | BotGuardWVStreamSource bedraad (racePathA delegeert), log-pariteit | (zie gitlog) |
-| download-quality ⭐ | Formaatkiezer vóór download (kaart-menu + AVPlayer-rij door integrator) | (zie gitlog) |
+| ws4-step3 ⭐ | BotGuardWVStreamSource bedraad (racePathA delegeert), log-pariteit | `78e5f5f` |
+| download-quality ⭐ | Formaatkiezer vóór download (kaart-menu + AVPlayer-rij door integrator) | `3613886` + bedrading `01192bd` |
 | transcript-export | Copy + SRT-export | `9dc327e` |
 | queue-to-playlist | Save Queue as Playlist (gast-lokaal, snapshot-semantiek) | `5790501` |
 | comment-translate | Translate geïmplementeerd (type-22 locally-built, YouTube.js-bewijs; overlay-surfaces) | `fadb169` |
