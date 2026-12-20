@@ -20,7 +20,7 @@ public func formatDuration(_ t: TimeInterval) -> String {
 /// tvOS-safe surfaces that cannot reference the `!os(tvOS)`-gated
 /// `TOSPlaybackStats.formatTime`. Non-finite or negative input (and absurd
 /// upper bounds) render as an em dash rather than a fabricated timestamp.
-public func formatTimestamp(_ t: TimeInterval) -> String {
-    guard t.isFinite, t >= 0, t < 31_536_000_000 else { return "—" }
-    return formatDuration(t)
+public func formatTimestamp(_ interval: TimeInterval) -> String {
+    guard interval.isFinite, interval >= 0, interval < 31_536_000_000 else { return "—" }
+    return formatDuration(interval)
 }
