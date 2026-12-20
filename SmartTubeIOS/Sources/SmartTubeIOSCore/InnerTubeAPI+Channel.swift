@@ -162,7 +162,11 @@ extension InnerTubeAPI {
     /// for the handle and matching a `channelRenderer` result's
     /// `canonicalBaseUrl` against it — this is how the real channel ID
     /// (`UCExcZNwh_3Mwm4fF4VSiu2w` for `@nieuwsuur`) was found and verified live.
-    private func resolveChannelHandle(_ handle: String) async throws -> String {
+    ///
+    /// Public so subscription import can resolve `@handle` candidates from
+    /// text/OPML files to canonical `UC…` ids before subscribing — the same
+    /// resolution `fetchChannel` performs inline for `@`-prefixed ids.
+    public func resolveChannelHandle(_ handle: String) async throws -> String {
         let handleURL = "https://www.youtube.com/\(handle)"
         var body = makeBody(client: webClientContext)
         body["url"] = handleURL
