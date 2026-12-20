@@ -32,6 +32,10 @@ public struct HomeView: View {
     @State private var selectedSection: BrowseSection = BrowseSection.allSections[0]
     @State private var selectedVideo: Video?
     @State private var selectedPlaylist: Video?
+    /// V3: Trending shelf + full list state, shared between the Home
+    /// shelf and the pushed TrendingListView destination.
+    @State private var trendingVM: TrendingViewModel
+    @State private var trendingDestination: TrendingDestination?
     @State private var shortsPresentation: ShortsPresentation?
     @State private var channelDestination: ChannelDestination?
     /// #62 + W12: `.all` = show every subscribed channel's videos (the default
@@ -84,6 +88,10 @@ public struct HomeView: View {
     public init(api: InnerTubeAPI) {
         _homeVM = State(initialValue: HomeViewModel(api: api))
         _sectionVM = State(initialValue: BrowseViewModel(api: api))
+        _trendingVM = State(
+            initialValue: TrendingViewModel(fetch: { token in
+                try await api.fetchTrending(continuationToken: token)
+            }))
     }
 
     // MARK: - Body
@@ -119,6 +127,11 @@ public struct HomeView: View {
                 #endif
                 .navigationDestination(item: $selectedPlaylist) { stub in
                     PlaylistView(playlistId: stub.id, playlistTitle: stub.title, api: api)
+                }
+                .navigationDestination(item: $trendingDestination) { _ in
+                    TrendingListView(viewModel: trendingVM) { video in
+                        selectVideo(video, from: trendingVM.videos)
+                    }
                 }
                 .navigationDestination(item: $channelDestination) { dest in
                     ChannelView(channelId: dest.channelId)
@@ -199,6 +212,9 @@ public struct HomeView: View {
             homeVM.updateHomeDisplaySettings(store.settings)
         }
         .task { await refreshContinueWatching() }
+        .task(id: auth.isSignedIn) {
+            if auth.isSignedIn { await trendingVM.loadIfNeeded() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .localWatchHistoryDidChange)) { _ in
             Task { await refreshContinueWatching() }
         }
@@ -625,6 +641,15 @@ public struct HomeView: View {
                                 onRemove: { item in removeFromContinueWatching(item) }
                             )
                         }
+                        // V3: Trending shelf — hidden entirely when trending
+                        // came back empty (see TrendingViewModel).
+                        if !trendingVM.videos.isEmpty {
+                            TrendingShelfView(
+                                videos: trendingVM.videos,
+                                onSelect: { selectVideo($0, from: trendingVM.videos) },
+                                onSeeAll: { trendingDestination = TrendingDestination() }
+                            )
+                        }
                         VideoGridSection(
                             videos: regularVideos,
                             onSelect: { selectVideo($0, from: regularVideos) },
@@ -639,6 +664,7 @@ public struct HomeView: View {
                 .refreshable {
                     homeVM.load()
                     await refreshContinueWatching()
+                    await trendingVM.refresh()
                 }
                 #if os(iOS)
                 .simultaneousGesture(sectionSwipe)

@@ -440,4 +440,58 @@ extension InnerTubeAPI {
         }
         return try await search(query: "sports")
     }
+
+    // MARK: - Trending
+
+    /// Fetches trending videos (V3).
+    ///
+    /// Primary source: the `FEtrending` browse page on the WEB client
+    /// (www.youtube.com, `hl`/`gl` from the search-region settings via
+    /// `webClientContext`) with the `most_popular` tab `params` — the exact
+    /// request shape NewPipeExtractor's `YoutubeTrendingExtractor` sends.
+    /// The response is a `richGridRenderer` of
+    /// `richItemRenderer` → `videoRenderer` items with no continuation,
+    /// which the shared `parseVideoGroup` already walks.
+    ///
+    /// Verified live 2026-12-20: `FEtrending` currently rejects every
+    /// client context tried (WEB at the current page version and at
+    /// NewPipe's, ANDROID, iOS, TVHTML5 — with and without the tab params
+    /// and with `visitorData`) with HTTP 400 `INVALID_ARGUMENT`.
+    ///
+    /// Fallback (mirrors `fetchShorts`): when the browse call fails or
+    /// yields no videos, fall back to the existing search feed for
+    /// "trending videos" — the same seed query `SearchViewModel` uses.
+    /// Search continuation tokens are tagged `srch:` so later pages route
+    /// back through search; an untagged browse token is discarded on
+    /// fallback (tokens are endpoint-specific) and the caller dedups the
+    /// restarted search page against what it already shows.
+    public func fetchTrending(continuationToken: String? = nil) async throws -> VideoGroup {
+        if let token = continuationToken, token.hasPrefix("srch:") {
+            let rawToken = String(token.dropFirst("srch:".count))
+            let group = try await search(query: "trending videos", continuationToken: rawToken)
+            return VideoGroup(
+                title: "Trending", videos: group.videos,
+                nextPageToken: group.nextPageToken.map { "srch:" + $0 })
+        }
+        do {
+            var body = makeBody(client: webClientContext, continuationToken: continuationToken)
+            if continuationToken == nil {
+                body["browseId"] = "FEtrending"
+                // most_popular tab params (NewPipeExtractor YoutubeTrendingExtractor).
+                body["params"] = "4gIOGgxtb3N0X3BvcHVsYXI%3D"
+            }
+            let data = try await post(endpoint: "browse", body: body)
+            updateVisitorData(from: data)
+            let group = try parseVideoGroup(from: data, title: "Trending")
+            if !group.videos.isEmpty { return group }
+            tubeLog.notice("fetchTrending: FEtrending browse returned 0 videos — falling back to search")
+        } catch {
+            tubeLog.notice(
+                "fetchTrending: FEtrending browse failed (\(error, privacy: .public)) — falling back to search")
+        }
+        let fallback = try await search(query: "trending videos")
+        return VideoGroup(
+            title: "Trending", videos: fallback.videos,
+            nextPageToken: fallback.nextPageToken.map { "srch:" + $0 })
+    }
 }
