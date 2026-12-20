@@ -450,6 +450,8 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let searchEmpty = "transcript.searchEmpty"
         public static let searchField = "transcript.searchField"
         public static let clearSearchButton = "transcript.clearSearchButton"
+        public static let copyButton = "transcript.copyButton"
+        public static let exportSRTButton = "transcript.exportSRTButton"
 
         public static func row(_ id: Int) -> String { "transcript.row.\(id)" }
     }

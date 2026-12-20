@@ -252,8 +252,7 @@ struct TranscriptView: View {
             }
             .buttonStyle(.bordered)
             .accessibilityLabel(Text("Copy Transcript"))
-            // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("transcript.copyButton")
+            .accessibilityIdentifier(AccessibilityID.Transcript.copyButton)
 
             if let srtFileURL {
                 ShareLink(item: srtFileURL) {
@@ -264,8 +263,7 @@ struct TranscriptView: View {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityLabel(Text("Export .srt"))
-                // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("transcript.exportSRTButton")
+                .accessibilityIdentifier(AccessibilityID.Transcript.exportSRTButton)
             }
             Spacer(minLength: 0)
         }
