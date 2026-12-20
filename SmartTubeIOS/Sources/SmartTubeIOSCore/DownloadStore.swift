@@ -139,6 +139,11 @@ public struct PlaylistDownloadJob: Sendable, Equatable, Identifiable {
     public private(set) var completedVideoIds: [String] = []
     public private(set) var failedVideoIds: [String] = []
     public private(set) var cancelledVideoIds: [String] = []
+    /// Videos skipped because a finished download already existed in the
+    /// store when their turn came (V4 download archive). Skipped items are
+    /// terminal like completed ones — they must leave `pendingVideoIds` or
+    /// the aggregate progress would stall below 1 forever.
+    public private(set) var skippedVideoIds: [String] = []
 
     public init(playlistId: String, title: String?, mode: DownloadMode, videoIds: [String]) {
         self.playlistId = playlistId
@@ -149,14 +154,21 @@ public struct PlaylistDownloadJob: Sendable, Equatable, Identifiable {
 
     public var totalCount: Int { videoIds.count }
 
-    /// Items that reached any terminal state (done, failed or cancelled).
+    /// Items that reached any terminal state (done, failed, cancelled or
+    /// skipped as already downloaded).
     public var finishedCount: Int {
         completedVideoIds.count + failedVideoIds.count + cancelledVideoIds.count
+            + skippedVideoIds.count
     }
+
+    /// Items skipped because the video was already in the download archive
+    /// (finished `DownloadStore` entry) when its turn came.
+    public var skippedCount: Int { skippedVideoIds.count }
 
     /// IDs not yet attempted (or not yet terminal), in enqueue order.
     public var pendingVideoIds: [String] {
-        let finished = Set(completedVideoIds + failedVideoIds + cancelledVideoIds)
+        let finished = Set(
+            completedVideoIds + failedVideoIds + cancelledVideoIds + skippedVideoIds)
         return videoIds.filter { !finished.contains($0) }
     }
 
@@ -179,6 +191,7 @@ public struct PlaylistDownloadJob: Sendable, Equatable, Identifiable {
         guard videoIds.contains(videoId) else { return }
         failedVideoIds.removeAll { $0 == videoId }
         cancelledVideoIds.removeAll { $0 == videoId }
+        skippedVideoIds.removeAll { $0 == videoId }
         if !completedVideoIds.contains(videoId) { completedVideoIds.append(videoId) }
     }
 
@@ -186,6 +199,7 @@ public struct PlaylistDownloadJob: Sendable, Equatable, Identifiable {
         guard videoIds.contains(videoId) else { return }
         completedVideoIds.removeAll { $0 == videoId }
         cancelledVideoIds.removeAll { $0 == videoId }
+        skippedVideoIds.removeAll { $0 == videoId }
         if !failedVideoIds.contains(videoId) { failedVideoIds.append(videoId) }
     }
 
@@ -193,7 +207,19 @@ public struct PlaylistDownloadJob: Sendable, Equatable, Identifiable {
         guard videoIds.contains(videoId) else { return }
         completedVideoIds.removeAll { $0 == videoId }
         failedVideoIds.removeAll { $0 == videoId }
+        skippedVideoIds.removeAll { $0 == videoId }
         if !cancelledVideoIds.contains(videoId) { cancelledVideoIds.append(videoId) }
+    }
+
+    /// Records a video that was not downloaded because a finished download
+    /// already existed in the store (V4 archive skip). Moving between lists
+    /// works like the other marks, so a re-mark can never double-count.
+    public mutating func markSkipped(_ videoId: String) {
+        guard videoIds.contains(videoId) else { return }
+        completedVideoIds.removeAll { $0 == videoId }
+        failedVideoIds.removeAll { $0 == videoId }
+        cancelledVideoIds.removeAll { $0 == videoId }
+        if !skippedVideoIds.contains(videoId) { skippedVideoIds.append(videoId) }
     }
 }
 
@@ -805,6 +831,16 @@ public final class DownloadStore {
     /// left to the caller; store order is insertion order).
     public func entries(playlistId: String) -> [DownloadedVideo] {
         entries.filter { $0.playlistId == playlistId }
+    }
+
+    /// Whether a *finished* download of this video is already in the store
+    /// (V4 download archive). Finished entries only: pending (queued /
+    /// downloading / paused / failed) items never count, and a removed
+    /// entry stops counting immediately — the store, not the filesystem,
+    /// is the source of truth. The check is mode-agnostic, mirroring how
+    /// `add(_:)` keys the store by video ID (one finished record per video).
+    public func isAlreadyDownloaded(videoId: String) -> Bool {
+        entries.contains { $0.videoId == videoId }
     }
 
     /// Adds or replaces a download record and persists the manifest.

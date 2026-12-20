@@ -100,6 +100,18 @@ public final class VideoDownloadService {
     public private(set) var currentVideoId: String?
     public private(set) var currentVideoTitle: String?
 
+    /// How many videos the most recently finished playlist job skipped
+    /// because they were already in the download archive (V4). The job
+    /// itself carries the per-item list while it runs; this published
+    /// count is the finish-time summary surface (the job is cleared when
+    /// the run ends). `reset()` clears it with the other legacy state.
+    public private(set) var lastPlaylistSkippedCount = 0
+
+    /// Cumulative queue items skipped at dequeue time because a finished
+    /// download already existed (V4, restored/re-queued work only — fresh
+    /// single downloads are never skipped). Diagnostic/integrator surface.
+    public private(set) var queueSkippedCount = 0
+
     /// Aggregate playlist progress (0...1), including the in-flight item's
     /// own fraction; 0 when no playlist download is active.
     public var playlistOverallProgress: Double {
@@ -131,6 +143,13 @@ public final class VideoDownloadService {
         let preferredHeight: Int?
         let playlistId: String?
         let playlistTitle: String?
+        /// V4 archive skip: when true, the queue pump skips this item at
+        /// dequeue time if a finished download already exists in the store.
+        /// Only queue-originated work (restored/re-queued pending items and
+        /// playlist items) sets this; a fresh single-video `download(...)`
+        /// keeps today's behaviour and re-downloads even when an entry
+        /// already exists.
+        var skipIfAlreadyDownloaded = false
     }
 
     private enum ItemOutcome: Sendable, Equatable {
@@ -255,6 +274,11 @@ public final class VideoDownloadService {
         preferredCaptionLanguage: String? = nil,
         preferredHeight: Int? = nil
     ) {
+        // Single-video semantics are deliberately unchanged by the V4
+        // archive skip: an explicit single download of an already-downloaded
+        // video still downloads again (replacing the store entry), exactly
+        // as before. Only playlist items and restored/re-queued queue work
+        // skip (see `skipIfAlreadyDownloaded` on `DownloadRequest`).
         let request = DownloadRequest(
             video: video,
             mode: mode,
@@ -262,7 +286,8 @@ public final class VideoDownloadService {
             preferredCaptionLanguage: preferredCaptionLanguage,
             preferredHeight: preferredHeight,
             playlistId: nil,
-            playlistTitle: nil
+            playlistTitle: nil,
+            skipIfAlreadyDownloaded: false
         )
         enqueue(request)
     }
@@ -365,6 +390,27 @@ public final class VideoDownloadService {
             while scheduler.canStartMore, let videoId = scheduler.dequeueNextToStart(),
                 let request = waitingRequests.removeValue(forKey: videoId)
             {
+                // V4 archive skip, decided at dequeue time: restored /
+                // re-queued work whose video meanwhile reached the store as
+                // a finished download has nothing left to do. The pending
+                // record, snapshot and any stale partial are consumed like
+                // a completed item; the drained outcome is `.done` (the
+                // archive goal state), and the freed slot starts the next
+                // waiting item. Fresh single downloads never reach this
+                // branch (`skipIfAlreadyDownloaded` is false for them).
+                if request.skipIfAlreadyDownloaded,
+                    downloadStore.isAlreadyDownloaded(videoId: videoId)
+                {
+                    scheduler.finish(videoId)
+                    deletePartialFile(videoId: videoId)
+                    downloadStore.removePending(videoId: videoId)
+                    removeSnapshot(videoId: videoId)
+                    queueSkippedCount += 1
+                    lastDrainedOutcome = .done
+                    downloadLog.notice(
+                        "[download] queue item skipped (already downloaded) \(videoId)")
+                    continue
+                }
                 startItem(request)
             }
         }
@@ -568,7 +614,11 @@ public final class VideoDownloadService {
             preferredCaptionLanguage: item.preferredCaptionLanguage,
             preferredHeight: nil,
             playlistId: item.playlistId,
-            playlistTitle: item.playlistTitle)
+            playlistTitle: item.playlistTitle,
+            // Re-queued work is queue work, not a fresh single download:
+            // the pump may skip it when the video reached the archive
+            // while this item waited (V4).
+            skipIfAlreadyDownloaded: true)
         scheduler.enqueue(videoId)
         upsertSnapshot(
             videoId: videoId, title: item.title, mode: item.mode, status: .queued,
@@ -591,7 +641,8 @@ public final class VideoDownloadService {
                     preferredCaptionLanguage: item.preferredCaptionLanguage,
                     preferredHeight: nil,
                     playlistId: item.playlistId,
-                    playlistTitle: item.playlistTitle)
+                    playlistTitle: item.playlistTitle,
+                    skipIfAlreadyDownloaded: true)
                 scheduler.enqueue(item.videoId)
                 upsertSnapshot(
                     videoId: item.videoId, title: item.title, mode: item.mode, status: .queued,
@@ -810,6 +861,7 @@ public final class VideoDownloadService {
         activePlaylistJob = nil
         currentVideoId = nil
         currentVideoTitle = nil
+        lastPlaylistSkippedCount = 0
         state = .idle
     }
 
@@ -1111,6 +1163,17 @@ public final class VideoDownloadService {
         activePlaylistJob = job
         for videoId in job.videoIds {
             guard !Task.isCancelled else { break }
+            // V4 archive skip, checked live at each item's turn: a finished
+            // store entry (including one registered earlier in this very
+            // run) means this video needs no download. The item is recorded
+            // as skipped on the job — terminal, so aggregate progress and
+            // the finished count stay honest — and no stream work happens.
+            if downloadStore.isAlreadyDownloaded(videoId: videoId) {
+                activePlaylistJob?.markSkipped(videoId)
+                downloadLog.notice(
+                    "[download] playlist item skipped (already downloaded) \(videoId)")
+                continue
+            }
             guard let video = videosById[videoId] else {
                 activePlaylistJob?.markFailed(videoId)
                 continue
@@ -1125,7 +1188,8 @@ public final class VideoDownloadService {
                 preferredCaptionLanguage: preferredCaptionLanguage,
                 preferredHeight: nil,
                 playlistId: job.playlistId,
-                playlistTitle: job.title
+                playlistTitle: job.title,
+                skipIfAlreadyDownloaded: true
             )
             let itemTask = Task { await performItemDownload(request) }
             currentItemTask = itemTask
@@ -1142,12 +1206,26 @@ public final class VideoDownloadService {
         activePlaylistJob = nil
         currentVideoId = nil
         currentVideoTitle = nil
+        // Finish-time archive summary (V4): the job is cleared above, so
+        // publish its skipped count for the summary surfaces and log the
+        // full tally. Cancelled runs keep their historic `.idle` ending
+        // below; the count still describes the items skipped before cancel.
+        lastPlaylistSkippedCount = finishedJob?.skippedCount ?? 0
+        downloadLog.notice(
+            "[download] playlist finished completed=\(finishedJob?.completedVideoIds.count ?? 0) skipped=\(finishedJob?.skippedCount ?? 0) failed=\(finishedJob?.failedVideoIds.count ?? 0) cancelled=\(finishedJob?.cancelledVideoIds.count ?? 0)"
+        )
         if Task.isCancelled {
             state = .idle
             #if os(iOS)
             if #available(iOS 16.1, *) { await endLiveActivity(phase: .failed) }
             #endif
-        } else if finishedJob?.completedVideoIds.isEmpty == true {
+        } else if finishedJob?.completedVideoIds.isEmpty == true
+            && finishedJob?.skippedVideoIds.isEmpty == true
+        {
+            // Nothing was downloaded and nothing was already archived:
+            // the honest failure this state has always reported. A run
+            // whose every item was already downloaded is a success (the
+            // archive already holds the whole playlist), not this failure.
             state = .failed("No videos from this playlist could be downloaded")
             #if os(iOS)
             if #available(iOS 16.1, *) { await endLiveActivity(phase: .failed) }
@@ -2221,6 +2299,38 @@ public enum DownloadFormatOptions {
 //   (Photos already saved it before this runs), and the `.vtt` sidecar
 //   is still written alongside — players that ignore `wvtt` tracks
 //   keep working, and a failed rewrite loses nothing.
+// - Chapters (V4 probe, this Mac's AVFCore, 2026-12-20 — NOT shipped):
+//   no AVAssetWriter passthrough route produces a real chapter track
+//   our readers can see, so downloads carry no chapter metadata.
+//   What was probed, with a generated 6 s tone/testsrc source and
+//   chapters at 0/2/4 s:
+//   * Timed-metadata input (mediaType `.metadata`, format hint from
+//     `AVTimedMetadataGroup(item identifier .commonIdentifierTitle)`):
+//     `writer.canAdd` is FALSE for `.m4a` and `.m4v` output — adding the
+//     input unchecked throws an uncatchable NSException ("AVAssetWriter
+//     does not support passthrough for media type meta to
+//     com.apple.m4a-audio") and terminates the process, so our `.m4a`
+//     audio downloads can never use it. For `.mp4`/`.mov` it is
+//     addable, but the output is a `meta`/`mebx` *data* track: the cues
+//     read back only through a timed-metadata reader, while
+//     `loadChapterMetadataGroups` returns none, `availableChapterLocales`
+//     is empty, asset `.metadata` has no chapter items, and ffprobe
+//     shows a data stream with no chapters — no player presents it as
+//     chapters. Appending without honouring `isReadyForMoreMediaData`
+//     also throws ("readyForMoreMediaData is NO") on the third group.
+//   * File-level `writer.metadata` with `.quickTimeUserDataChapter`:
+//     silently dropped on write; readback has no chapter items and the
+//     chapters API stays empty (only the ©nam title persisted).
+//   * A plain text/`wvtt` track carrying cue titles is not chapters
+//     either (chapters API empty) — real chapters need the track
+//     association AVAssetWriter cannot express (no `chpl`/track-
+//     reference API exists in its headers).
+//   * Positive control: ffmpeg-muxed Nero-chapter MP4 *does* read back
+//     through the chapters API (AVFoundation synthesises a `text`
+//     chapter track; groups appear under the asset's own locale). The
+//     reader understands chapters; the writer simply cannot create
+//     them. Embedding chapters would need a non-AVAssetWriter muxer
+//     (out of scope here), so the honest boundary is: no chapter embed.
 
 enum DownloadMetadataEmbedder {
 
