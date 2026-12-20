@@ -652,7 +652,7 @@ extension LibraryView {
             systemImage: AppSymbol.search,
             message: "Try a different search or date range.",
             tone: .neutral,
-            accessibilityID: "library.history.noMatchesState"
+            accessibilityID: AccessibilityID.Library.historyNoMatchesState
         )
         .padding(.top, DesignTokens.Spacing.lg)
     }
@@ -702,8 +702,7 @@ extension LibraryView {
                 .disableAutocorrection(true)
                 #endif
                 .accessibilityLabel(Text("Search history", bundle: .module))
-                // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("library.history.searchField")
+                .accessibilityIdentifier(AccessibilityID.Library.historySearchField)
                 if !historySearchQuery.isEmpty {
                     Button {
                         historySearchQuery = ""
@@ -717,8 +716,7 @@ extension LibraryView {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text("Clear Search", bundle: .module))
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("library.history.clearSearchButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.historyClearSearchButton)
                 }
             }
             Picker("Date range", selection: $historyDateBucket) {
@@ -729,8 +727,7 @@ extension LibraryView {
             }
             .pickerStyle(.segmented)
             .accessibilityLabel(Text("Date range", bundle: .module))
-            // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("library.history.dateFilter")
+            .accessibilityIdentifier(AccessibilityID.Library.historyDateFilter)
             HStack {
                 if isHistoryFilterActive {
                     Button(role: .destructive) {
@@ -745,8 +742,7 @@ extension LibraryView {
                         .frame(minHeight: DesignTokens.Layout.minTapTarget)
                     }
                     .buttonStyle(.bordered)
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("library.history.deleteMatchingButton")
+                    .accessibilityIdentifier(AccessibilityID.Library.historyDeleteMatchingButton)
                 }
                 Spacer()
                 Button(role: .destructive) {

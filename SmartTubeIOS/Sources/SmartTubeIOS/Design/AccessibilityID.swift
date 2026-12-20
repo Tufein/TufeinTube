@@ -615,6 +615,12 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let bookmarksAddButton = "library.bookmarks.addButton"
         public static let localPlaylistAddField = "library.localPlaylist.addField"
         public static let localPlaylistAddButton = "library.localPlaylist.addButton"
+        // W15 history search/filter (values byte-identical to former literals)
+        public static let historySearchField = "library.history.searchField"
+        public static let historyClearSearchButton = "library.history.clearSearchButton"
+        public static let historyDateFilter = "library.history.dateFilter"
+        public static let historyDeleteMatchingButton = "library.history.deleteMatchingButton"
+        public static let historyNoMatchesState = "library.history.noMatchesState"
 
         public static func chip(_ sectionRawValue: String) -> String {
             "library.chip.\(sectionRawValue.lowercased())"
