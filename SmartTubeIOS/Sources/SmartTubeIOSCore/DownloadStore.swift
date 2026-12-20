@@ -78,6 +78,16 @@ public enum DownloadFileNaming {
     public static func subtitleFileName(for videoId: String) -> String {
         "\(encodedStem(for: videoId)).vtt"
     }
+
+    /// In-progress (partial) media filename (W15): `<videoId>.partial`.
+    /// A paused or failed download keeps its already-streamed bytes in this
+    /// file next to the finished media; a successful download moves it to
+    /// the temp destination, and cancel/retry-from-scratch delete it. The
+    /// mode is recorded on the pending item, not the filename, so a video
+    /// paused in one mode never resumes against another mode's stream.
+    public static func partialFileName(for videoId: String) -> String {
+        "\(encodedStem(for: videoId)).partial"
+    }
 }
 
 // MARK: - DownloadSubtitleFiles
@@ -226,6 +236,347 @@ public enum PlaylistDownloadPlanner {
     }
 }
 
+// MARK: - PendingDownload (W15 queue state)
+
+/// Lifecycle of one queued/active/paused/failed download (W15). Persisted
+/// per pending item so a paused download survives an app restart; the
+/// service downgrades `.downloading` to `.paused` when a store is reloaded
+/// (the previous process died mid-flight — only the paused state is honest).
+public enum PendingDownloadStatus: String, Codable, Sendable, CaseIterable {
+    case queued
+    case downloading
+    case paused
+    case failed
+}
+
+/// One in-flight download's persistent record (`pending-downloads.json` in
+/// the downloads directory). Unlike `DownloadedVideo` (finished media only)
+/// this tracks work the user can still pause/resume/retry/cancel. Stream
+/// URLs are deliberately NOT stored (signed CDN URLs expire quickly); a
+/// resume re-resolves the stream through the normal player-info path and
+/// only appends the kept partial bytes after the Range policy verifies the
+/// resumed response (206 + matching `Content-Range`) — see
+/// `DownloadResumePolicy`.
+public struct PendingDownload: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { videoId }
+
+    public let videoId: String
+    public let title: String
+    public let channelTitle: String
+    public let thumbnailURL: URL?
+    public let duration: Double
+    public let mode: DownloadMode
+    public var status: PendingDownloadStatus
+    /// Bytes already on disk in the `.partial` file (0 when the last attempt
+    /// streamed nothing resumable, e.g. the adaptive-merge path).
+    public var partialBytes: Int64
+    /// Whether the initial (byte-0) response advertised `Accept-Ranges:
+    /// bytes`. Range resume is attempted ONLY when this is `true` at the
+    /// moment of resume — captured when the download first started.
+    public var supportsRangeResume: Bool
+    /// Full resource length from the initial response's `Content-Length`,
+    /// when known. A resumed 206 whose `Content-Range` total disagrees is
+    /// treated as a different rendition and restarted from scratch.
+    public var expectedTotalBytes: Int64?
+    /// Failure message for `.failed` items; cleared on retry/resume.
+    public var errorMessage: String?
+    public let playlistId: String?
+    public let playlistTitle: String?
+    public let includeSubtitles: Bool
+    public let preferredCaptionLanguage: String?
+    public let enqueuedAt: Date
+
+    public init(
+        videoId: String,
+        title: String,
+        channelTitle: String,
+        thumbnailURL: URL?,
+        duration: Double,
+        mode: DownloadMode = .videoAudio,
+        status: PendingDownloadStatus = .queued,
+        partialBytes: Int64 = 0,
+        supportsRangeResume: Bool = false,
+        expectedTotalBytes: Int64? = nil,
+        errorMessage: String? = nil,
+        playlistId: String? = nil,
+        playlistTitle: String? = nil,
+        includeSubtitles: Bool = true,
+        preferredCaptionLanguage: String? = nil,
+        enqueuedAt: Date = Date()
+    ) {
+        self.videoId = videoId
+        self.title = title
+        self.channelTitle = channelTitle
+        self.thumbnailURL = thumbnailURL
+        self.duration = duration
+        self.mode = mode
+        self.status = status
+        self.partialBytes = partialBytes
+        self.supportsRangeResume = supportsRangeResume
+        self.expectedTotalBytes = expectedTotalBytes
+        self.errorMessage = errorMessage
+        self.playlistId = playlistId
+        self.playlistTitle = playlistTitle
+        self.includeSubtitles = includeSubtitles
+        self.preferredCaptionLanguage = preferredCaptionLanguage
+        self.enqueuedAt = enqueuedAt
+    }
+
+    /// Rebuilds the `Video` value a fresh attempt downloads (no local file;
+    /// the stream is re-resolved by the service).
+    public var video: Video {
+        Video(
+            id: videoId,
+            title: title,
+            channelTitle: channelTitle,
+            thumbnailURL: thumbnailURL,
+            duration: duration
+        )
+    }
+
+    // MARK: Codable (forward-compatible defaults, like `DownloadedVideo`)
+
+    private enum CodingKeys: String, CodingKey {
+        case videoId, title, channelTitle, thumbnailURL, duration, mode, status
+        case partialBytes, supportsRangeResume, expectedTotalBytes, errorMessage
+        case playlistId, playlistTitle, includeSubtitles, preferredCaptionLanguage, enqueuedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        videoId = try container.decode(String.self, forKey: .videoId)
+        title = try container.decode(String.self, forKey: .title)
+        channelTitle = try container.decode(String.self, forKey: .channelTitle)
+        thumbnailURL = try container.decodeIfPresent(URL.self, forKey: .thumbnailURL)
+        duration = try container.decodeIfPresent(Double.self, forKey: .duration) ?? 0
+        mode = try container.decodeIfPresent(DownloadMode.self, forKey: .mode) ?? .videoAudio
+        status = try container.decodeIfPresent(PendingDownloadStatus.self, forKey: .status) ?? .queued
+        partialBytes = try container.decodeIfPresent(Int64.self, forKey: .partialBytes) ?? 0
+        supportsRangeResume =
+            try container.decodeIfPresent(Bool.self, forKey: .supportsRangeResume) ?? false
+        expectedTotalBytes = try container.decodeIfPresent(Int64.self, forKey: .expectedTotalBytes)
+        errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+        playlistId = try container.decodeIfPresent(String.self, forKey: .playlistId)
+        playlistTitle = try container.decodeIfPresent(String.self, forKey: .playlistTitle)
+        includeSubtitles = try container.decodeIfPresent(Bool.self, forKey: .includeSubtitles) ?? true
+        preferredCaptionLanguage = try container.decodeIfPresent(
+            String.self, forKey: .preferredCaptionLanguage)
+        enqueuedAt = try container.decodeIfPresent(Date.self, forKey: .enqueuedAt) ?? Date()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(videoId, forKey: .videoId)
+        try container.encode(title, forKey: .title)
+        try container.encode(channelTitle, forKey: .channelTitle)
+        try container.encodeIfPresent(thumbnailURL, forKey: .thumbnailURL)
+        try container.encode(duration, forKey: .duration)
+        try container.encode(mode, forKey: .mode)
+        try container.encode(status, forKey: .status)
+        try container.encode(partialBytes, forKey: .partialBytes)
+        try container.encode(supportsRangeResume, forKey: .supportsRangeResume)
+        try container.encodeIfPresent(expectedTotalBytes, forKey: .expectedTotalBytes)
+        try container.encodeIfPresent(errorMessage, forKey: .errorMessage)
+        try container.encodeIfPresent(playlistId, forKey: .playlistId)
+        try container.encodeIfPresent(playlistTitle, forKey: .playlistTitle)
+        try container.encode(includeSubtitles, forKey: .includeSubtitles)
+        try container.encodeIfPresent(preferredCaptionLanguage, forKey: .preferredCaptionLanguage)
+        try container.encode(enqueuedAt, forKey: .enqueuedAt)
+    }
+}
+
+// MARK: - DownloadQueueScheduler (pure FIFO + concurrency limit)
+
+/// Pure FIFO scheduling for the download queue (W15): at most
+/// `maxConcurrentDownloads` (clamped 1...4) IDs are active at once; the
+/// rest wait in enqueue order and are handed out front-first as slots free
+/// up (finish, fail, pause or cancel). Value-type and network-free so the
+/// limit/FIFO behaviour is unit-testable with plain ID lists — the service
+/// owns the actual tasks, this type only decides who may start next.
+public struct DownloadQueueScheduler: Equatable, Sendable {
+    public static let defaultMaxConcurrentDownloads = 2
+    public static let maxConcurrentRange: ClosedRange<Int> = 1...4
+
+    /// Clamps a requested concurrency into `maxConcurrentRange`.
+    public static func clampedMaxConcurrentDownloads(_ value: Int) -> Int {
+        min(max(value, maxConcurrentRange.lowerBound), maxConcurrentRange.upperBound)
+    }
+
+    public private(set) var maxConcurrentDownloads: Int
+    /// Waiting IDs in FIFO (enqueue) order.
+    public private(set) var pendingIds: [String] = []
+    /// Started IDs, in start order.
+    public private(set) var activeIds: [String] = []
+
+    public init(maxConcurrentDownloads: Int = DownloadQueueScheduler.defaultMaxConcurrentDownloads) {
+        self.maxConcurrentDownloads = Self.clampedMaxConcurrentDownloads(maxConcurrentDownloads)
+    }
+
+    /// Updates the live limit (also clamped); used when the user changes
+    /// `AppSettings.downloadMaxConcurrentDownloads` between pumps. Lowering
+    /// the limit never preempts running downloads — it only blocks new starts.
+    public mutating func setMaxConcurrentDownloads(_ value: Int) {
+        maxConcurrentDownloads = Self.clampedMaxConcurrentDownloads(value)
+    }
+
+    public var canStartMore: Bool { activeIds.count < maxConcurrentDownloads }
+
+    public func contains(_ id: String) -> Bool {
+        pendingIds.contains(id) || activeIds.contains(id)
+    }
+
+    /// Appends to the back of the FIFO. Duplicate enqueues (already pending
+    /// or active) are ignored so a double-tap can never run one video twice.
+    public mutating func enqueue(_ id: String) {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !contains(trimmed) else { return }
+        pendingIds.append(trimmed)
+    }
+
+    /// Moves the front pending ID to active and returns it, or `nil` when
+    /// the concurrency limit is reached / nothing is waiting.
+    public mutating func dequeueNextToStart() -> String? {
+        guard canStartMore, !pendingIds.isEmpty else { return nil }
+        let next = pendingIds.removeFirst()
+        activeIds.append(next)
+        return next
+    }
+
+    /// Frees an active slot (completed, failed, paused or cancelled — the
+    /// caller decides the item's next status). No-op for non-active IDs.
+    public mutating func finish(_ id: String) {
+        activeIds.removeAll { $0 == id }
+    }
+
+    /// Removes an ID from whichever list holds it (cancel / remove).
+    public mutating func remove(_ id: String) {
+        pendingIds.removeAll { $0 == id }
+        activeIds.removeAll { $0 == id }
+    }
+}
+
+// MARK: - DownloadResumePolicy (pure HTTP Range decisions)
+
+/// Pure decisions for pause/resume Range requests (W15). The rule is strict:
+/// a partial download is appended to ONLY when the server advertised
+/// `Accept-Ranges: bytes` on the initial response AND the resume response
+/// is a verified 206 whose `Content-Range` starts exactly at the partial
+/// length (and whose total, when known, matches the original length).
+/// Every other outcome restarts from byte 0 — appending to an unverified
+/// response would corrupt the file.
+public enum DownloadResumePolicy {
+
+    /// How a resume attempt should begin.
+    public enum ResumeAttempt: Equatable, Sendable {
+        /// Send `Range: bytes=<offset>-` and append a verified 206 body.
+        case append(offset: Int64)
+        /// No (usable) partial bytes or no advertised support: start over.
+        case restartFromScratch
+    }
+
+    /// How a Range resume response may be handled before any byte is written.
+    public enum ResumeResponseDecision: Equatable, Sendable {
+        case append
+        case restart
+        case reject
+    }
+
+    /// Whether the response headers advertise byte-range support
+    /// (`Accept-Ranges: bytes`, case-insensitive key and value).
+    public static func serverAdvertisesByteRanges(headers: [AnyHashable: Any]) -> Bool {
+        for (key, value) in headers {
+            let name: String? = {
+                if let string = key as? String { return string }
+                if let nsString = key as? NSString { return nsString as String }
+                return nil
+            }()
+            guard let name, name.lowercased() == "accept-ranges" else { continue }
+            let text: String? = {
+                if let string = value as? String { return string }
+                if let nsString = value as? NSString { return nsString as String }
+                return nil
+            }()
+            if let text, text.lowercased().contains("bytes") { return true }
+        }
+        return false
+    }
+
+    /// Whether the response advertises byte-range support.
+    public static func serverAdvertisesByteRanges(_ response: HTTPURLResponse) -> Bool {
+        serverAdvertisesByteRanges(headers: response.allHeaderFields)
+    }
+
+    /// A parsed `Content-Range` byte range (`total` nil for `*`).
+    public struct ContentRange: Equatable, Sendable {
+        public let start: Int64
+        public let end: Int64
+        public let total: Int64?
+
+        public init(start: Int64, end: Int64, total: Int64?) {
+            self.start = start
+            self.end = end
+            self.total = total
+        }
+    }
+
+    /// Parses a `Content-Range: bytes <start>-<end>/<total|*>` header.
+    /// Returns nil for malformed/counted-in-bytes-only garbage.
+    public static func parseContentRange(_ header: String?) -> ContentRange? {
+        guard let header else { return nil }
+        let trimmed = header.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased().hasPrefix("bytes ") else { return nil }
+        let rest = trimmed.dropFirst("bytes ".count)
+        let parts = rest.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        let rangeParts = parts[0].split(separator: "-", omittingEmptySubsequences: false)
+        guard rangeParts.count == 2,
+            let start = Int64(rangeParts[0].trimmingCharacters(in: .whitespaces)),
+            let end = Int64(rangeParts[1].trimmingCharacters(in: .whitespaces)),
+            start >= 0, end >= start
+        else { return nil }
+        let totalText = parts[1].trimmingCharacters(in: .whitespaces)
+        let total = totalText == "*" ? nil : Int64(totalText)
+        if totalText != "*", total == nil { return nil }
+        return ContentRange(start: start, end: end, total: total)
+    }
+
+    /// Decides, before any request is sent, whether a resume may attempt a
+    /// Range append: only with a non-empty partial AND byte-range support
+    /// advertised at the original download start.
+    public static func resumeDecision(advertisedAtStart: Bool, partialBytes: Int64) -> ResumeAttempt {
+        guard advertisedAtStart, partialBytes > 0 else { return .restartFromScratch }
+        return .append(offset: partialBytes)
+    }
+
+    /// Verifies a resume response BEFORE appending: 206 with a
+    /// `Content-Range` starting exactly at `expectedOffset` (and total
+    /// matching `expectedTotalBytes` when both are known) appends; a 200
+    /// (server ignored Range) or any mismatch restarts from scratch with a
+    /// fresh request; non-success statuses are rejected outright.
+    public static func responseDecision(
+        statusCode: Int,
+        contentRangeHeader: String?,
+        expectedOffset: Int64,
+        expectedTotalBytes: Int64?
+    ) -> ResumeResponseDecision {
+        switch statusCode {
+        case 206:
+            guard let range = parseContentRange(contentRangeHeader), range.start == expectedOffset
+            else { return .restart }
+            if let total = range.total, let expectedTotalBytes, total != expectedTotalBytes {
+                return .restart
+            }
+            return .append
+        case 200:
+            return .restart
+        case 200..<300:
+            return .restart
+        default:
+            return .reject
+        }
+    }
+}
+
 // MARK: - DownloadedVideo
 
 /// A record representing a video that has been downloaded to the device's local storage.
@@ -361,6 +712,11 @@ public final class DownloadStore {
 
     public private(set) var entries: [DownloadedVideo] = []
 
+    /// In-flight (queued/downloading/paused/failed) downloads, in enqueue
+    /// order (W15). Persisted separately from `entries` so unfinished work
+    /// survives an app restart without ever looking like a finished download.
+    public private(set) var pendingItems: [PendingDownload] = []
+
     private let baseDirectory: URL
 
     private var downloadsDirectory: URL { baseDirectory }
@@ -369,9 +725,14 @@ public final class DownloadStore {
         downloadsDirectory.appendingPathComponent("manifest.json")
     }
 
+    private var pendingManifestURL: URL {
+        downloadsDirectory.appendingPathComponent("pending-downloads.json")
+    }
+
     private init() {
         baseDirectory = Self.defaultDownloadsDirectory
         loadManifest()
+        loadPendingManifest()
     }
 
     /// Test seam: a store rooted at an explicit directory (unique temp dir
@@ -379,6 +740,7 @@ public final class DownloadStore {
     init(downloadsDirectory: URL) {
         baseDirectory = downloadsDirectory
         loadManifest()
+        loadPendingManifest()
     }
 
     private static var defaultDownloadsDirectory: URL {
@@ -406,6 +768,37 @@ public final class DownloadStore {
     public func subtitleURL(for videoId: String) -> URL {
         downloadsDirectory.appendingPathComponent(
             DownloadFileNaming.subtitleFileName(for: videoId))
+    }
+
+    /// The partial-download destination (`<videoId>.partial`) holding the
+    /// already-streamed bytes of an unfinished download (W15).
+    public func partialURL(for videoId: String, mode: DownloadMode) -> URL {
+        downloadsDirectory.appendingPathComponent(
+            DownloadFileNaming.partialFileName(for: videoId))
+    }
+
+    /// The pending (unfinished) item for a video, when one is tracked.
+    public func pendingItem(for videoId: String) -> PendingDownload? {
+        pendingItems.first { $0.videoId == videoId }
+    }
+
+    /// Adds or replaces a pending item (matched by `videoId`, position
+    /// preserved) and persists the pending manifest.
+    public func upsertPending(_ item: PendingDownload) {
+        if let index = pendingItems.firstIndex(where: { $0.videoId == item.videoId }) {
+            pendingItems[index] = item
+        } else {
+            pendingItems.append(item)
+        }
+        savePendingManifest()
+    }
+
+    /// Drops a pending item (finished, cancelled or removed) and persists.
+    /// Does not touch the partial file — callers delete it when the item is
+    /// cancelled/finished and keep it for paused/failed items.
+    public func removePending(videoId: String) {
+        pendingItems.removeAll { $0.videoId == videoId }
+        savePendingManifest()
     }
 
     /// Entries downloaded as part of the given playlist (newest first is
@@ -481,6 +874,33 @@ public final class DownloadStore {
         try? fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(entries) else { return }
         try? data.write(to: manifestURL, options: .atomic)
+    }
+
+    private func loadPendingManifest() {
+        guard let data = try? Data(contentsOf: pendingManifestURL),
+            let decoded = try? JSONDecoder().decode([PendingDownload].self, from: data)
+        else {
+            return
+        }
+        // An item still marked `.downloading` belonged to a previous process
+        // that died mid-flight: downgrade it to `.paused` (partial bytes are
+        // kept on disk, but nothing is running). Never auto-resume silently.
+        var changed = false
+        pendingItems = decoded.map { item in
+            guard item.status == .downloading else { return item }
+            changed = true
+            var copy = item
+            copy.status = .paused
+            return copy
+        }
+        if changed { savePendingManifest() }
+    }
+
+    private func savePendingManifest() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(pendingItems) else { return }
+        try? data.write(to: pendingManifestURL, options: .atomic)
     }
 }
 #endif  // ENABLE_DOWNLOADS

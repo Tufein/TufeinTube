@@ -17,7 +17,10 @@ import SwiftUI
 ///
 /// Accessibility identifiers in this file are string literals on purpose:
 /// they are flagged for centralisation in `AccessibilityID` by the integrator
-/// (that file was outside this change's exclusive file set).
+/// (that file was outside this change's exclusive file set). This includes the
+/// W15 queue identifiers (`downloads.pauseCurrent`,
+/// `downloads.queueRow.<videoId>`, `downloads.queue.<action>.<videoId>`):
+/// literals with this note, for the integrator to centralise like the rest.
 
 struct DownloadsView: View {
     // Large decorative glyph: no Typography role above title2, so it stays
@@ -57,12 +60,13 @@ struct DownloadsView: View {
             // first item lands in the store, so its progress/cancel
             // controls are reachable during a playlist download.
             if downloadStore.entries.isEmpty && !downloadService.state.isActive
-                && downloadService.activePlaylistJob == nil
+                && downloadService.activePlaylistJob == nil && downloadService.queueItems.isEmpty
             {
                 emptyState
             } else {
                 List {
                     activeDownloadSection
+                    queueSection
 
                     ForEach(downloadStore.entries.sorted { $0.downloadedAt > $1.downloadedAt }) { entry in
                         DownloadedVideoRow(entry: entry)
@@ -160,15 +164,138 @@ struct DownloadsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if let videoId = downloadService.currentVideoId {
+                        Button("Pause") {
+                            downloadService.pauseDownload(videoId: videoId)
+                        }
+                        .font(DesignTokens.Typography.caption)
+                        .accessibilityIdentifier("downloads.pauseCurrent")
+                    }
                     Button("Cancel", role: .destructive) {
                         downloadService.cancelCurrentVideo()
                     }
+                    .font(DesignTokens.Typography.caption)
                     .accessibilityIdentifier("downloads.cancelCurrent")
                 }
                 .accessibilityIdentifier("downloads.activeDownload")
             } header: {
                 Text("Downloading")
             }
+        }
+    }
+
+    /// W15 per-download queue rows: every queued/active/paused/failed item
+    /// with the controls its state allows (pause/resume/retry/cancel).
+    /// Paused rows state honestly whether resume continues via HTTP Range
+    /// or restarts from byte 0, mirroring `DownloadResumePolicy` — no fake
+    /// pause: items whose path kept no partial bytes (e.g. adaptive merge)
+    /// are labelled as restarting.
+    @ViewBuilder
+    private var queueSection: some View {
+        if !downloadService.queueItems.isEmpty {
+            Section {
+                ForEach(downloadService.queueItems) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(item.title)
+                                .font(DesignTokens.Typography.subheadline)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(queueStatusText(item))
+                                .font(DesignTokens.Typography.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if case .active(let progress) = item.status {
+                            ProgressView(value: progress)
+                        }
+                        if let note = queueNote(item) {
+                            Text(note)
+                                .font(DesignTokens.Typography.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 16) {
+                            queueButtons(item)
+                        }
+                    }
+                    .accessibilityIdentifier("downloads.queueRow.\(item.videoId)")
+                }
+            } header: {
+                Text("Download queue")
+            }
+        }
+    }
+
+    private func queueStatusText(_ item: VideoDownloadService.QueueItemSnapshot) -> String {
+        switch item.status {
+        case .queued: return "Waiting"
+        case .active(let progress): return "Downloading… \(Int(progress * 100))%"
+        case .paused: return "Paused"
+        case .failed: return "Failed"
+        }
+    }
+
+    private func queueNote(_ item: VideoDownloadService.QueueItemSnapshot) -> String? {
+        switch item.status {
+        case .paused:
+            let size = queuePartialSizeDescription(item.partialBytes)
+            if item.partialBytes > 0, item.supportsRangeResume {
+                return "Paused · \(size) downloaded — resume continues."
+            }
+            return "Paused · \(size) downloaded — resume restarts from the beginning."
+        case .failed(let message):
+            return message
+        case .queued, .active:
+            return nil
+        }
+    }
+
+    private func queuePartialSizeDescription(_ bytes: Int64) -> String {
+        let mb = Double(bytes) / 1_000_000
+        return String(format: "%.0f MB", mb)
+    }
+
+    @ViewBuilder
+    private func queueButtons(_ item: VideoDownloadService.QueueItemSnapshot) -> some View {
+        switch item.status {
+        case .active:
+            Button("Pause") {
+                downloadService.pauseDownload(videoId: item.videoId)
+            }
+            .font(DesignTokens.Typography.caption)
+            .accessibilityIdentifier("downloads.queue.pause.\(item.videoId)")
+            Button("Cancel", role: .destructive) {
+                downloadService.cancelDownload(videoId: item.videoId)
+            }
+            .font(DesignTokens.Typography.caption)
+            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
+        case .queued:
+            Button("Cancel", role: .destructive) {
+                downloadService.cancelDownload(videoId: item.videoId)
+            }
+            .font(DesignTokens.Typography.caption)
+            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
+        case .paused:
+            Button("Resume") {
+                downloadService.resumeDownload(videoId: item.videoId)
+            }
+            .font(DesignTokens.Typography.caption)
+            .accessibilityIdentifier("downloads.queue.resume.\(item.videoId)")
+            Button("Cancel", role: .destructive) {
+                downloadService.cancelDownload(videoId: item.videoId)
+            }
+            .font(DesignTokens.Typography.caption)
+            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
+        case .failed:
+            Button("Retry") {
+                downloadService.retryDownload(videoId: item.videoId)
+            }
+            .font(DesignTokens.Typography.caption)
+            .accessibilityIdentifier("downloads.queue.retry.\(item.videoId)")
+            Button("Cancel", role: .destructive) {
+                downloadService.cancelDownload(videoId: item.videoId)
+            }
+            .font(DesignTokens.Typography.caption)
+            .accessibilityIdentifier("downloads.queue.cancel.\(item.videoId)")
         }
     }
 

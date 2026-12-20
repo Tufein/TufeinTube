@@ -89,6 +89,7 @@ extension AppSettings {
         preferredAudioLanguage = defaults.preferredAudioLanguage
         audioOnlyMode = defaults.audioOnlyMode
         preferH264 = defaults.preferH264
+        downloadMaxConcurrentDownloads = defaults.downloadMaxConcurrentDownloads
         keepScreenOnEnabled = defaults.keepScreenOnEnabled
     }
 

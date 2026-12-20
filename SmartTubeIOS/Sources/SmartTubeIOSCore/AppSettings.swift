@@ -417,6 +417,33 @@ public struct AppSettings: Codable {
     /// decoder issues. Defaults to `false` (all codecs allowed).
     public var preferH264: Bool
 
+    // MARK: Downloads
+
+    /// Maximum number of downloads running at the same time (W15); further
+    /// downloads wait in FIFO order and start automatically as slots free up.
+    /// Valid range is `Self.downloadMaxConcurrentDownloadsRange` (1...4);
+    /// the value is clamped at decode time and again at every use site
+    /// (`clampedDownloadMaxConcurrentDownloads`), so a hand-edited or
+    /// imported payload can never exceed the range. Default 2.
+    public var downloadMaxConcurrentDownloads: Int
+
+    /// Default for `downloadMaxConcurrentDownloads`.
+    public static let defaultDownloadMaxConcurrentDownloads = 2
+    /// Valid range for `downloadMaxConcurrentDownloads`.
+    public static let downloadMaxConcurrentDownloadsRange: ClosedRange<Int> = 1...4
+
+    /// `downloadMaxConcurrentDownloads` clamped into
+    /// `downloadMaxConcurrentDownloadsRange` — the value use sites (the
+    /// download queue scheduler) must read instead of the raw property.
+    public var clampedDownloadMaxConcurrentDownloads: Int {
+        Self.clampedDownloadMaxConcurrentDownloads(downloadMaxConcurrentDownloads)
+    }
+
+    /// Clamps an arbitrary value into `downloadMaxConcurrentDownloadsRange`.
+    public static func clampedDownloadMaxConcurrentDownloads(_ value: Int) -> Int {
+        min(max(value, downloadMaxConcurrentDownloadsRange.lowerBound), downloadMaxConcurrentDownloadsRange.upperBound)
+    }
+
     // MARK: iCloud sync
     /// When `true`, local user data (subscriptions, RSS feeds, video state, queue) is
     /// synced to iCloud via `NSUbiquitousKeyValueStore`. Defaults to `false` (opt-in).
@@ -745,6 +772,7 @@ public struct AppSettings: Codable {
         poTokenServiceURL = nil
         audioOnlyMode = false
         preferH264 = false
+        downloadMaxConcurrentDownloads = Self.defaultDownloadMaxConcurrentDownloads
         iCloudSyncEnabled = false
         #if os(macOS)
         useTOSPlayerOnMac = true
@@ -895,6 +923,7 @@ extension AppSettings {
         case poTokenServiceURL
         case audioOnlyMode
         case preferH264
+        case downloadMaxConcurrentDownloads
         case iCloudSyncEnabled
         case useTOSPlayerOnMac
     }
@@ -1075,6 +1104,10 @@ extension AppSettings {
         poTokenServiceURL = c.safeDecode(URL?.self, forKey: .poTokenServiceURL, default: d.poTokenServiceURL)
         audioOnlyMode = c.safeDecode(Bool.self, forKey: .audioOnlyMode, default: d.audioOnlyMode)
         preferH264 = c.safeDecode(Bool.self, forKey: .preferH264, default: d.preferH264)
+        downloadMaxConcurrentDownloads = Self.clampedDownloadMaxConcurrentDownloads(
+            c.safeDecode(
+                Int.self, forKey: .downloadMaxConcurrentDownloads,
+                default: d.downloadMaxConcurrentDownloads))
         iCloudSyncEnabled = c.safeDecode(Bool.self, forKey: .iCloudSyncEnabled, default: d.iCloudSyncEnabled)
         useTOSPlayerOnMac = c.safeDecode(Bool.self, forKey: .useTOSPlayerOnMac, default: d.useTOSPlayerOnMac)
     }

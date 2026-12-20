@@ -49,6 +49,40 @@ public final class VideoDownloadService {
         }
     }
 
+    /// Observable per-download queue row (W15): one entry per pending item
+    /// (queued, active, paused or failed), in enqueue order. `DownloadsView`
+    /// renders pause/resume/retry/cancel controls from these snapshots; the
+    /// authoritative record (including across app restarts) is the matching
+    /// `PendingDownload` in `DownloadStore`.
+    public struct QueueItemSnapshot: Identifiable, Equatable, Sendable {
+        public enum Status: Equatable, Sendable {
+            case queued
+            case active(progress: Double)
+            case paused
+            case failed(message: String)
+        }
+
+        public var id: String { videoId }
+        public let videoId: String
+        public let title: String
+        public let mode: DownloadMode
+        public var status: Status
+        /// Bytes kept in the `.partial` file for this item (paused/failed).
+        public var partialBytes: Int64
+        /// Whether a resume may attempt an HTTP Range append (the initial
+        /// response advertised `Accept-Ranges: bytes`). `false` = resume
+        /// honestly restarts from byte 0.
+        public var supportsRangeResume: Bool
+
+        public var isActive: Bool {
+            if case .active = status { return true }
+            return false
+        }
+    }
+
+    /// Current queue rows (queued/active/paused/failed), enqueue order.
+    public private(set) var queueItems: [QueueItemSnapshot] = []
+
     public private(set) var state: DownloadState = .idle
 
     /// Active playlist download (aggregate progress), or `nil` for single
@@ -99,6 +133,43 @@ public final class VideoDownloadService {
     }
 
     private let api: InnerTubeAPI
+
+    /// Store receiving finished downloads and tracking pending queue items.
+    /// Injected so tests never touch the shared singleton (parallel-safe).
+    private let downloadStore: DownloadStore
+
+    /// Live concurrency limit source, re-read on every pump so a Settings
+    /// change applies without restarting the service. Default reads
+    /// `AppSettings.load().downloadMaxConcurrentDownloads`, clamped 1...4
+    /// by the scheduler at use time.
+    private let maxConcurrentDownloadsProvider: @Sendable () -> Int
+
+    /// FIFO + concurrency decisions (pure logic in Core); this service owns
+    /// the tasks, the scheduler only decides who may start next.
+    private var scheduler = DownloadQueueScheduler()
+
+    /// Requests waiting for a free slot, keyed by video ID.
+    private var waitingRequests: [String: DownloadRequest] = [:]
+
+    /// Running single-download tasks, keyed by video ID. A playlist job
+    /// instead occupies `downloadTask` (`playlistActive`) and blocks the
+    /// pump. NOTE: enforcement is per service instance — the app builds a
+    /// small number of instances (player + card service); downloads started
+    /// through different instances are not jointly bounded.
+    private var activeItemTasks: [String: Task<ItemOutcome, Never>] = [:]
+
+    /// IDs the user paused: a `.cancelled` outcome for one of these is a
+    /// pause (partial kept), not a cancel (partial deleted).
+    private var pauseRequestedIds: Set<String> = []
+
+    /// Last single-item outcome, republished as legacy `state` only once
+    /// the queue fully drains — publishing `.done`/`.failed` mid-queue would
+    /// trigger RootView/PlayerView alert+`reset()` and cancel the rest.
+    private var lastDrainedOutcome: ItemOutcome?
+
+    /// Whether a playlist job currently occupies the service (pump blocked).
+    private var playlistActive = false
+
     private var downloadTask: Task<Void, Never>?
 
     /// In-flight playlist item, cancellable independently of the loop task
@@ -139,8 +210,16 @@ public final class VideoDownloadService {
 
     // MARK: - Init
 
-    public init(api: InnerTubeAPI = InnerTubeAPI()) {
+    public init(
+        api: InnerTubeAPI = InnerTubeAPI(),
+        downloadStore: DownloadStore? = nil,
+        maxConcurrentDownloads: (@Sendable () -> Int)? = nil
+    ) {
         self.api = api
+        self.downloadStore = downloadStore ?? .shared
+        self.maxConcurrentDownloadsProvider =
+            maxConcurrentDownloads ?? { AppSettings.load().clampedDownloadMaxConcurrentDownloads }
+        restorePendingItems()
     }
 
     // MARK: - Public
@@ -155,15 +234,6 @@ public final class VideoDownloadService {
         includeSubtitles: Bool = true,
         preferredCaptionLanguage: String? = nil
     ) {
-        guard !state.isActive, activePlaylistJob == nil else { return }
-        state = .fetching
-        currentVideoId = video.id
-        currentVideoTitle = video.title
-        #if os(iOS)
-        if #available(iOS 16.1, *) {
-            startLiveActivity(video: video)
-        }
-        #endif
         let request = DownloadRequest(
             video: video,
             mode: mode,
@@ -172,29 +242,366 @@ public final class VideoDownloadService {
             playlistId: nil,
             playlistTitle: nil
         )
-        downloadTask = Task { [weak self] in
-            guard let self else { return }
-            let outcome = await performItemDownload(request)
-            currentVideoId = nil
-            currentVideoTitle = nil
-            switch outcome {
-            case .done:
-                state = .done
-                #if os(iOS)
-                if #available(iOS 16.1, *) { await endLiveActivity(phase: .done) }
-                #endif
-            case .failed(let message):
-                state = .failed(message)
-                #if os(iOS)
-                if #available(iOS 16.1, *) { await endLiveActivity(phase: .failed) }
-                #endif
-            case .cancelled:
-                state = .idle
-                #if os(iOS)
-                if #available(iOS 16.1, *) { await endLiveActivity(phase: .failed) }
-                #endif
+        enqueue(request)
+    }
+
+    /// Adds (or re-queues, for a paused/failed item) one download at the
+    /// back of the FIFO and pumps: it starts immediately when a concurrency
+    /// slot is free, otherwise when one frees up. A pending record is
+    /// persisted first so the item is resumable across an app restart;
+    /// already queued/active IDs are ignored (no double downloads).
+    private func enqueue(_ request: DownloadRequest) {
+        let videoId = request.video.id
+        if scheduler.contains(videoId) { return }
+        let existing = downloadStore.pendingItem(for: videoId)
+        downloadStore.upsertPending(
+            PendingDownload(
+                videoId: videoId,
+                title: request.video.title,
+                channelTitle: request.video.channelTitle,
+                thumbnailURL: request.video.thumbnailURL,
+                duration: request.video.duration ?? 0,
+                mode: request.mode,
+                status: .queued,
+                partialBytes: existing?.partialBytes ?? 0,
+                supportsRangeResume: existing?.supportsRangeResume ?? false,
+                expectedTotalBytes: existing?.expectedTotalBytes,
+                errorMessage: nil,
+                playlistId: request.playlistId,
+                playlistTitle: request.playlistTitle,
+                includeSubtitles: request.includeSubtitles,
+                preferredCaptionLanguage: request.preferredCaptionLanguage,
+                enqueuedAt: existing?.enqueuedAt ?? Date()
+            ))
+        waitingRequests[videoId] = request
+        scheduler.enqueue(videoId)
+        upsertSnapshot(
+            videoId: videoId, title: request.video.title, mode: request.mode, status: .queued)
+        pumpQueue()
+    }
+
+    /// Starts waiting downloads while slots are free (and no playlist job
+    /// occupies the service). When the last active item settles with nothing
+    /// waiting, the aggregate outcome is published to legacy `state`.
+    private func pumpQueue() {
+        scheduler.setMaxConcurrentDownloads(maxConcurrentDownloadsProvider())
+        if !playlistActive {
+            while scheduler.canStartMore, let videoId = scheduler.dequeueNextToStart(),
+                let request = waitingRequests.removeValue(forKey: videoId)
+            {
+                startItem(request)
             }
         }
+        syncLegacyCurrentVideo()
+        if !playlistActive, activeItemTasks.isEmpty, scheduler.pendingIds.isEmpty {
+            publishDrainedOutcomeIfNeeded()
+        }
+    }
+
+    /// Legacy single-download surface (`currentVideoId`/`currentVideoTitle`)
+    /// tracks the longest-running active item; `state` keeps its historic
+    /// meaning for the alert/reset observers in RootView/PlayerView.
+    private func syncLegacyCurrentVideo() {
+        let headId = scheduler.activeIds.first
+        currentVideoId = headId
+        currentVideoTitle = headId.flatMap { id in queueItems.first { $0.videoId == id }?.title }
+        if let headId, !state.isActive {
+            state = .fetching
+            _ = headId
+        }
+    }
+
+    private func publishDrainedOutcomeIfNeeded() {
+        guard let outcome = lastDrainedOutcome else { return }
+        lastDrainedOutcome = nil
+        switch outcome {
+        case .done:
+            state = .done
+            #if os(iOS)
+            if #available(iOS 16.1, *) {
+                Task { [weak self] in await self?.endLiveActivity(phase: .done) }
+            }
+            #endif
+        case .failed(let message):
+            state = .failed(message)
+            #if os(iOS)
+            if #available(iOS 16.1, *) {
+                Task { [weak self] in await self?.endLiveActivity(phase: .failed) }
+            }
+            #endif
+        case .cancelled:
+            state = .idle
+            #if os(iOS)
+            if #available(iOS 16.1, *) {
+                Task { [weak self] in await self?.endLiveActivity(phase: .failed) }
+            }
+            #endif
+        }
+    }
+
+    /// Runs one dequeued item and routes its outcome through `finishItem`.
+    private func startItem(_ request: DownloadRequest) {
+        let videoId = request.video.id
+        let isFirstActive = activeItemTasks.isEmpty
+        setPendingStatus(videoId: videoId, status: .downloading, errorMessage: nil)
+        let pending = downloadStore.pendingItem(for: videoId)
+        upsertSnapshot(
+            videoId: videoId, title: request.video.title, mode: request.mode,
+            status: .active(progress: 0),
+            partialBytes: pending?.partialBytes ?? 0,
+            supportsRangeResume: pending?.supportsRangeResume ?? false)
+        if isFirstActive {
+            #if os(iOS)
+            if #available(iOS 16.1, *) {
+                startLiveActivity(video: request.video)
+            }
+            #endif
+        }
+        let task = Task { [weak self] () -> ItemOutcome in
+            guard let self else { return .cancelled }
+            let outcome = await performItemDownload(request)
+            finishItem(videoId: videoId, outcome: outcome)
+            return outcome
+        }
+        activeItemTasks[videoId] = task
+    }
+
+    /// Terminal bookkeeping for one item: frees its slot, records
+    /// done/failed/paused/cancelled honestly (pause keeps the partial file,
+    /// cancel deletes it), then pumps the next waiting download.
+    private func finishItem(videoId: String, outcome: ItemOutcome) {
+        activeItemTasks[videoId] = nil
+        scheduler.finish(videoId)
+        let wasPauseRequested = pauseRequestedIds.remove(videoId) != nil
+        switch outcome {
+        case .done:
+            downloadStore.removePending(videoId: videoId)
+            deletePartialFile(videoId: videoId)
+            removeSnapshot(videoId: videoId)
+            lastDrainedOutcome = .done
+        case .failed(let message):
+            setPendingStatus(videoId: videoId, status: .failed, errorMessage: message)
+            if var item = downloadStore.pendingItem(for: videoId) {
+                item.status = .failed
+                item.errorMessage = message
+                upsertSnapshot(
+                    videoId: videoId, title: item.title, mode: item.mode,
+                    status: .failed(message: message),
+                    partialBytes: item.partialBytes,
+                    supportsRangeResume: item.supportsRangeResume)
+            }
+            lastDrainedOutcome = .failed(message)
+        case .cancelled where wasPauseRequested:
+            // Stream playback stopped here: the `.partial` file and its
+            // recorded byte count stay on disk for a later resume.
+            if let item = downloadStore.pendingItem(for: videoId) {
+                var paused = item
+                paused.status = .paused
+                paused.errorMessage = nil
+                downloadStore.upsertPending(paused)
+                upsertSnapshot(
+                    videoId: videoId, title: paused.title, mode: paused.mode, status: .paused,
+                    partialBytes: paused.partialBytes,
+                    supportsRangeResume: paused.supportsRangeResume)
+            }
+            lastDrainedOutcome = .cancelled
+        case .cancelled:
+            downloadStore.removePending(videoId: videoId)
+            deletePartialFile(videoId: videoId)
+            removeSnapshot(videoId: videoId)
+            lastDrainedOutcome = .cancelled
+        }
+        pumpQueue()
+    }
+
+    // MARK: Queue controls (pause / resume / retry / cancel)
+
+    /// Pauses one download. Active items are cancelled cooperatively: the
+    /// stream loop flushes and keeps the `.partial` file plus a persisted
+    /// `.paused` record (with whether Range resume is possible). Waiting
+    /// items are simply held out of the FIFO. Pausing an adaptive-merge
+    /// download keeps no media bytes (that path downloads via
+    /// `URLSession.download`, whose temp file is deleted on cancel) —
+    /// resume then honestly restarts that item from byte 0.
+    public func pauseDownload(videoId: String) {
+        if scheduler.pendingIds.contains(videoId) {
+            scheduler.remove(videoId)
+            waitingRequests[videoId] = nil
+            if let item = downloadStore.pendingItem(for: videoId) {
+                var paused = item
+                paused.status = .paused
+                downloadStore.upsertPending(paused)
+                upsertSnapshot(
+                    videoId: videoId, title: paused.title, mode: paused.mode, status: .paused,
+                    partialBytes: paused.partialBytes,
+                    supportsRangeResume: paused.supportsRangeResume)
+            }
+            pumpQueue()
+        } else if let task = activeItemTasks[videoId] {
+            pauseRequestedIds.insert(videoId)
+            task.cancel()
+        }
+    }
+
+    /// Resumes a paused download: re-queues it (back of the FIFO). The fresh
+    /// attempt re-resolves the stream URL, then appends to the kept partial
+    /// ONLY via a verified Range response (see `DownloadResumePolicy`);
+    /// otherwise it restarts from byte 0 with an honest fresh progress.
+    public func resumeDownload(videoId: String) {
+        requeue(videoId: videoId)
+    }
+
+    /// Retries a failed (or paused) download: clears the failure state and
+    /// re-queues it at the back of the FIFO, keeping any partial bytes a
+    /// verified Range resume can reuse.
+    public func retryDownload(videoId: String) {
+        requeue(videoId: videoId)
+    }
+
+    /// Cancels one download by ID: waiting items are removed outright
+    /// (pending record + partial file deleted); active items are cancelled
+    /// and `finishItem` removes their records. The freed slot starts the
+    /// next waiting download.
+    public func cancelDownload(videoId: String) {
+        pauseRequestedIds.remove(videoId)
+        if let task = activeItemTasks[videoId] {
+            task.cancel()
+            return
+        }
+        scheduler.remove(videoId)
+        waitingRequests[videoId] = nil
+        downloadStore.removePending(videoId: videoId)
+        deletePartialFile(videoId: videoId)
+        removeSnapshot(videoId: videoId)
+        pumpQueue()
+    }
+
+    private func requeue(videoId: String) {
+        guard !scheduler.contains(videoId), activeItemTasks[videoId] == nil,
+            let item = downloadStore.pendingItem(for: videoId)
+        else { return }
+        pauseRequestedIds.remove(videoId)
+        var queued = item
+        queued.status = .queued
+        queued.errorMessage = nil
+        downloadStore.upsertPending(queued)
+        waitingRequests[videoId] = DownloadRequest(
+            video: item.video,
+            mode: item.mode,
+            includeSubtitles: item.includeSubtitles,
+            preferredCaptionLanguage: item.preferredCaptionLanguage,
+            playlistId: item.playlistId,
+            playlistTitle: item.playlistTitle)
+        scheduler.enqueue(videoId)
+        upsertSnapshot(
+            videoId: videoId, title: item.title, mode: item.mode, status: .queued,
+            partialBytes: item.partialBytes, supportsRangeResume: item.supportsRangeResume)
+        pumpQueue()
+    }
+
+    /// Restores persisted pending items on init: queued items re-enter the
+    /// FIFO and pump (slots may be free), paused/failed items are shown
+    /// resumable. Items left `.downloading` by a dead process were already
+    /// downgraded to `.paused` by `DownloadStore` on load.
+    private func restorePendingItems() {
+        for item in downloadStore.pendingItems {
+            switch item.status {
+            case .queued:
+                waitingRequests[item.videoId] = DownloadRequest(
+                    video: item.video,
+                    mode: item.mode,
+                    includeSubtitles: item.includeSubtitles,
+                    preferredCaptionLanguage: item.preferredCaptionLanguage,
+                    playlistId: item.playlistId,
+                    playlistTitle: item.playlistTitle)
+                scheduler.enqueue(item.videoId)
+                upsertSnapshot(
+                    videoId: item.videoId, title: item.title, mode: item.mode, status: .queued,
+                    partialBytes: item.partialBytes,
+                    supportsRangeResume: item.supportsRangeResume)
+            case .downloading, .paused:
+                upsertSnapshot(
+                    videoId: item.videoId, title: item.title, mode: item.mode, status: .paused,
+                    partialBytes: item.partialBytes,
+                    supportsRangeResume: item.supportsRangeResume)
+            case .failed:
+                upsertSnapshot(
+                    videoId: item.videoId, title: item.title, mode: item.mode,
+                    status: .failed(message: item.errorMessage ?? "Download failed"),
+                    partialBytes: item.partialBytes,
+                    supportsRangeResume: item.supportsRangeResume)
+            }
+        }
+        if !scheduler.pendingIds.isEmpty {
+            Task { [weak self] in self?.pumpQueue() }
+        }
+    }
+
+    // MARK: Queue bookkeeping helpers
+
+    private func setPendingStatus(
+        videoId: String, status: PendingDownloadStatus, errorMessage: String?
+    ) {
+        guard var item = downloadStore.pendingItem(for: videoId) else { return }
+        item.status = status
+        item.errorMessage = errorMessage
+        downloadStore.upsertPending(item)
+    }
+
+    /// Persists stream metadata captured from a live response (Accept-Ranges
+    /// support, total length, bytes flushed so far) so pause/resume after a
+    /// cancel/restart uses only values the server actually advertised.
+    private func updatePendingStreamMeta(
+        videoId: String,
+        partialBytes: Int64,
+        supportsRangeResume: Bool,
+        expectedTotalBytes: Int64?
+    ) {
+        guard var item = downloadStore.pendingItem(for: videoId) else { return }
+        item.partialBytes = partialBytes
+        item.supportsRangeResume = supportsRangeResume
+        item.expectedTotalBytes = expectedTotalBytes
+        downloadStore.upsertPending(item)
+        if let index = queueItems.firstIndex(where: { $0.videoId == videoId }) {
+            queueItems[index].partialBytes = partialBytes
+            queueItems[index].supportsRangeResume = supportsRangeResume
+        }
+    }
+
+    private func updateItemProgress(videoId: String, progress: Double) {
+        if let index = queueItems.firstIndex(where: { $0.videoId == videoId }) {
+            queueItems[index].status = .active(progress: min(max(progress, 0), 1))
+        }
+        if currentVideoId == videoId {
+            state = .downloading(progress: min(max(progress, 0), 1))
+        }
+    }
+
+    private func upsertSnapshot(
+        videoId: String,
+        title: String,
+        mode: DownloadMode,
+        status: QueueItemSnapshot.Status,
+        partialBytes: Int64 = 0,
+        supportsRangeResume: Bool = false
+    ) {
+        let snapshot = QueueItemSnapshot(
+            videoId: videoId, title: title, mode: mode, status: status,
+            partialBytes: partialBytes, supportsRangeResume: supportsRangeResume)
+        if let index = queueItems.firstIndex(where: { $0.videoId == videoId }) {
+            queueItems[index] = snapshot
+        } else {
+            queueItems.append(snapshot)
+        }
+    }
+
+    private func removeSnapshot(videoId: String) {
+        queueItems.removeAll { $0.videoId == videoId }
+    }
+
+    private func deletePartialFile(videoId: String) {
+        let mode = downloadStore.pendingItem(for: videoId)?.mode ?? .videoAudio
+        try? FileManager.default.removeItem(at: downloadStore.partialURL(for: videoId, mode: mode))
     }
 
     /// Downloads every currently-loadable video in a playlist, sequentially
@@ -210,7 +617,10 @@ public final class VideoDownloadService {
         includeSubtitles: Bool = true,
         preferredCaptionLanguage: String? = nil
     ) {
-        guard !state.isActive, activePlaylistJob == nil else { return }
+        guard activePlaylistJob == nil, !playlistActive, activeItemTasks.isEmpty,
+            scheduler.pendingIds.isEmpty
+        else { return }
+        playlistActive = true
         state = .fetching
         #if os(iOS)
         if #available(iOS 16.1, *) {
@@ -226,6 +636,8 @@ public final class VideoDownloadService {
                 includeSubtitles: includeSubtitles,
                 preferredCaptionLanguage: preferredCaptionLanguage
             )
+            playlistActive = false
+            pumpQueue()
         }
     }
 
@@ -240,12 +652,14 @@ public final class VideoDownloadService {
         includeSubtitles: Bool = true,
         preferredCaptionLanguage: String? = nil
     ) {
-        guard !state.isActive, activePlaylistJob == nil,
+        guard activePlaylistJob == nil, !playlistActive, activeItemTasks.isEmpty,
+            scheduler.pendingIds.isEmpty,
             let job = PlaylistDownloadPlanner.makeJob(
                 playlistId: playlistId, title: title, mode: mode, videos: videos)
         else { return }
         var byId: [String: Video] = [:]
         for video in videos where byId[video.id] == nil { byId[video.id] = video }
+        playlistActive = true
         state = .fetching
         #if os(iOS)
         if #available(iOS 16.1, *) {
@@ -260,15 +674,22 @@ public final class VideoDownloadService {
                 includeSubtitles: includeSubtitles,
                 preferredCaptionLanguage: preferredCaptionLanguage
             )
+            playlistActive = false
+            pumpQueue()
         }
     }
 
     /// Cancels only the in-flight video. In a playlist download the item is
-    /// recorded as cancelled and the next item starts; for a single
-    /// download this is equivalent to `reset()`.
+    /// recorded as cancelled and the next item starts; for queued downloads
+    /// the longest-running active item is cancelled (its slot starts the
+    /// next waiting download); with nothing active this is equivalent to
+    /// `reset()` for the playlist loop.
     public func cancelCurrentVideo() {
         if let currentItemTask {
             currentItemTask.cancel()
+        } else if let videoId = scheduler.activeIds.first {
+            pauseRequestedIds.remove(videoId)
+            activeItemTasks[videoId]?.cancel()
         } else {
             downloadTask?.cancel()
         }
@@ -281,11 +702,33 @@ public final class VideoDownloadService {
         downloadTask?.cancel()
     }
 
+    /// Cancels everything running and clears the waiting queue (queued
+    /// pending records and their partial files are removed). Paused/failed
+    /// items stay listed so they can be resumed/retried — `reset()` is the
+    /// alert-dismiss path for the legacy single-download surface and must
+    /// not destroy resumable state.
     public func reset() {
         currentItemTask?.cancel()
         currentItemTask = nil
         downloadTask?.cancel()
         downloadTask = nil
+        playlistActive = false
+        for task in activeItemTasks.values { task.cancel() }
+        activeItemTasks.removeAll()
+        pauseRequestedIds.removeAll()
+        lastDrainedOutcome = nil
+        for videoId in scheduler.pendingIds {
+            downloadStore.removePending(videoId: videoId)
+            deletePartialFile(videoId: videoId)
+        }
+        scheduler = DownloadQueueScheduler(maxConcurrentDownloads: scheduler.maxConcurrentDownloads)
+        waitingRequests.removeAll()
+        queueItems = queueItems.filter { snapshot in
+            switch snapshot.status {
+            case .queued, .active: return false
+            case .paused, .failed: return true
+            }
+        }
         activePlaylistJob = nil
         currentVideoId = nil
         currentVideoTitle = nil
@@ -377,7 +820,7 @@ public final class VideoDownloadService {
                 return .failed("Photo library access is required to save the video")
             }
 
-            if let (tempURL, captionTracks) = await tryDirectDownload(videoId: video.id) {
+            if let (tempURL, captionTracks) = await tryDirectDownload(videoId: video.id, mode: request.mode) {
                 downloadLog.notice("[download] remuxing for Photos compatibility")
                 #if os(iOS)
                 if #available(iOS 16.1, *) { await updateLiveActivity(phase: .saving, progress: 1) }
@@ -476,7 +919,7 @@ public final class VideoDownloadService {
     /// the absent video track).
     private func performAudioOnlyItem(_ request: DownloadRequest) async -> ItemOutcome {
         let video = request.video
-        guard let (tempURL, _) = await tryAudioOnlyDownload(videoId: video.id) else {
+        guard let (tempURL, _) = await tryAudioOnlyDownload(videoId: video.id, mode: request.mode) else {
             return .failed("No audio-only stream available for this video")
         }
         registerDownload(request: request, sourceFileURL: tempURL, subtitle: nil)
@@ -620,7 +1063,9 @@ public final class VideoDownloadService {
     /// success, nil if no muxed stream could be found.
     /// Note: TVHTML5-signed CDN URLs always return 403 when fetched without session cookies,
     /// so the Android client (c=ANDROID URLs) is used as the reliable fallback.
-    private func tryDirectDownload(videoId: String) async -> (tempURL: URL, captionTracks: [CaptionTrack])? {
+    private func tryDirectDownload(
+        videoId: String, mode: DownloadMode
+    ) async -> (tempURL: URL, captionTracks: [CaptionTrack])? {
         let candidates: [ClientCandidate] = [
             ClientCandidate(
                 label: "Web", userAgent: InnerTubeClients.Web.userAgent,
@@ -652,15 +1097,26 @@ public final class VideoDownloadService {
             #if os(iOS)
             if #available(iOS 16.1, *) { await updateLiveActivity(phase: .downloading, progress: 0) }
             #endif
-            if let tempURL = try? await downloadToTemp(url: muxedURL, videoId: videoId, userAgent: clientUA) {
-                let size = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int) ?? 0
-                downloadLog.notice("[download] \(label) download complete bytes=\(size)")
-                guard size > 0 else {
+            do {
+                let streamed = try await streamDownloadToTemp(
+                    url: muxedURL, videoId: videoId, userAgent: clientUA, mode: mode)
+                let tempURL = streamed.fileURL
+                downloadLog.notice("[download] \(label) download complete bytes=\(streamed.bytesWritten)")
+                guard streamed.bytesWritten > 0 else {
                     downloadLog.notice("[download] \(label) — 0 bytes, YouTube rejected URL, trying next")
                     try? FileManager.default.removeItem(at: tempURL)
+                    discardPartialForFreshAttempt(videoId: videoId)
                     continue
                 }
                 return (tempURL: tempURL, captionTracks: info.captionTracks)
+            } catch {
+                if Task.isCancelled { return nil }
+                downloadLog.notice("[download] \(label) stream failed: \(error.localizedDescription)")
+                // A fresh attempt via another client may resolve a different
+                // rendition: never append another client's bytes to this
+                // partial. (Pause keeps it — cancellation returns above.)
+                discardPartialForFreshAttempt(videoId: videoId)
+                continue
             }
         }
         return nil
@@ -673,7 +1129,9 @@ public final class VideoDownloadService {
     /// exposes for the adaptive merge. Returns nil when no client offers
     /// an `audio/mp4` rendition; there is no HLS audio-rendition fallback,
     /// so such videos honestly report "no audio-only stream".
-    private func tryAudioOnlyDownload(videoId: String) async -> (tempURL: URL, captionTracks: [CaptionTrack])? {
+    private func tryAudioOnlyDownload(
+        videoId: String, mode: DownloadMode
+    ) async -> (tempURL: URL, captionTracks: [CaptionTrack])? {
         let candidates: [ClientCandidate] = [
             ClientCandidate(
                 label: "Android", userAgent: InnerTubeClients.Android.userAgent,
@@ -699,17 +1157,23 @@ public final class VideoDownloadService {
             #if os(iOS)
             if #available(iOS 16.1, *) { await updateLiveActivity(phase: .downloading, progress: 0) }
             #endif
-            if let tempURL = try? await downloadToTemp(
-                url: audioURL, videoId: videoId, userAgent: clientUA, fileExtension: "m4a")
-            {
-                let size = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int) ?? 0
-                downloadLog.notice("[download] audio-only \(label) download complete bytes=\(size)")
-                guard size > 0 else {
+            do {
+                let streamed = try await streamDownloadToTemp(
+                    url: audioURL, videoId: videoId, userAgent: clientUA,
+                    fileExtension: "m4a", mode: mode)
+                downloadLog.notice("[download] audio-only \(label) download complete bytes=\(streamed.bytesWritten)")
+                guard streamed.bytesWritten > 0 else {
                     downloadLog.notice("[download] audio-only \(label) — 0 bytes, trying next")
-                    try? FileManager.default.removeItem(at: tempURL)
+                    try? FileManager.default.removeItem(at: streamed.fileURL)
+                    discardPartialForFreshAttempt(videoId: videoId)
                     continue
                 }
-                return (tempURL: tempURL, captionTracks: info.captionTracks)
+                return (tempURL: streamed.fileURL, captionTracks: info.captionTracks)
+            } catch {
+                if Task.isCancelled { return nil }
+                downloadLog.notice("[download] audio-only \(label) stream failed: \(error.localizedDescription)")
+                discardPartialForFreshAttempt(videoId: videoId)
+                continue
             }
         }
         return nil
@@ -956,7 +1420,7 @@ public final class VideoDownloadService {
         subtitle: (data: Data, languageCode: String)?
     ) {
         let video = request.video
-        let store = DownloadStore.shared
+        let store = downloadStore
         let destURL = store.destinationURL(for: video.id, mode: request.mode)
         let fm = FileManager.default
         try? fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1003,23 +1467,222 @@ public final class VideoDownloadService {
                 playlistId: request.playlistId,
                 playlistTitle: request.playlistTitle
             ))
+        // Finished: the pending queue record is consumed (finishItem also
+        // removes it; belt and braces so a playlist item never lingers).
+        store.removePending(videoId: video.id)
         downloadLog.notice("[download] registered in DownloadStore \(video.id)")
     }
 
-    private func downloadToTemp(
-        url: URL, videoId: String, userAgent: String = InnerTubeClients.iOS.userAgent,
-        fileExtension: String = "mp4"
-    ) async throws -> URL {
-        let req = VideoDownloadService.cdnRequest(for: url, userAgent: userAgent)
-        let (tempURL, response) = try await VideoDownloadService.cdnSession.download(for: req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let size = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int) ?? 0
-        downloadLog.notice("[download] downloadToTemp status=\(status) bytes=\(size)")
+    /// Deletes the kept partial and resets its recorded stream metadata.
+    /// Used when a fresh attempt (another client/rendition) must never
+    /// append onto bytes streamed from a different rendition.
+    private func discardPartialForFreshAttempt(videoId: String) {
+        deletePartialFile(videoId: videoId)
+        updatePendingStreamMeta(
+            videoId: videoId, partialBytes: 0, supportsRangeResume: false, expectedTotalBytes: nil)
+    }
+
+    private struct StreamedDownload: Sendable {
+        let fileURL: URL
+        let supportsRangeResume: Bool
+        let totalBytes: Int64?
+        let bytesWritten: Int64
+    }
+
+    private struct OpenDownloadStream {
+        let bytes: URLSession.AsyncBytes
+        /// Byte offset the stream appends at (0 when starting over).
+        let offset: Int64
+        let appending: Bool
+        let supportsRangeResume: Bool
+        let totalBytes: Int64?
+    }
+
+    /// Opens the byte stream for one attempt, negotiating Range resume:
+    /// sends `Range: bytes=<partial>-` only when the pending record captured
+    /// `Accept-Ranges: bytes` at the original start and a partial exists;
+    /// a verified 206 appends, anything else (200, wrong offset/total)
+    /// re-opens from byte 0 before a single byte is written.
+    private func negotiateDownloadStream(
+        url: URL,
+        userAgent: String,
+        videoId: String,
+        recordedPartial: Int64,
+        pending: PendingDownload?
+    ) async throws -> OpenDownloadStream {
+        func makeRequest(rangeOffset: Int64?) -> URLRequest {
+            var req = VideoDownloadService.cdnRequest(for: url, userAgent: userAgent)
+            if let rangeOffset {
+                req.setValue("bytes=\(rangeOffset)-", forHTTPHeaderField: "Range")
+            }
+            return req
+        }
+        func openStream(rangeOffset: Int64?) async throws -> (URLSession.AsyncBytes, URLResponse) {
+            try await VideoDownloadService.cdnSession.bytes(for: makeRequest(rangeOffset: rangeOffset))
+        }
+
+        var offset: Int64 = 0
+        var attemptRange = false
+        if recordedPartial > 0, pending?.supportsRangeResume == true {
+            if case .append(let resumeOffset) = DownloadResumePolicy.resumeDecision(
+                advertisedAtStart: true, partialBytes: recordedPartial)
+            {
+                offset = resumeOffset
+                attemptRange = true
+            }
+        }
+
+        var (bytes, response) = try await openStream(rangeOffset: attemptRange ? offset : nil)
+        var http = response as? HTTPURLResponse
+        var appending = false
+        if attemptRange {
+            let decision = DownloadResumePolicy.responseDecision(
+                statusCode: http?.statusCode ?? 0,
+                contentRangeHeader: http?.value(forHTTPHeaderField: "Content-Range"),
+                expectedOffset: offset,
+                expectedTotalBytes: pending?.expectedTotalBytes)
+            switch decision {
+            case .append:
+                appending = true
+            case .restart:
+                downloadLog.notice(
+                    "[download] Range resume rejected (status=\(http?.statusCode ?? 0)), restarting \(videoId)")
+                (bytes, response) = try await openStream(rangeOffset: nil)
+                http = response as? HTTPURLResponse
+                offset = 0
+            case .reject:
+                throw URLError(.badServerResponse)
+            }
+        }
+        let statusCode = http?.statusCode ?? 0
+        guard (200..<300).contains(statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+
+        let advertisedNow = http.map(DownloadResumePolicy.serverAdvertisesByteRanges) ?? false
+        let supportsRange = appending ? (pending?.supportsRangeResume ?? advertisedNow) : advertisedNow
+        let contentLength = http?.expectedContentLength ?? -1
+        let totalBytes: Int64?
+        if contentLength >= 0 {
+            totalBytes = appending ? offset + contentLength : contentLength
+        } else {
+            totalBytes = appending ? pending?.expectedTotalBytes : nil
+        }
+        downloadLog.notice(
+            "[download] stream start status=\(statusCode) append=\(appending) range=\(supportsRange) total=\(totalBytes.map(String.init) ?? "?")"
+        )
+        return OpenDownloadStream(
+            bytes: bytes, offset: offset, appending: appending,
+            supportsRangeResume: supportsRange, totalBytes: totalBytes)
+    }
+
+    /// Streams a CDN resource to the per-video `.partial` file (W15),
+    /// replacing the old all-at-once `URLSession.download` temp file:
+    ///
+    /// - The initial response's `Accept-Ranges` advertisement and total
+    ///   length are captured into the pending record BEFORE streaming.
+    /// - On a later attempt, a Range request is sent ONLY when that capture
+    ///   said `bytes` is supported and a partial exists; the response must
+    ///   verify as 206 with `Content-Range` starting at the partial length
+    ///   (total matching when known) before a single byte is appended —
+    ///   otherwise the partial is truncated and the download restarts from
+    ///   byte 0 (`DownloadResumePolicy` decides, unit-tested pure logic).
+    /// - Cancellation (pause/cancel) flushes buffered bytes, records the
+    ///   true on-disk partial size, and rethrows: pause keeps the file,
+    ///   cancel deletes it in `finishItem`.
+    ///
+    /// Limitation: rendition identity across re-resolved signed URLs is
+    /// inferred from the total-length match only. A same-length different
+    /// encode would theoretically pass verification; the total check makes
+    /// this a narrow, documented risk rather than silent appending.
+    private func streamDownloadToTemp(
+        url: URL,
+        videoId: String,
+        userAgent: String = InnerTubeClients.iOS.userAgent,
+        fileExtension: String = "mp4",
+        mode: DownloadMode
+    ) async throws -> StreamedDownload {
+        let partialURL = downloadStore.partialURL(for: videoId, mode: mode)
+        let pending = downloadStore.pendingItem(for: videoId)
+        let fm = FileManager.default
+        let recordedPartial: Int64 =
+            ((try? fm.attributesOfItem(atPath: partialURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+
+        let opened = try await negotiateDownloadStream(
+            url: url, userAgent: userAgent, videoId: videoId,
+            recordedPartial: recordedPartial, pending: pending)
+        let bytes = opened.bytes
+        let offset = opened.offset
+        let appending = opened.appending
+        let supportsRange = opened.supportsRangeResume
+        let totalBytes = opened.totalBytes
+
+        // Persist the captured advertisement/total BEFORE streaming so a
+        // pause during the stream resumes against verified facts.
+        updatePendingStreamMeta(
+            videoId: videoId,
+            partialBytes: appending ? offset : 0,
+            supportsRangeResume: supportsRange,
+            expectedTotalBytes: totalBytes)
+
+        try? fm.createDirectory(at: partialURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !appending {
+            try? fm.removeItem(at: partialURL)
+            fm.createFile(atPath: partialURL.path, contents: nil)
+        }
+        let handle = try FileHandle(forWritingTo: partialURL)
+        if appending {
+            _ = try handle.seekToEndOfFile()
+        }
+        var flushedBytes: Int64 = appending ? offset : 0
+        var buffer = Data()
+        buffer.reserveCapacity(64 * 1024)
+        do {
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= 64 * 1024 {
+                    try handle.write(contentsOf: buffer)
+                    flushedBytes += Int64(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    if let totalBytes, totalBytes > 0 {
+                        updateItemProgress(
+                            videoId: videoId, progress: Double(flushedBytes) / Double(totalBytes))
+                    }
+                }
+            }
+            if !buffer.isEmpty {
+                try handle.write(contentsOf: buffer)
+                flushedBytes += Int64(buffer.count)
+                buffer.removeAll(keepingCapacity: true)
+            }
+        } catch {
+            // Pause/cancel/error: keep exactly what reached disk and record
+            // its true size; buffered-but-unwritten bytes are dropped so the
+            // recorded offset always matches the file's last byte.
+            let onDisk = (try? handle.seekToEndOfFile()).map(Int64.init) ?? flushedBytes
+            try? handle.close()
+            updatePendingStreamMeta(
+                videoId: videoId,
+                partialBytes: onDisk,
+                supportsRangeResume: supportsRange,
+                expectedTotalBytes: totalBytes)
+            if let totalBytes, totalBytes > 0 {
+                updateItemProgress(videoId: videoId, progress: Double(onDisk) / Double(totalBytes))
+            }
+            throw error
+        }
+        try? handle.close()
+
         let destURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(videoId).\(fileExtension)")
-        try? FileManager.default.removeItem(at: destURL)
-        try FileManager.default.moveItem(at: tempURL, to: destURL)
-        return destURL
+        try? fm.removeItem(at: destURL)
+        try fm.moveItem(at: partialURL, to: destURL)
+        updatePendingStreamMeta(
+            videoId: videoId, partialBytes: 0,
+            supportsRangeResume: supportsRange, expectedTotalBytes: totalBytes)
+        return StreamedDownload(
+            fileURL: destURL, supportsRangeResume: supportsRange,
+            totalBytes: totalBytes, bytesWritten: flushedBytes)
     }
 
     // nonisolated so the closures passed to performChanges carry no @MainActor
