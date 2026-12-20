@@ -70,3 +70,20 @@
 - [ ] Downloads: pauzeer/hervat/herprobeer + concurrency-limiet werken eerlijk; geschiedenis doorzoekbaar/filterbaar/ bulk-wisbaar; zoekrecents werken en respecteren Incognito.
 - [ ] Shorts dubbeltik-like werkt via bestaand pad (of eerlijke gedocumenteerde blocker), play/pause intact.
 - [ ] CI + alle builds groen; app toont 2.3.0 (31); gepusht; release live; iPhone bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus W15 (20 december 2026)
+
+Alle acht agents geïntegreerd op `main`. Integratiewerk: Incognito-fix voor Spotlight/App Intents-submits (`e59ea9f`), download-queue-identifiers centraal + concurrency-picker in Player-instellingen (`ab4bff9`), history-search-identifiers centraal (`ef285fb`). i18n loopt; daarna definitieve poort + v2.3.0-release.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| pinch-tos ⭐ | `PinchZoomPolicy` (Core) + TOS pinch/pan/reset via JS, swipe-down veilig tijdens zoom | `9749429` |
+| pinch-avplayer ⭐ | CATransform-zoom op persistente host-laag, dubbeltik-arbitrage, resets bij mini/PiP/rotatie | `dc2b7e0` |
+| ws4-streamsource ⭐ | `HLSManifestParsing` geëxtraheerd (43 karakterisatietests) + `StreamSource`-protocol, nul gedragsverandering | `29428a4` |
+| downloads-queue | Pauzeer/hervat (Range alleen bij Accept-Ranges)/herprobeer + FIFO-concurrency (default 2) | `28ad553` + bedrading `ab4bff9` |
+| history-search | Zoek/filter/datum-buckets/bulk-delete in LocalWatchHistoryStore + Library-history-UI | `014bc66` + IDs `ef285fb` |
+| search-history | `SearchHistoryStore` naar cap-20 `@Observable` + Incognito-gate op alle submitpaden | `c9b81c4` + fix `e59ea9f` |
+| shorts-like | Dubbeltik-like via gedeelde `LikeDislikeController`, hartburst, single-tap intact | `aaf18ca` |
+| docs-qa-w15 | Smoke §10, release-notes, README + XCUI-append | `0676680` |
