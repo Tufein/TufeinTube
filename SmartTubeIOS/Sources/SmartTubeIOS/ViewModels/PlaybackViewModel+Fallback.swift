@@ -745,18 +745,30 @@ extension PlaybackViewModel {
     /// CDN-exempt from rqh=1 / pot= token requirements. Runs concurrently with Path A and B.
     /// Returns `true` if adaptive composition reached `readyToPlay`.
     func racePathC(video: Video) async -> Bool {
-        guard !Task.isCancelled else { return false }
-        do {
-            let vrInfo = try await api.fetchPlayerInfoAndroidVR(videoId: video.id)
-            if await tryAllStreams(video: video, info: vrInfo, label: "AndroidVR/race", skipMuxed: true) {
-                playerLog.notice("[AndroidVR] ✅ Path C won — AndroidVR adaptive composition")
-                return true
+        // WS4 step 4: the Path C body lives in `AndroidVRStreamSource`
+        // (`StreamSource.attempt`); this delegates with identical behavior.
+        // No platform guard here, exactly as before: the tvOS gate stays at
+        // the `exhaustiveRetry` call site above (`#if os(tvOS)` adds
+        // `(false, 2)` instead of calling this).
+        await makeAndroidVRStreamSource().attempt(video: video)
+    }
+
+    /// WS4 step 4: production wiring for `AndroidVRStreamSource` (see that
+    /// type's header for each injected dependency). The source is constructed
+    /// per attempt and not retained by the view model, matching the former
+    /// stateless `racePathC` call on `self`; every closure captures `self`
+    /// weakly. Both dependencies are view-model-bound, so the source's
+    /// initializer has no stateless defaults.
+    private func makeAndroidVRStreamSource() -> AndroidVRStreamSource {
+        AndroidVRStreamSource(
+            fetchAndroidVRPlayerInfo: { [weak self] videoId in
+                guard let self else { throw CancellationError() }
+                return try await api.fetchPlayerInfoAndroidVR(videoId: videoId)
+            },
+            tryAllStreamsAction: { [weak self] video, info, label, skipMuxed in
+                await self?.tryAllStreams(video: video, info: info, label: label, skipMuxed: skipMuxed) ?? false
             }
-        } catch {
-            playerLog.notice("[AndroidVR] ⚠️ Path C fetch failed: \(error)")
-        }
-        playerLog.notice("[AndroidVR] Path C done — AndroidVR adaptive failed")
-        return false
+        )
     }
 
     /// Background quality upgrade after AndroidVR wins the race at low quality (maxH < 480).
