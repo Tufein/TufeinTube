@@ -6,6 +6,13 @@ import Observation
 import SmartTubeIOSCore
 import os
 
+#if canImport(ImageIO)
+import ImageIO
+#endif
+#if canImport(UniformTypeIdentifiers)
+import UniformTypeIdentifiers
+#endif
+
 #if os(iOS)
 import Photos
 #endif
@@ -243,6 +250,46 @@ public final class VideoDownloadService {
             playlistTitle: nil
         )
         enqueue(request)
+    }
+
+    /// Outcome of `saveThumbnailToPhotos(video:)`, surfaced to the card
+    /// menu's alert (same pattern as the Watch Later actions).
+    public enum ThumbnailSaveOutcome: Equatable, Sendable {
+        case saved
+        case failed(String)
+    }
+
+    /// Saves the video's best thumbnail (existing thumbnail pipeline /
+    /// cache chain, see `DownloadMetadataEmbedder.artworkJPEGData`) to
+    /// the Photos library. Never touches the download queue/store.
+    public func saveThumbnailToPhotos(video: Video) async -> ThumbnailSaveOutcome {
+        guard await requestPhotoAddAccess() else {
+            return .failed("Photo library access is required to save the thumbnail")
+        }
+        guard let artworkData = await DownloadMetadataEmbedder.artworkJPEGData(for: video) else {
+            return .failed("No thumbnail available for this video")
+        }
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(video.id)-thumbnail.jpg")
+        do {
+            try artworkData.write(to: fileURL, options: .atomic)
+            try await saveImageToPhotoLibrary(fileURL: fileURL)
+            try? FileManager.default.removeItem(at: fileURL)
+            downloadLog.notice("[download] ✅ thumbnail saved to Photos \(video.id)")
+            return .saved
+        } catch {
+            try? FileManager.default.removeItem(at: fileURL)
+            let nsErr = error as NSError
+            downloadLog.error(
+                "[download] ❌ thumbnail save failed: domain=\(nsErr.domain) code=\(nsErr.code) desc=\(nsErr.localizedDescription)"
+            )
+            if nsErr.domain == "PHPhotosErrorDomain" {
+                return .failed(
+                    "Could not save to Photos. Please check Settings → Privacy & Security → Photos and allow SmartTube to add photos."
+                )
+            }
+            return .failed(error.localizedDescription)
+        }
     }
 
     /// Adds (or re-queues, for a paused/failed item) one download at the
@@ -908,7 +955,18 @@ public final class VideoDownloadService {
             preferredLanguage: request.preferredCaptionLanguage,
             includeSubtitles: request.includeSubtitles)
         guard !Task.isCancelled else { return .cancelled }
-        registerDownload(request: request, sourceFileURL: sourceFileURL, subtitle: subtitle)
+        // Best-effort tagged copy for the DownloadStore: metadata +
+        // embedded WebVTT subtitle track (see DownloadMetadataEmbedder).
+        // The Photos-bound source file was already saved above and is
+        // never rewritten; any rewrite failure registers that original
+        // file, and the .vtt sidecar is written either way.
+        let embeddedURL = await embedMetadataAndSubtitles(
+            sourceFileURL: sourceFileURL, request: request, subtitle: subtitle)
+        registerDownload(
+            request: request, sourceFileURL: embeddedURL ?? sourceFileURL, subtitle: subtitle)
+        if let embeddedURL {
+            try? FileManager.default.removeItem(at: embeddedURL)
+        }
         return .done
     }
 
@@ -922,8 +980,16 @@ public final class VideoDownloadService {
         guard let (tempURL, _) = await tryAudioOnlyDownload(videoId: video.id, mode: request.mode) else {
             return .failed("No audio-only stream available for this video")
         }
-        registerDownload(request: request, sourceFileURL: tempURL, subtitle: nil)
+        // Tag the .m4a with title/channel-title/artwork before registering
+        // (Seal/mutagen parity). The rewrite goes to a sibling temp file
+        // and only replaces the download staging file on full success —
+        // any failure keeps the untagged original (see embedAudioMetadata).
+        let taggedURL = await embedAudioMetadata(inputURL: tempURL, video: video)
+        registerDownload(request: request, sourceFileURL: taggedURL ?? tempURL, subtitle: nil)
         try? FileManager.default.removeItem(at: tempURL)
+        if let taggedURL {
+            try? FileManager.default.removeItem(at: taggedURL)
+        }
         guard !Task.isCancelled else { return .cancelled }
         downloadLog.notice("[download] ✅ audio-only saved \(video.id)")
         return .done
@@ -1685,6 +1751,105 @@ public final class VideoDownloadService {
             totalBytes: totalBytes, bytesWritten: flushedBytes)
     }
 
+    // MARK: - Metadata / subtitle embedding (V3)
+
+    /// Tags a downloaded audio-only `.m4a` (title = video title, artist /
+    /// album-artist = channel title, cover artwork = video thumbnail)
+    /// via a passthrough rewrite to a sibling temp file. Returns the
+    /// tagged file only on complete success; every failure (no artwork
+    /// candidates resolve, unsupported input, writer error, cancellation)
+    /// returns nil and the caller registers the original file untouched —
+    /// embedding must never lose a download. Missing artwork alone does
+    /// NOT skip the embed: it degrades to text-only tags, because the
+    /// atomic temp-then-register flow makes that safe and maxresdefault
+    /// 404s are common enough that requiring artwork would skip tagging
+    /// for most SD videos.
+    private func embedAudioMetadata(inputURL: URL, video: Video) async -> URL? {
+        let artworkData = await DownloadMetadataEmbedder.artworkJPEGData(for: video)
+        let items = DownloadMetadataEmbedder.metadataItems(
+            title: video.title, channelTitle: video.channelTitle, artworkData: artworkData)
+        guard !items.isEmpty else {
+            downloadLog.notice("[download] metadata embed skipped (nothing to tag) \(video.id)")
+            return nil
+        }
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(video.id)-tagged.m4a")
+        try? FileManager.default.removeItem(at: outputURL)
+        do {
+            try await DownloadMetadataEmbedder.rewritePassthrough(
+                .init(
+                    inputURL: inputURL, outputURL: outputURL, fileType: .m4a,
+                    metadataItems: items))
+            downloadLog.notice(
+                "[download] audio metadata embedded \(video.id) artwork=\(artworkData != nil)")
+            return outputURL
+        } catch {
+            downloadLog.notice(
+                "[download] audio metadata embed failed, keeping original \(video.id): \(error.localizedDescription)")
+            try? FileManager.default.removeItem(at: outputURL)
+            return nil
+        }
+    }
+
+    /// Video-mode counterpart of `embedAudioMetadata`: passthrough-rewrites
+    /// the (already Photos-saved) source file into a tagged `.mp4` for the
+    /// DownloadStore copy, embedding the fetched WebVTT sidecar as a timed
+    /// text track when one was fetched. Returns nil on any failure; the
+    /// caller then registers the original file and still writes the `.vtt`
+    /// sidecar, so subtitle delivery never depends on the embed succeeding.
+    private func embedMetadataAndSubtitles(
+        sourceFileURL: URL,
+        request: DownloadRequest,
+        subtitle: (data: Data, languageCode: String)?
+    ) async -> URL? {
+        let video = request.video
+        let artworkData = await DownloadMetadataEmbedder.artworkJPEGData(for: video)
+        let items = DownloadMetadataEmbedder.metadataItems(
+            title: video.title, channelTitle: video.channelTitle, artworkData: artworkData)
+        guard !items.isEmpty || subtitle != nil else {
+            downloadLog.notice("[download] metadata/subtitle embed skipped \(video.id)")
+            return nil
+        }
+        var subtitleURL: URL?
+        if let subtitle {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(video.id)-embed.vtt")
+            do {
+                try subtitle.data.write(to: url, options: .atomic)
+                subtitleURL = url
+            } catch {
+                downloadLog.notice(
+                    "[download] subtitle embed temp write failed \(video.id): \(error.localizedDescription)")
+            }
+        }
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(video.id)-embedded.mp4")
+        try? FileManager.default.removeItem(at: outputURL)
+        do {
+            try await DownloadMetadataEmbedder.rewritePassthrough(
+                .init(
+                    inputURL: sourceFileURL, outputURL: outputURL, fileType: .mp4,
+                    metadataItems: items, subtitleVTTURL: subtitleURL,
+                    subtitleLanguageCode: subtitle?.languageCode))
+            downloadLog.notice(
+                "[download] video metadata/subtitles embedded \(video.id) artwork=\(artworkData != nil) subtitle=\(subtitle != nil)"
+            )
+            if let subtitleURL {
+                try? FileManager.default.removeItem(at: subtitleURL)
+            }
+            return outputURL
+        } catch {
+            downloadLog.notice(
+                "[download] video metadata/subtitle embed failed, keeping original \(video.id): \(error.localizedDescription)"
+            )
+            try? FileManager.default.removeItem(at: outputURL)
+            if let subtitleURL {
+                try? FileManager.default.removeItem(at: subtitleURL)
+            }
+            return nil
+        }
+    }
+
     // nonisolated so the closures passed to performChanges carry no @MainActor
     // isolation — Photos calls them on its own serial queue and would crash if
     // the closures were actor-isolated (libdispatch queue assertion).
@@ -1728,6 +1893,429 @@ public final class VideoDownloadService {
         #else
         throw URLError(.unsupportedURL)
         #endif
+    }
+
+    /// Image counterpart of `saveToPhotoLibrary(fileURL:)` (thumbnail save):
+    /// same performChanges continuation + permission-error surfacing.
+    private nonisolated func saveImageToPhotoLibrary(fileURL: URL) async throws {
+        #if os(iOS)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            let desc = "Thumbnail file was removed before saving to Photos: \(fileURL.lastPathComponent)"
+            downloadLog.error("[download] ❌ \(desc)")
+            throw URLError(.fileDoesNotExist, userInfo: [NSLocalizedDescriptionKey: desc])
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges(
+                {
+                    PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: fileURL)
+                },
+                completionHandler: { success, error in
+                    if let error {
+                        let nsErr = error as NSError
+                        downloadLog.error(
+                            "[download] ❌ PHPhotoLibrary thumbnail save error: domain=\(nsErr.domain) code=\(nsErr.code) desc=\(nsErr.localizedDescription)"
+                        )
+                        continuation.resume(throwing: error)
+                    } else if success {
+                        continuation.resume()
+                    } else {
+                        let desc =
+                            "Could not save to Photos. Please check Settings → Privacy & Security → Photos and allow SmartTube to add photos."
+                        downloadLog.error(
+                            "[download] ❌ PHPhotoLibrary thumbnail performChanges returned success=false with no error — likely permission denied"
+                        )
+                        let permissionError = NSError(
+                            domain: "PHPhotosErrorDomain",
+                            code: PHPhotosError.accessRestricted.rawValue,
+                            userInfo: [NSLocalizedDescriptionKey: desc]
+                        )
+                        continuation.resume(throwing: permissionError)
+                    }
+                })
+        }
+        #else
+        throw URLError(.unsupportedURL)
+        #endif
+    }
+}
+
+// MARK: - Download metadata embedding (V3)
+//
+// Passthrough rewrite (AVAssetReader -> AVAssetWriter, sample-level copy,
+// no re-encode) that adds file-level metadata and, for video files, an
+// embedded subtitle track to a finished download. Callers always write
+// to a NEW temp file and only register it on complete success, so the
+// original download is preserved byte-for-byte on any failure.
+//
+// Findings behind this shape (verified empirically on this Mac's
+// AVFCore with a generated tone + 2-cue WebVTT probe, 2026-12-20):
+// - A standalone `.vtt` file loads via AVURLAsset as a single `.text`
+//   track whose format subtype is `wvtt`. AVAssetWriterInput with
+//   mediaType `.text` + that track's format hint passthrough-muxes its
+//   samples into an `.mp4` writer, producing a `wvtt`/`text`-handler
+//   track with the cues intact (ffprobe shows it as a data/wvtt stream;
+//   AVFoundation loads it back as a `.text` track). So subtitle
+//   embedding IS honestly possible for our mp4 downloads — no burn-in,
+//   no fake muxing. The `.text` input is required (a `.subtitle` input
+//   throws: the hint's media type must match), and every AVAssetReader
+//   must stay alive for the whole pump (releasing one makes
+//   copyNextSampleBuffer throw).
+// - Metadata identifiers: use the iTunes space (©nam/©ART/aART/covr).
+//   Common identifiers (title/artist/artwork) translated fine for
+//   `.m4a` output in the probe but were silently dropped for `.mp4`
+//   except when already iTunes keys; iTunes keys persisted in both
+//   containers and read back as common metadata too.
+// - Scope: audio-only `.m4a` gets metadata (the Seal/mutagen case);
+//   video `.mp4` gets metadata + embedded subtitles on the
+//   DownloadStore copy only. The Photos-bound file is never rewritten
+//   (Photos already saved it before this runs), and the `.vtt` sidecar
+//   is still written alongside — players that ignore `wvtt` tracks
+//   keep working, and a failed rewrite loses nothing.
+
+enum DownloadMetadataEmbedder {
+
+    /// Thumbnail URLs tried for artwork / thumbnail save, best first,
+    /// de-duplicated: maxres (1280×720, 404s for SD uploads) → the
+    /// API-provided thumbnail → the always-available CDN chain.
+    static func artworkCandidates(for video: Video) -> [URL] {
+        var seen: Set<URL> = []
+        var candidates: [URL] = []
+        for url in [
+            video.maxResThumbnailURL, video.thumbnailURL, video.sdThumbnailURL,
+            video.highQualityThumbnailURL, video.mqThumbnailURL,
+        ] {
+            guard let url, seen.insert(url).inserted else { continue }
+            candidates.append(url)
+        }
+        return candidates
+    }
+
+    /// Pure mapping from video fields to file metadata items:
+    /// title → ©nam, channel title → ©ART + aART (artist/album-artist),
+    /// artwork data → covr. Empty/whitespace strings and missing or
+    /// empty artwork are omitted (degraded, never failing).
+    static func metadataItems(
+        title: String,
+        channelTitle: String,
+        artworkData: Data?
+    ) -> [AVMetadataItem] {
+        func stringItem(_ identifier: AVMetadataIdentifier, _ value: String) -> AVMetadataItem {
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value as NSString
+            return item
+        }
+        var items: [AVMetadataItem] = []
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty {
+            items.append(stringItem(.iTunesMetadataSongName, trimmedTitle))
+        }
+        let trimmedChannel = channelTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedChannel.isEmpty {
+            items.append(stringItem(.iTunesMetadataArtist, trimmedChannel))
+            items.append(stringItem(.iTunesMetadataAlbumArtist, trimmedChannel))
+        }
+        if let artworkData, !artworkData.isEmpty {
+            let artwork = AVMutableMetadataItem()
+            artwork.identifier = .iTunesMetadataCoverArt
+            artwork.value = artworkData as NSData
+            items.append(artwork)
+        }
+        return items
+    }
+
+    /// JPEG-encodes a decoded thumbnail for embedding/saving.
+    static func jpegData(from cgImage: CGImage) -> Data? {
+        #if canImport(ImageIO) && canImport(UniformTypeIdentifiers)
+        let data = NSMutableData()
+        guard
+            let destination = CGImageDestinationCreateWithData(
+                data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(
+            destination, cgImage,
+            [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(destination), data.length > 0 else { return nil }
+        return data as Data
+        #else
+        return nil
+        #endif
+    }
+
+    private static func cgImage(from image: CachedPlatformImage) -> CGImage? {
+        #if canImport(UIKit)
+        return image.cgImage
+        #elseif canImport(AppKit)
+        var rect = CGRect(origin: .zero, size: image.size)
+        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Best available thumbnail as JPEG data, through the existing
+    /// thumbnail pipeline/cache only (no new fetcher): cache hit at the
+    /// default bucket first, then the coalesced `ThumbnailPipeline`
+    /// fetch (which also populates the cache). Tries each candidate in
+    /// order; returns nil when none resolves.
+    static func artworkJPEGData(for video: Video) async -> Data? {
+        for url in artworkCandidates(for: video) {
+            if Task.isCancelled { return nil }
+            if let cached = ThumbnailImageCache.shared.image(for: url),
+                let cgImage = cgImage(from: cached),
+                let data = jpegData(from: cgImage)
+            {
+                return data
+            }
+            let key = ThumbnailCacheKey(url: url)
+            do {
+                let cgImage = try await ThumbnailPipeline.coalescer.value(for: key) {
+                    try await ThumbnailPipeline.fetchAndCache(url: url, key: key)
+                }
+                if let data = jpegData(from: cgImage) {
+                    return data
+                }
+            } catch {
+                if Task.isCancelled { return nil }
+                downloadLog.notice(
+                    "[download] artwork fetch failed for \(url.lastPathComponent): \(error.localizedDescription)")
+                continue
+            }
+        }
+        return nil
+    }
+
+    /// Passthrough-rewrites `inputURL` to `outputURL`, copying the first
+    /// video/audio tracks sample-for-sample and adding `metadataItems`
+    /// plus an embedded WebVTT subtitle track when `subtitleVTTURL`
+    /// loads as a text track. Throws on unsupported input, writer
+    /// failure, empty output, a missing subtitle track after a claimed
+    /// subtitle embed, or cancellation; on throw the output file may be
+    /// absent or partial and callers must discard it (the input file is
+    /// never modified).
+    struct RewriteRequest {
+        let inputURL: URL
+        let outputURL: URL
+        let fileType: AVFileType
+        let metadataItems: [AVMetadataItem]
+        let subtitleVTTURL: URL?
+        let subtitleLanguageCode: String?
+
+        init(
+            inputURL: URL,
+            outputURL: URL,
+            fileType: AVFileType,
+            metadataItems: [AVMetadataItem],
+            subtitleVTTURL: URL? = nil,
+            subtitleLanguageCode: String? = nil
+        ) {
+            self.inputURL = inputURL
+            self.outputURL = outputURL
+            self.fileType = fileType
+            self.metadataItems = metadataItems
+            self.subtitleVTTURL = subtitleVTTURL
+            self.subtitleLanguageCode = subtitleLanguageCode
+        }
+    }
+
+    /// One track to passthrough-copy: source track + its asset + writer media type.
+    private struct TrackSpec {
+        let track: AVAssetTrack
+        let sourceAsset: AVURLAsset
+        let mediaType: AVMediaType
+        let languageTag: String?
+    }
+
+    private struct BuiltTrack {
+        let reader: AVAssetReader
+        let pair: TrackPair
+    }
+
+    private typealias TrackPair = (input: AVAssetWriterInput, output: AVAssetReaderTrackOutput)
+
+    static func rewritePassthrough(_ request: RewriteRequest) async throws {
+        let inputURL = request.inputURL
+        let outputURL = request.outputURL
+        let fileType = request.fileType
+        let metadataItems = request.metadataItems
+        guard FileManager.default.fileExists(atPath: inputURL.path) else {
+            throw URLError(.fileDoesNotExist)
+        }
+        if Task.isCancelled { throw CancellationError() }
+
+        let asset = AVURLAsset(url: inputURL)
+        let videoTrack = try await asset.loadTracks(withMediaType: .video).first
+        let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
+        guard videoTrack != nil || audioTrack != nil else {
+            throw URLError(.badServerResponse)
+        }
+
+        // Optional subtitle source: the .vtt sidecar file loads as one
+        // .text/wvtt track. If it doesn't, skip the subtitle input (the
+        // sidecar still ships) rather than failing the metadata embed.
+        var subtitle: (asset: AVURLAsset, track: AVAssetTrack)?
+        if let subtitleVTTURL = request.subtitleVTTURL {
+            subtitle = await subtitleSource(url: subtitleVTTURL)
+        }
+
+        try? FileManager.default.removeItem(at: outputURL)
+        let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
+        if !metadataItems.isEmpty {
+            writer.metadata = metadataItems
+        }
+
+        // Readers are retained in this array for the entire pump:
+        // releasing a reader makes its output's copyNextSampleBuffer throw.
+        var readers: [AVAssetReader] = []
+        var pairs: [TrackPair] = []
+
+        func addTrack(
+            _ track: AVAssetTrack, _ sourceAsset: AVURLAsset, _ mediaType: AVMediaType,
+            _ languageTag: String?
+        ) async throws {
+            guard let format = try await track.load(.formatDescriptions).first else {
+                throw URLError(.badServerResponse)
+            }
+            let built = try passthroughPair(
+                writer: writer, format: format,
+                spec: TrackSpec(
+                    track: track, sourceAsset: sourceAsset, mediaType: mediaType,
+                    languageTag: languageTag))
+            readers.append(built.reader)
+            pairs.append(built.pair)
+        }
+
+        if let videoTrack {
+            try await addTrack(videoTrack, asset, .video, nil)
+        }
+        if let audioTrack {
+            try await addTrack(audioTrack, asset, .audio, nil)
+        }
+        if let subtitle {
+            try await addTrack(
+                subtitle.track, subtitle.asset, .text, request.subtitleLanguageCode)
+        }
+        guard !pairs.isEmpty else {
+            throw URLError(.badServerResponse)
+        }
+
+        guard writer.startWriting() else {
+            throw writer.error ?? URLError(.badServerResponse)
+        }
+        for reader in readers {
+            guard reader.startReading() else {
+                throw reader.error ?? URLError(.badServerResponse)
+            }
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        try await pump(pairs: pairs, writer: writer)
+
+        if let failure = await integrityFailure(
+            writer: writer, outputURL: outputURL, subtitleEmbedded: subtitle != nil)
+        {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw failure
+        }
+        _ = readers  // keep readers alive until here (see above)
+    }
+
+    /// Loads a `.vtt` file's single `.text` track + format description,
+    /// or nil (logged) when it doesn't load as one.
+    private static func subtitleSource(url: URL) async -> (asset: AVURLAsset, track: AVAssetTrack)? {
+        let asset = AVURLAsset(url: url)
+        do {
+            let track = try await asset.loadTracks(withMediaType: .text).first
+            let formats = try await track?.load(.formatDescriptions) ?? []
+            guard let track, !formats.isEmpty else {
+                downloadLog.notice(
+                    "[download] subtitle embed skipped (no text track in \(url.lastPathComponent))")
+                return nil
+            }
+            return (asset: asset, track: track)
+        } catch {
+            downloadLog.notice(
+                "[download] subtitle embed skipped (\(url.lastPathComponent)): \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// Builds one passthrough writer input + reader output pair for a track.
+    private static func passthroughPair(
+        writer: AVAssetWriter,
+        format: CMFormatDescription,
+        spec: TrackSpec
+    ) throws -> BuiltTrack {
+        let input = AVAssetWriterInput(
+            mediaType: spec.mediaType, outputSettings: nil, sourceFormatHint: format)
+        input.expectsMediaDataInRealTime = false
+        if let languageTag = spec.languageTag, !languageTag.isEmpty {
+            input.extendedLanguageTag = languageTag
+        }
+        writer.add(input)
+        let reader = try AVAssetReader(asset: spec.sourceAsset)
+        let output = AVAssetReaderTrackOutput(track: spec.track, outputSettings: nil)
+        output.alwaysCopiesSampleData = false
+        reader.add(output)
+        return BuiltTrack(reader: reader, pair: (input: input, output: output))
+    }
+
+    /// Pumps every pair's samples reader -> writer until all inputs finish,
+    /// then finishes writing. Mirrors the adaptive-merge pump above.
+    private static func pump(pairs: [TrackPair], writer: AVAssetWriter) async throws {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            let group = DispatchGroup()
+            let queue = DispatchQueue(label: "com.smarttube.embed", qos: .userInitiated)
+            nonisolated(unsafe) let unsafeWriter = writer
+            for pair in pairs {
+                group.enter()
+                nonisolated(unsafe) let input = pair.input
+                nonisolated(unsafe) let output = pair.output
+                input.requestMediaDataWhenReady(on: queue) {
+                    while input.isReadyForMoreMediaData {
+                        if let buf = output.copyNextSampleBuffer() {
+                            input.append(buf)
+                        } else {
+                            input.markAsFinished()
+                            group.leave()
+                            return
+                        }
+                    }
+                }
+            }
+            group.notify(queue: queue) {
+                unsafeWriter.finishWriting {
+                    if let err = unsafeWriter.error {
+                        cont.resume(throwing: err)
+                    } else {
+                        cont.resume()
+                    }
+                }
+            }
+        }
+    }
+
+    /// Post-write integrity gate: nil only when the writer completed
+    /// cleanly, the output is non-empty, a claimed subtitle embed
+    /// produced a real text track, and the task wasn't cancelled.
+    private static func integrityFailure(
+        writer: AVAssetWriter,
+        outputURL: URL,
+        subtitleEmbedded: Bool
+    ) async -> Error? {
+        if Task.isCancelled { return CancellationError() }
+        if writer.status != .completed || writer.error != nil {
+            return writer.error ?? URLError(.badServerResponse)
+        }
+        let outputSize =
+            ((try? FileManager.default.attributesOfItem(atPath: outputURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+        if outputSize <= 0 { return URLError(.zeroByteResource) }
+        if subtitleEmbedded {
+            let outputAsset = AVURLAsset(url: outputURL)
+            let textTracks = (try? await outputAsset.loadTracks(withMediaType: .text)) ?? []
+            if textTracks.isEmpty { return URLError(.badServerResponse) }
+        }
+        return nil
     }
 }
 #endif  // ENABLE_DOWNLOADS

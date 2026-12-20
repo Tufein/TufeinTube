@@ -568,6 +568,27 @@ public struct VideoCardView: View {
             Label("Download Audio Only", systemImage: AppSymbol.audioOnly)
         }
         .disabled(downloadService.state.isActive)
+        Button {
+            Task {
+                switch await downloadService.saveThumbnailToPhotos(video: video) {
+                case .saved:
+                    watchLaterAlert = DownloadAlertItem(
+                        title: String(localized: "Thumbnail Saved", bundle: .module),
+                        message: String(
+                            localized: "\"\(video.title)\" thumbnail was saved to Photos.", bundle: .module)
+                    )
+                case .failed(let message):
+                    watchLaterAlert = DownloadAlertItem(
+                        title: String(localized: "Could Not Save Thumbnail", bundle: .module),
+                        message: message
+                    )
+                }
+            }
+        } label: {
+            Label("Save Thumbnail", systemImage: "photo")
+        }
+        // Literal flagged: integrator to register in AccessibilityID.
+        .accessibilityIdentifier("video.menu.saveThumbnail")
         #endif
     }
 
