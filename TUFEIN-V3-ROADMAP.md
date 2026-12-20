@@ -57,3 +57,21 @@ Al overgenomen (geen actie): achtergrond/PiP-pop-up, downloads (+subs/playlist/a
 - [ ] Trending-shelf/-lijst toont echte data (of eerlijke fallback), SB-segmenten insturen werkt met geverifieerde vorm.
 - [ ] Pin/privacy: geïmplementeerd uit bronbewijs óf eindstatus met precieze unblock-spec gedocumenteerd.
 - [ ] CI + alle builds groen; app toont **3.0.0 (34)**; gepusht; release live; iPhone bijgewerkt.
+
+---
+
+## 5. Uitvoeringsstatus V3 (20 december 2026)
+
+Alle negen agents geïntegreerd op `main`. Integratiewerk: centrale AccessibilityID-registraties (Trending, Screenshot, SubmitSegment, SaveThumbnail, Subscriptions-transfer, Cast). i18n loopt; daarna definitieve poort + v3.0.0-release.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| cast-send ⭐ | Google Cast SDK 4.8.6 (officiële static zip, checksum-gepind) + sessie/discovery; TOS bewust zonder cast-knop (embed-MSE, gedocumenteerd) | `8ba31cc` |
+| subs-import-export ⭐ | CSV/OPML/tekst-import met preview + OPML/CSV-export via bestaande subscribe-paden | `9d27eb5` |
+| ws4-step2 ⭐ | `WKWebViewHLSStreamSource` bedraad, racePathB delegeert, 28/28 log-pariteit | `6490bed` |
+| downloads-metadata | Metadata/artwork + wvtt-subtiteltrack ingebed (atomisch), Save Thumbnail | `593f1b3` |
+| player-screenshot | Screenshot naar Foto's in TOS (snapshot) + AVPlayer (frame-grab) | `51a5c24` |
+| trending-explore | Trending-shelf + lijst; FEtrending live 400 → eerlijke search-fallback | `cf8e17c` |
+| sb-submit | Segment insturen (`POST /api/skipSegments`, live geverifieerd, geen test-submissions) | `5137602` |
+| pin-privacy-verify | Beide blockers her-geverifieerd uit publieke bron: blijven geblokkeerd, unblock-specs in code | `7a8e136` |
+| docs-qa-v3 | Smoke §11, release-notes, README + XCUI-probes | `73c3a05` |
