@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import QuartzCore
 import SmartTubeIOSCore
 import SwiftUI
 
@@ -27,6 +28,157 @@ import AppKit
 // The mapping is unconditional: iOS, macOS and tvOS all share it through
 // the same `playerContentView` call sites.
 // `avGravity` mapping lives in PlayerView+AuxViews.swift (single definition).
+
+// MARK: - W15 AVPlayer pinch-zoom state + transform
+//
+// Opt-in pinch-to-zoom/pan for the AVPlayer surface, the AVPlayer half of
+// the W15 roadmap §1 pinch spec. Default scale is
+// `PinchZoomPolicy.resetScale` (1.0): the W14 behaviour (whole frame
+// visible, nothing cropped) is byte-identical until the user pinches.
+//
+// All zoom math is delegated to the shared `PinchZoomPolicy` in
+// SmartTubeIOSCore (`GesturePolicy.swift`, defined by the pinch-tos W15
+// change — see the depends-on note in `PlayerView+Lifecycle.swift`); the
+// only policy entry points used here are `clampScale`, `clampOffset`,
+// `maxScale` and `resetScale`, funnelled through this type so the AVPlayer
+// side has exactly one adaptation point if that API ever changes.
+//
+// The transform is applied by the Lifecycle layer to
+// `PersistentPlayerHostView.layer` (the host view's own layer — NOT the
+// AVPlayerLayer sublayer, which AVKit/PiP owns, and NOT the view's
+// `transform`/frame, which layout owns); see the rationale at the
+// application site in `PlayerView+Lifecycle.swift`. Application is direct
+// (actions disabled, no animation ever — also under Reduce Motion, per
+// roadmap §1) and live: no reload, no representable recreation.
+
+/// Pure scale+translate → `CATransform3D` mapping for the AVPlayer zoom.
+/// Translation is composed in parent space (translate first, then scale),
+/// so `m41`/`m42` carry the pan offset unscaled and the anchor point
+/// (layer centre) is the scale origin. Identity is returned exactly at
+/// scale == `PinchZoomPolicy.resetScale` with a `.zero` offset, and for
+/// any non-finite scale (defensive: the policy already clamps stored
+/// state, so this only guards direct callers).
+enum AVPlayerPinchZoomTransform {
+    static func make(scale: Double, offset: CGPoint) -> CATransform3D {
+        guard scale.isFinite, scale != PinchZoomPolicy.resetScale || offset != .zero else {
+            return CATransform3DIdentity
+        }
+        var transform = CATransform3DIdentity
+        transform = CATransform3DTranslate(transform, offset.x, offset.y, 0)
+        transform = CATransform3DScale(transform, scale, scale, 1)
+        return transform
+    }
+}
+
+/// Zoom state for the one app-wide persistent player host layer.
+///
+/// Lives beside the layer it transforms rather than in `PlayerView`: the
+/// `PersistentPlayerHostView` is owned by `PlayerStateStore` for the app's
+/// lifetime and survives fullscreen dismiss/re-present cycles (mini-player
+/// transplants), so this state is keyed to that same lifetime via the
+/// shared instance. Resets (video change, mini/PiP entry, rotation) are
+/// issued from `PlayerView+Lifecycle.swift`; this type only owns the
+/// values and the policy funnel. Compiles on every platform; only the
+/// iOS surface wires gestures to it (tvOS has no touch pinch hardware and
+/// macOS uses a non-persistent layer).
+@MainActor
+@Observable
+final class AVPlayerPinchZoomState {
+    static let shared = AVPlayerPinchZoomState()
+
+    /// Above this scale the surface counts as "zoomed" for arbitration
+    /// (pan enabled, swipe-down/mini/navigation gated, double-tap resets).
+    /// Mirrors the roadmap's 1.001 zoom threshold.
+    static let zoomedThreshold: Double = 1.001
+
+    var scale: Double = PinchZoomPolicy.resetScale
+    var offset: CGPoint = .zero
+    var isPinching = false
+
+    private var pinchStartScale: Double?
+    private var panStartOffset: CGPoint?
+
+    var isZoomed: Bool { scale > Self.zoomedThreshold }
+
+    /// Current transform for `scale`/`offset`.
+    var transform: CATransform3D {
+        AVPlayerPinchZoomTransform.make(scale: scale, offset: offset)
+    }
+
+    /// Back to identity: scale → `resetScale`, offset → `.zero`, any
+    /// in-flight pinch/pan forgotten.
+    func reset() {
+        scale = PinchZoomPolicy.resetScale
+        offset = .zero
+        isPinching = false
+        pinchStartScale = nil
+        panStartOffset = nil
+    }
+
+    /// Begin (or, from the overlay's UIKit pinch recognizer, merely flag)
+    /// a pinch. The start scale is captured once per physical pinch so
+    /// `updatePinch` accumulates against the pre-pinch zoom.
+    func beginPinch() {
+        if pinchStartScale == nil { pinchStartScale = scale }
+        panStartOffset = nil
+        isPinching = true
+    }
+
+    /// Accumulate a cumulative magnification value (SwiftUI's
+    /// `MagnificationGesture` value, 1.0 at touch-down) onto the scale
+    /// captured by `beginPinch`, policy-clamped, then re-clamp the pan
+    /// offset for the new zoomed size. Safe to call without a prior
+    /// `beginPinch` (captures on first call).
+    func updatePinch(magnification: Double, viewportSize: CGSize) {
+        beginPinch()
+        let startScale = pinchStartScale ?? scale
+        scale = PinchZoomPolicy.clampScale(startScale * magnification)
+        offset = clampedOffset(offset, viewportSize: viewportSize)
+    }
+
+    /// Physical pinch finished; the zoomed scale/offset persist.
+    func endPinch() {
+        isPinching = false
+        pinchStartScale = nil
+    }
+
+    /// 1-finger pan while zoomed. `translation` is cumulative since the
+    /// drag began (SwiftUI `DragGesture` convention); the offset captured
+    /// on the first changed event of each drag is the base. No-op at
+    /// scale 1 territory (`isZoomed == false`).
+    func pan(translation: CGPoint, viewportSize: CGSize) {
+        guard isZoomed else { return }
+        if panStartOffset == nil { panStartOffset = offset }
+        let start = panStartOffset ?? offset
+        let candidate = CGPoint(x: start.x + translation.x, y: start.y + translation.y)
+        offset = clampedOffset(candidate, viewportSize: viewportSize)
+    }
+
+    /// Physical pan finished; the next drag re-captures its base offset.
+    func endPan() {
+        panStartOffset = nil
+    }
+
+    /// Policy funnel: clamp `candidate` so the zoomed content (viewport
+    /// scaled by the current zoom) never leaves the viewport edges.
+    func clampedOffset(_ candidate: CGPoint, viewportSize: CGSize) -> CGPoint {
+        let zoomedSize = CGSize(
+            width: viewportSize.width * scale,
+            height: viewportSize.height * scale)
+        return PinchZoomPolicy.clampOffset(
+            candidate, zoomedSize: zoomedSize, viewportSize: viewportSize)
+    }
+
+    /// Apply the current transform to `layer` directly — implicit layer
+    /// actions disabled so pinch/pan track the fingers 1:1 with no
+    /// animation (Reduce Motion included: zoom/pan/reset never animate).
+    func apply(to layer: CALayer) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = transform
+        CATransaction.commit()
+    }
+}
 
 // MARK: - FullScreenPlayerLayerView (iOS)
 
@@ -232,7 +384,18 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
     var onLongPressStart: (() -> Void)?
     var onLongPressEnd: (() -> Void)?
     var onSwipeDown: (() -> Void)? = nil
+    /// W15: fired when this overlay's own pinch recognizer begins/ends a
+    /// 2-finger pinch. The recognizer drives no zoom itself (SwiftUI's
+    /// `MagnificationGesture` in `PlayerView+Lifecycle.swift` owns the
+    /// zoom value); it exists so the pan below is suppressed from the
+    /// first pinch frame, before the SwiftUI gesture's first callback.
+    var onPinchActiveChanged: ((Bool) -> Void)?
     var isEnabled: Bool = true
+    /// W15: gates ONLY the pan recognizer (swipe navigation + slide
+    /// offset). Kept separate from `isEnabled` so tap, double-tap (the
+    /// zoom-reset arbitration) and long-press stay alive while the
+    /// surface is pinch-zoomed and 1-finger pan owns horizontal drags.
+    var isPanEnabled: Bool = true
     /// Configurable gesture tuning (VX-05).
     var doubleTapEnabled: Bool = true
     var longPressEnabled: Bool = true
@@ -284,28 +447,91 @@ struct PlayerSwipeGestureOverlay: UIViewRepresentable {
         view.addGestureRecognizer(longPress)
         context.coordinator.longPress = longPress
 
+        // W15 gate recognizer: observes 2-finger pinches on this surface
+        // so `handlePan` can stand down immediately (see `suppressPanForPinch`).
+        // `cancelsTouchesInView = false`: the actual zoom is owned by the
+        // SwiftUI `MagnificationGesture` attached to this same view from
+        // Lifecycle, and touches must keep flowing to it.
+        let pinch = UIPinchGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handlePinch(_:)))
+        pinch.cancelsTouchesInView = false
+        pinch.delegate = context.coordinator
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pinch)
+        context.coordinator.pinch = pinch
+
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.parent = self
-        context.coordinator.pan?.isEnabled = isEnabled
+        context.coordinator.pan?.isEnabled = isEnabled && isPanEnabled
+        context.coordinator.pinch?.isEnabled = isEnabled
         context.coordinator.tap?.isEnabled = isEnabled
         context.coordinator.doubleTap?.isEnabled = isEnabled && doubleTapEnabled
         context.coordinator.longPress?.isEnabled = isEnabled && longPressEnabled
     }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: PlayerSwipeGestureOverlay
         weak var pan: UIPanGestureRecognizer?
+        weak var pinch: UIPinchGestureRecognizer?
         weak var tap: UITapGestureRecognizer?
         weak var doubleTap: UITapGestureRecognizer?
         weak var longPress: UILongPressGestureRecognizer?
+        /// Latched while a pinch owns the touches: every pan callback is
+        /// swallowed (including the pan's `.ended`, whose translation may
+        /// still carry pinch-era centroid movement) until that pan
+        /// terminates, so a pinch can never end as a swipe navigation or
+        /// slide-offset. Cleared when the pan ends/cancels/fails, or when
+        /// the pinch ends with no pan in flight.
+        private var suppressPanForPinch = false
         private var minDistance: CGFloat { max(8, parent.swipeThreshold) }
 
         init(_ parent: PlayerSwipeGestureOverlay) { self.parent = parent }
 
+        /// Pinch and pan must be able to track the same touches together
+        /// (the pan is suppressed by `suppressPanForPinch`, not by UIKit
+        /// cancellation — the SwiftUI magnification gesture needs the
+        /// touches to keep flowing). Every other pairing keeps the
+        /// default exclusive behaviour.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            (gestureRecognizer === pinch && otherGestureRecognizer === pan)
+                || (gestureRecognizer === pan && otherGestureRecognizer === pinch)
+        }
+
+        @MainActor @objc func handlePinch(_ gr: UIPinchGestureRecognizer) {
+            switch gr.state {
+            case .began:
+                suppressPanForPinch = true
+                parent.onPinchActiveChanged?(true)
+                // Reset any slide offset the pan started before the
+                // pinch recognized, so it cannot stick or navigate.
+                parent.onSwipeCancelled?()
+            case .ended, .cancelled, .failed:
+                parent.onPinchActiveChanged?(false)
+                if let pan, pan.state != .began, pan.state != .changed {
+                    suppressPanForPinch = false
+                }
+            default:
+                break
+            }
+        }
+
         @MainActor @objc func handlePan(_ gr: UIPanGestureRecognizer) {
+            if suppressPanForPinch {
+                switch gr.state {
+                case .ended, .cancelled, .failed:
+                    suppressPanForPinch = false
+                default:
+                    break
+                }
+                return
+            }
             let t = gr.translation(in: gr.view)
             switch gr.state {
             case .changed:

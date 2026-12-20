@@ -74,6 +74,10 @@ extension PlayerView {
                 swipeLog.notice(
                     "[PlayerView] backButton tapped — miniPlayerEnabled=\(store.settings.miniPlayerEnabled) presentation=\(String(describing: playerState.presentation))"
                 )
+                // W15: mini/hidden always show scale 1 (same reset the
+                // presentation onChange performs; done here too so the
+                // identity lands before minimize/stop acts).
+                resetAvPlayerPinchZoom()
                 if store.settings.miniPlayerEnabled { playerState.minimize() } else { playerState.stop() }
                 swipeLog.notice(
                     "[PlayerView] backButton — done, presentation=\(String(describing: playerState.presentation))")
@@ -127,6 +131,13 @@ extension PlayerView {
     // this expression in reasonable time").
     private var playerContentView: some View {
         let policy = GesturePolicy(settings: store.settings)
+        // W15 AVPlayer pinch-zoom: one shared state for the persistent
+        // host layer (see `AVPlayerPinchZoomState` in
+        // `PlayerView+AVLayer.swift`). Read here so zoom changes
+        // re-render the overlay's pan gate below.
+        #if os(iOS)
+        let pinchZoom = AVPlayerPinchZoomState.shared
+        #endif
         return GeometryReader { geo in
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -174,7 +185,9 @@ extension PlayerView {
                         swipeLog.debug(
                             "[swipe-overlay] onSwipeLeft — isTransitioning=\(isTransitioning) isScrubbing=\(vm.isScrubbing) controlsVisible=\(vm.controlsVisible) hasNext=\(vm.hasNext)"
                         )
-                        guard !isTransitioning else { return }
+                        // W15: a pinch (or a settled zoom) owns the surface;
+                        // swipe navigation must never fire out of it.
+                        guard !isTransitioning, !pinchZoom.isPinching, !pinchZoom.isZoomed else { return }
                         if vm.hasNext {
                             performHorizontalTransition(direction: -1, screenWidth: geo.size.width) { vm.playNext() }
                         } else {
@@ -185,7 +198,7 @@ extension PlayerView {
                         swipeLog.debug(
                             "[swipe-overlay] onSwipeRight — isTransitioning=\(isTransitioning) isScrubbing=\(vm.isScrubbing) controlsVisible=\(vm.controlsVisible) hasPrevious=\(vm.hasPrevious)"
                         )
-                        guard !isTransitioning else { return }
+                        guard !isTransitioning, !pinchZoom.isPinching, !pinchZoom.isZoomed else { return }
                         if vm.hasPrevious {
                             performHorizontalTransition(direction: 1, screenWidth: geo.size.width) { vm.playPrevious() }
                         } else {
@@ -197,6 +210,16 @@ extension PlayerView {
                         if !vm.hasVisibleEndCards { vm.toggleControls() }
                     },
                     onDoubleTap: { normalizedX in
+                        // W15 §1 double-tap arbitration (explicit): while
+                        // the surface is pinch-zoomed a double-tap RESETS
+                        // the zoom (scale → resetScale, offset → .zero)
+                        // instead of the seek/aspect actions below; at
+                        // scale 1 the existing double-tap behaviour is
+                        // completely unchanged.
+                        if pinchZoom.isZoomed {
+                            resetAvPlayerPinchZoom()
+                            return
+                        }
                         let action = policy.doubleTapAction(normalizedX: Double(normalizedX))
                         switch action {
                         case .seekBack:
@@ -223,7 +246,10 @@ extension PlayerView {
                     },
                     onTwoFingerTap: { vm.toggleStatsForNerds() },
                     onPanChanged: { dx in
-                        guard !isTransitioning else { return }
+                        // W15: while zoomed, 1-finger drags pan the zoomed
+                        // video (SwiftUI drag in `avPlayerPinchZoomPanGesture`);
+                        // the slide-offset/navigation pan stands down.
+                        guard !isTransitioning, !pinchZoom.isPinching, !pinchZoom.isZoomed else { return }
                         if (dx < 0 && vm.hasNext) || (dx > 0 && vm.hasPrevious) {
                             slideOffset = dx
                         } else {
@@ -234,10 +260,26 @@ extension PlayerView {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { slideOffset = 0 }
                     },
                     onLongPressStart: {
+                        // W15: while zoomed the 1-finger touch belongs to
+                        // pan; hold-for-speed must not hijack it.
+                        guard !pinchZoom.isZoomed else { return }
                         vm.beginHoldSpeed(rate: policy.clampedHoldRate)
                         if vm.isHoldingToSpeed { GestureHaptics.impact(for: policy) }
                     },
                     onLongPressEnd: { vm.endHoldSpeed() },
+                    onPinchActiveChanged: { active in
+                        // W15: the overlay's UIKit pinch recognizer fires
+                        // from the first pinch frame; mirror it into the
+                        // zoom state so the swipe-down/navigation gates
+                        // above (and below) stand down immediately. The
+                        // zoom value itself is driven by the SwiftUI
+                        // `MagnificationGesture` attached under this overlay.
+                        if active {
+                            pinchZoom.beginPinch()
+                        } else {
+                            pinchZoom.endPinch()
+                        }
+                    },
                     // onSwipeDown intentionally nil: the interactive
                     // swipeDownToMini modifier (applySwipeDownToMini in
                     // bodyWithLifecycleModifiers) owns swipe-down now.
@@ -248,12 +290,27 @@ extension PlayerView {
                     // Also disabled when controls are visible so SwiftUI buttons (Menu, etc.)
                     // receive touches directly without UIKit gesture interference.
                     isEnabled: !vm.isScrubbing && !vm.controlsVisible,
+                    // W15: the UIKit pan (swipe navigation) stands down
+                    // while zoomed — 1-finger drags pan the zoom instead.
+                    // Tap/double-tap/long-press recognizers are unaffected
+                    // (`isEnabled` above still governs them), so double-tap
+                    // can reset the zoom.
+                    isPanEnabled: !pinchZoom.isZoomed,
                     doubleTapEnabled: policy.doubleTapSeekEnabled,
                     longPressEnabled: policy.holdForSpeedEnabled,
                     swipeThreshold: CGFloat(policy.swipeThreshold)
                 )
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
+                // W15: pinch-to-zoom + pan-while-zoomed, attached to this
+                // topmost full-surface overlay view so the touches reach
+                // them ahead of the player layer below. Both modifiers are
+                // simultaneous (with each other and with the view's own
+                // gestures): they never block taps, buttons or the
+                // scrubber; the pan closure itself stands down while
+                // scrubbing/unzoomed.
+                .simultaneousGesture(avPlayerPinchZoomMagnificationGesture(viewportSize: geo.size))
+                .simultaneousGesture(avPlayerPinchZoomPanGesture(viewportSize: geo.size))
                 #endif
 
                 #if os(macOS)
@@ -320,7 +377,12 @@ extension PlayerView {
                             .onEnded { value in
                                 let dx = value.translation.width
                                 let dy = value.translation.height
-                                guard !isTransitioning, !vm.isScrubbing else { return }
+                                // W15: pinch navigation is gated like the
+                                // overlay pan — never navigate out of a
+                                // pinch or a settled zoom.
+                                guard !isTransitioning, !vm.isScrubbing,
+                                    !pinchZoom.isPinching, !pinchZoom.isZoomed
+                                else { return }
                                 guard abs(dx) > abs(dy) else { return }
                                 if dx < 0, vm.hasNext {
                                     performHorizontalTransition(direction: -1, screenWidth: geo.size.width) {
@@ -654,19 +716,49 @@ extension PlayerView {
     #endif
 
     var bodyWithLifecycleModifiers: some View {
-        applyOpenURLHandler(
-            to: applyNavigationAndDownloads(
-                to: applyPlatformLifecycleObservers(
-                    to: applySettingsObservers(
-                        to: applyAppearAndDisappearModifiers(
-                            to: applySwipeDownToMini(
-                                to: lifecycleBaseContent
+        applyPinchZoomPresentationResets(
+            to: applyOpenURLHandler(
+                to: applyNavigationAndDownloads(
+                    to: applyPlatformLifecycleObservers(
+                        to: applySettingsObservers(
+                            to: applyAppearAndDisappearModifiers(
+                                to: applySwipeDownToMini(
+                                    to: lifecycleBaseContent
+                                )
                             )
                         )
                     )
                 )
             )
         )
+    }
+
+    // W15: presentation-driven zoom resets, kept out of
+    // `applyPlatformLifecycleObservers` (its own extraction was done to
+    // stay under the function-length lint limit). iOS only: mini-player
+    // presentation and PiP exist only there; off iOS this is the identity.
+    //
+    // - Entering mini-player (or hidden) returns the persistent host
+    //   layer to identity — the zoom never transplants into the mini
+    //   bar, and re-expanding starts unzoomed (the swipe-down release
+    //   and back-button paths reset even earlier, before minimize acts).
+    // - PiP always shows scale 1: reset as soon as PiP starts. This
+    //   covers the manual PiP-button and background auto-starts, which
+    //   bypass the swipe-down release reset.
+    private func applyPinchZoomPresentationResets<Content: View>(to view: Content) -> some View {
+        #if os(iOS)
+        return
+            view
+            .onChange(of: playerState.presentation) { _, presentation in
+                guard presentation != .fullScreen else { return }
+                resetAvPlayerPinchZoom()
+            }
+            .onChange(of: isPiPActive) { _, isActive in
+                if isActive { resetAvPlayerPinchZoom() }
+            }
+        #else
+        return view
+        #endif
     }
 
     // MARK: - Interactive swipe-down: PiP pop-up primary, mini-player fallback (W7/W8)
@@ -696,6 +788,11 @@ extension PlayerView {
             && !vm.isScrubbing
             && !isTransitioning
             && !hasOpenPlayerOverlay
+            // W15: while pinching, or while zoomed (1-finger drags pan the
+            // zoom), swipe-down-to-mini is off — a pan must never feel
+            // like a dismiss. Double-tap resets the zoom first.
+            && !AVPlayerPinchZoomState.shared.isPinching
+            && !AVPlayerPinchZoomState.shared.isZoomed
     }
 
     /// W9 §1: navigate Home after a successful swipe-down pop-up/mini via
@@ -722,7 +819,15 @@ extension PlayerView {
             let eligibleRelease =
                 playerState.presentation == .fullScreen && !vm.isScrubbing
                 && !isTransitioning && !vm.isHoldingToSpeed
+                // W15: re-check at release like the modifier enable above —
+                // a pinch that started mid-drag owns the touch now.
+                && !AVPlayerPinchZoomState.shared.isPinching
+                && !AVPlayerPinchZoomState.shared.isZoomed
             guard eligibleRelease else { return }
+            // W15: mini/PiP always show scale 1 — return the persistent
+            // layer to identity BEFORE the PiP pop-up starts (PiP binds
+            // the same layer tree) and before minimize transplants it.
+            resetAvPlayerPinchZoom()
             // Hide controls via the existing toggle so the pop-up/mini-player
             // (and a later re-expand) starts clean; the auto-hide timer
             // is cancelled by toggleControls() when hiding.
@@ -790,6 +895,12 @@ extension PlayerView {
     private func applyAppearAndDisappearModifiers<Content: View>(to view: Content) -> some View {
         view
             .onAppear {
+                // W15: every fresh fullscreen appearance starts unzoomed.
+                // The zoom state is keyed to the persistent host layer,
+                // so without this a previous presentation's zoom would
+                // leak into a new one whose onChange handlers were not
+                // attached yet when it loaded.
+                resetAvPlayerPinchZoom()
                 handleOnAppear()
             }
             .onDisappear {
@@ -982,6 +1093,86 @@ extension PlayerView {
         swipeLog.notice("[PlayerView] videoFitMode changed → \(mode) gravity=\(mode.avGravity.rawValue)")
     }
 
+    // MARK: - W15 AVPlayer pinch-zoom (iOS surface)
+    //
+    // Depends-on: `PinchZoomPolicy` (SmartTubeIOSCore `GesturePolicy.swift`,
+    // `clampScale`/`clampOffset`/`maxScale`/`resetScale`) is defined by the
+    // parallel pinch-tos W15 change and cherry-picked first by the
+    // integrator; this file intentionally contains no stub for it. All
+    // policy calls are funnelled through `AVPlayerPinchZoomState`
+    // (`PlayerView+AVLayer.swift`).
+    //
+    // Layer choice: the transform goes on `playerHostView.layer` — the
+    // PersistentPlayerHostView's OWN layer — with render scale about its
+    // centre anchor point. That exact layer object survives every
+    // `FullScreenPlayerLayerView` representable update (updateUIView only
+    // writes `videoGravity`) and the mini-player transplant (only the
+    // view is reparented), so zoom applies live with no reload and PiP
+    // attachment is undisturbed. It is deliberately NOT `playerLayer`
+    // (the AVPlayerLayer sublayer AVKit binds PiP to and whose frame the
+    // host resets on every layout) and NOT the view's `transform`/frame
+    // (layout/constraints own those; `layer.transform` leaves layout
+    // untouched). Mini/PiP always show scale 1 because the resets below
+    // (presentation change, PiP start, swipe-down release, back button)
+    // return this same layer to identity before/at entry.
+    //
+    // Gesture arbitration (explicit, roadmap §1): double-tap resets zoom
+    // while zoomed and keeps seek/aspect at scale 1 (see `onDoubleTap`
+    // above); 1-finger pan moves the zoom only while zoomed and never
+    // also slides/navigates; swipe-down-to-mini is disabled while
+    // pinching or zoomed (`swipeDownToMiniEnabled` + release re-check);
+    // hold-for-speed does not start while zoomed. Nothing here animates:
+    // application disables implicit layer actions (Reduce Motion safe).
+
+    /// Reset zoom state and return the visible layer to identity. Safe on
+    /// every platform (state-only off iOS); idempotent.
+    private func resetAvPlayerPinchZoom() {
+        AVPlayerPinchZoomState.shared.reset()
+        #if os(iOS)
+        AVPlayerPinchZoomState.shared.apply(to: playerState.playerHostView.layer)
+        #endif
+    }
+
+    #if os(iOS)
+    /// Push the shared zoom state's transform onto the persistent host
+    /// layer. Called after every pinch/pan mutation; live, no reload.
+    private func applyAvPlayerPinchZoomTransform() {
+        AVPlayerPinchZoomState.shared.apply(to: playerState.playerHostView.layer)
+    }
+
+    /// Pinch-to-zoom: `MagnificationGesture` accumulation captured per
+    /// physical pinch by the state. Attached via its own
+    /// `.simultaneousGesture` view modifier at the call site (handler-
+    /// wrapped gestures cannot be composed with `simultaneousGesture`).
+    /// `viewportSize` is the player surface size, the policy's viewport.
+    private func avPlayerPinchZoomMagnificationGesture(viewportSize: CGSize) -> some Gesture {
+        let zoom = AVPlayerPinchZoomState.shared
+        return MagnificationGesture()
+            .onChanged { value in
+                zoom.updatePinch(magnification: value, viewportSize: viewportSize)
+                applyAvPlayerPinchZoomTransform()
+            }
+            .onEnded { _ in zoom.endPinch() }
+    }
+
+    /// 1-finger pan, active only while zoomed (the state no-ops at scale
+    /// 1). Attached via its own `.simultaneousGesture` view modifier.
+    private func avPlayerPinchZoomPanGesture(viewportSize: CGSize) -> some Gesture {
+        let zoom = AVPlayerPinchZoomState.shared
+        return DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                // While scrubbing, the slider owns the touch outright;
+                // unzoomed, there is nothing to pan.
+                guard !vm.isScrubbing, zoom.isZoomed else { return }
+                zoom.pan(
+                    translation: CGPoint(x: value.translation.width, y: value.translation.height),
+                    viewportSize: viewportSize)
+                applyAvPlayerPinchZoomTransform()
+            }
+            .onEnded { _ in zoom.endPan() }
+    }
+    #endif
+
     private func applySettingsObservers<Content: View>(to view: Content) -> some View {
         view
             // VX-06 / PL-04: propagate live settings changes into the view model.
@@ -1013,6 +1204,14 @@ extension PlayerView {
             .onChange(of: store.settings.pipEnabled) { _, _ in vm.updateSettings(store.settings) }
             // W13: Video Fit applies to the live layer immediately (no reload).
             .onChange(of: store.settings.videoFitMode) { _, mode in applyVideoFitGravity(mode) }
+            // W15: zoom resets on video change — both the presented video
+            // identity and the actually-loaded video (next/previous within
+            // one presentation only changes the latter).
+            .onChange(of: video.id) { _, _ in resetAvPlayerPinchZoom() }
+            .onChange(of: vm.currentVideoId) { _, _ in resetAvPlayerPinchZoom() }
+            // W15: zoom resets on rotation / layout-kind flip
+            // (portrait↔landscape changes `vm.isLandscape`).
+            .onChange(of: vm.isLandscape) { _, _ in resetAvPlayerPinchZoom() }
             .alert(item: $sponsorReportAlertItem) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
             }
