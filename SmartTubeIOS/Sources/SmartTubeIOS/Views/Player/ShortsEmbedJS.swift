@@ -251,6 +251,16 @@ enum ShortsEmbedJS {
         })();
         """
 
+    /// Builds the JS that sets the embed `<video>` element's volume (0...1,
+    /// already clamped by the caller) — mirrors
+    /// `TOSPlayerStateDetectionJS.setVideoVolumeJS`. SponsorBlock `.mute`
+    /// entry/exit is its only caller today (`ShortsEmbedPlayerViewModel.setVideoVolume`);
+    /// it is orthogonal to the `<video>` `muted` flag / persisted mute
+    /// preference (`applyMutedPreferenceToWebView`), which this never touches.
+    static func setVideoVolumeJS(_ clamped: Double) -> String {
+        "(function(){var v=document.querySelector('video');if(v){v.volume=\(String(format: "%.3f", clamped));}return {found: !!v, volume: v ? v.volume : null};})();"
+    }
+
     /// Builds `https://www.youtube.com/embed/{videoId}?...` — mirrors
     /// `TOSPlayerViewModel.loadEmbed`'s query items (TOSPlayerViewModel.swift:405-416).
     static func embedURL(videoId: String, startTime: Double = 0) -> URL {

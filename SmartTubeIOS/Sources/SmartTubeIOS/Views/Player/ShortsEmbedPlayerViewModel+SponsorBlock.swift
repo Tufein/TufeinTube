@@ -21,6 +21,15 @@ extension ShortsEmbedPlayerViewModel {
     /// from the "ready" case in ShortsEmbedPlayerViewModel+WebBridge.swift (Step 5
     /// below) for every loaded Short.
     func fetchSponsorSegments() async {
+        // Called on every Short's "ready" — the paging/video-change hook
+        // (mirrors TOSPlayerViewModel+SponsorBlock.swift). If the previous
+        // Short ended inside a `.mute` segment (ticks stop at the end
+        // screen) or was swiped away mid-segment and `loadShort`'s restore
+        // somehow did not run, restore its pre-mute volume against the NEW
+        // page here instead of leaking 0 into it. Runs before the
+        // enabled/active-categories guard so disabling SponsorBlock in
+        // settings still un-leaks a held mute. No-op when not muting.
+        restoreSponsorMuteVolumeIfNeeded()
         guard settings.sponsorBlockEnabled,
             !settings.activeSponsorCategories.isEmpty
         else { return }
@@ -111,6 +120,11 @@ extension ShortsEmbedPlayerViewModel {
             duration: duration
         )
 
+        // Any decision other than `.mute` ends an in-flight mute (segment
+        // end, seek out of the segment, action flipped in settings,
+        // SponsorBlock disabled) — restore BEFORE acting on it.
+        if case .mute = decision {} else { restoreSponsorMuteVolumeIfNeeded() }
+
         switch decision {
         case .clearToast:
             currentToastSegment = nil
@@ -168,12 +182,20 @@ extension ShortsEmbedPlayerViewModel {
             }
             currentToastSegment = seg
 
-        case .mute:
-            // V5 FLAGGED for integrator: `.mute` is not wired in the Shorts
-            // embed yet (no volume state on this VM) — plays through like
-            // `.nothing` instead of muting. Wire SponsorBlockMuteState here
-            // mirroring TOSPlayerViewModel+SponsorBlock to finish it.
+        case .mute(let seg):
             currentToastSegment = nil
+            // `enter` returns non-nil only on the transition in (later ticks
+            // keep the original pre-mute volume), so log + apply 0 once.
+            // The volume sink is the embed `<video>` element via
+            // `setVideoVolume(_:)` — the JS bridge has no volume getter, so
+            // `lastSetVideoVolume` stands in for `AVPlayer.volume` (same
+            // trade-off as TOSPlayerViewModel+SponsorBlock.swift).
+            if sponsorMuteState.enter(currentVolume: lastSetVideoVolume) != nil {
+                setVideoVolume(0)
+                shortsLog.notice(
+                    "[SponsorBlock] mute BEGIN category=\(seg.category.rawValue) action=mute segment=[\(seg.start, format: .fixed(precision: 1))s–\(seg.end, format: .fixed(precision: 1))s] at t=\(time, format: .fixed(precision: 2))s"
+                )
+            }
 
         case .none:
             break
@@ -186,6 +208,9 @@ extension ShortsEmbedPlayerViewModel {
     /// `ShortsEndOfVideoDecision` when the seek lands at the end).
     func skipToastSegment() {
         guard let segment = currentToastSegment else { return }
+        // A seek is an exit trigger: never carry a held mute across it (mirrors
+        // SponsorBlockSkipManager.skipToastSegment()).
+        restoreSponsorMuteVolumeIfNeeded()
         currentToastSegment = nil
         shortsLog.notice(
             "[SponsorBlock] skip TOAST category=\(segment.category.rawValue) action=skip segment=[\(segment.start, format: .fixed(precision: 1))s–\(segment.end, format: .fixed(precision: 1))s]"
@@ -215,11 +240,26 @@ extension ShortsEmbedPlayerViewModel {
         }
     }
 
+    /// Restores the pre-mute volume iff SponsorBlock muted and the last-set
+    /// volume is still 0 (changed mid-segment via `setVideoVolume` → that
+    /// volume wins, flag clears). No-op when not muting. Called on every
+    /// non-mute decision (segment end, seek out, settings flip, SponsorBlock
+    /// disabled), on undo/skip-toast seeks, and at the start of
+    /// `fetchSponsorSegments()`/`loadShort(video:)` (page change).
+    func restoreSponsorMuteVolumeIfNeeded() {
+        guard let restore = sponsorMuteState.exit(currentVolume: lastSetVideoVolume) else { return }
+        setVideoVolume(restore)
+        shortsLog.notice(
+            "[SponsorBlock] mute END — restored volume \(restore, format: .fixed(precision: 3))"
+        )
+    }
+
     /// Seeks back to the start of the most recently auto-skipped segment and
     /// dismisses the undo toast. `activeSkipEnd` is intentionally left untouched —
     /// see the section header above.
     func undoAutoSkip() {
         guard let segment = recentAutoSkip else { return }
+        restoreSponsorMuteVolumeIfNeeded()
         shortsLog.notice(
             "[SponsorBlock] undo AUTO-SKIP category=\(segment.category.rawValue) — seeking back to \(segment.start, format: .fixed(precision: 2))s"
         )

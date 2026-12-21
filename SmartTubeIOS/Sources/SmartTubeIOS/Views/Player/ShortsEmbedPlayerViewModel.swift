@@ -99,6 +99,23 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     var pendingSkipLog: PendingSkipLog? = nil
     var lastLoggedToastSegment: SponsorSegment? = nil
     var lastLoggedNearEndSegment: SponsorSegment? = nil
+    /// SponsorBlock `.mute` action state (W18): remembers the pre-segment
+    /// volume while a mute segment holds the embed at 0. Mutated only by
+    /// `checkSponsorSkip(at:)` / `restoreSponsorMuteVolumeIfNeeded()` in
+    /// ShortsEmbedPlayerViewModel+SponsorBlock.swift — mirrors
+    /// `TOSPlayerViewModel.sponsorMuteState`.
+    var sponsorMuteState = SponsorBlockMuteState()
+    /// Last volume applied via `setVideoVolume(_:)` (0...1). The JS bridge has
+    /// no volume getter, so this mirrors AVPlayer semantics for mute restore:
+    /// exit restores only while this is still 0. Volume changes made through
+    /// the embed's own UI are not visible here (documented limitation, same
+    /// as TOS). Orthogonal to the persisted mute preference (`isMuted` /
+    /// `<video>.muted`): the `.mute` action drives `<video>.volume` only and
+    /// never reads or flips that preference.
+    var lastSetVideoVolume: Double = 1.0
+    /// True while SponsorBlock itself holds the embed volume at 0 for a
+    /// `.mute` segment (mirrors `SponsorBlockSkipManager.isMutedBySponsorBlock`).
+    var isMutedBySponsorBlock: Bool { sponsorMuteState.isMutedByUs }
 
     // MARK: - Like / Dislike (W15, double-tap-like)
     //
@@ -338,6 +355,15 @@ final class ShortsEmbedPlayerViewModel: NSObject {
     /// `<iframe id="yt">`'s `src` (`swapEmbed`). Resets all per-video `@Observable`
     /// state before loading, per the design spec's Data Flow section.
     func loadShort(video: Video) {
+        // Paging/video-change hook (this same VM serves every Short, so a
+        // swipe mid-mute-segment would otherwise leak the held 0 into the
+        // next Short): restore synchronously now, while `embedFrameInfo`
+        // still points at the outgoing page. `fetchSponsorSegments()` repeats
+        // the restore on the incoming page's "ready" as the backstop (the
+        // TOS trigger) — see ShortsEmbedPlayerViewModel+SponsorBlock.swift.
+        // No-op when not muting, and on the very first load.
+        restoreSponsorMuteVolumeIfNeeded()
+
         transitionWatchHistory(to: video.id, videoMetadata: video)
         currentVideoMetadata = video
 
@@ -613,6 +639,21 @@ final class ShortsEmbedPlayerViewModel: NSObject {
         eval(
             "setPlaybackRate(\(rate))",
             "(function(){var v=document.querySelector('video');var ifr=document.querySelectorAll('iframe').length;if(v){v.playbackRate=\(rate);}return {found: !!v, iframes: ifr, playbackRate: v ? v.playbackRate : null};})();"
+        )
+    }
+
+    /// Sets the embedded `<video>` element's volume (0...1) via the
+    /// frame-targeted JS bridge and tracks it in `lastSetVideoVolume`
+    /// (the bridge has no volume getter). Mirrors
+    /// `TOSPlayerViewModel.setVideoVolume(_:)`. Used by the SponsorBlock
+    /// `.mute` action; Shorts has no volume UI (user muting is the
+    /// persisted `v.muted` preference below, which this never touches).
+    func setVideoVolume(_ volume: Double) {
+        let clamped = min(1.0, max(0.0, volume))
+        lastSetVideoVolume = clamped
+        eval(
+            "setVideoVolume(\(String(format: "%.3f", clamped)))",
+            ShortsEmbedJS.setVideoVolumeJS(clamped)
         )
     }
 

@@ -49,5 +49,16 @@ struct ShortsEmbedJSTests {
         #expect(html.contains("id=\"yt\""))
         #expect(html.contains(url.absoluteString))
     }
+
+    @Test("setVideoVolumeJS targets the video element and formats to 3 decimals")
+    func setVideoVolumeJSTargetsVideoElement() {
+        let js = ShortsEmbedJS.setVideoVolumeJS(0.5)
+        #expect(js.contains("document.querySelector('video')"))
+        #expect(js.contains("v.volume=0.500"))
+        // The `.mute` action drives element volume only — it must never touch
+        // the persisted mute preference (`muted` flag / movie_player.mute).
+        #expect(!js.contains(".muted"))
+        #expect(!js.contains("movie_player"))
+    }
 }
 #endif
