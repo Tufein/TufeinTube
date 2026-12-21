@@ -29,13 +29,13 @@
       },
       "versions": [
         {
-          "version": "4.0.0",
-          "buildVersion": "36",
-          "date": "2026-12-20T00:00:00+00:00",
-          "localizedDescription": "V4 AltStore release: unsigned IPA + AltStore source, playlist M3U transfer, hashed SponsorBlock queries, download archive skip, verified search filters, WS4 complete.",
-          "downloadURL": "https://github.com/Tufein/TufeinTube/releases/download/v4.0.0/TufeinTube-4.0.0.ipa",
-          "size": 12414631,
-          "sha256": "5f6994b4bbbcd689948281113e1006f25893855e817b58ee62e7556da81193dc",
+          "version": "5.0.0",
+          "buildVersion": "37",
+          "date": "2026-12-21T00:00:00+00:00",
+          "localizedDescription": "V5.0: TOS casting, SponsorBlock mute, download sizes + parallel/background downloads, transcript languages, 25 locales, codec preference, cellular cap, library polish.",
+          "downloadURL": "https://github.com/Tufein/TufeinTube/releases/download/v5.0.0/TufeinTube-5.0.0.ipa",
+          "size": 12972362,
+          "sha256": "43ac6fb181e7676707e6f522c0cd35777f5ce1cc7c6749392f2d29c60576a366",
           "minOSVersion": "17.0"
         }
       ]
