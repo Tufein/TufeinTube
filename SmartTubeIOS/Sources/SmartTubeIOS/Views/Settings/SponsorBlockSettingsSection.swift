@@ -34,6 +34,7 @@ struct SponsorBlockSettingsSection: View {
                             ) {
                                 Text("Skip").tag(AppSettings.SponsorBlockAction.skip)
                                 Text("Show Toast").tag(AppSettings.SponsorBlockAction.showToast)
+                                Text("Mute").tag(AppSettings.SponsorBlockAction.mute)
                                 Text("Nothing").tag(AppSettings.SponsorBlockAction.nothing)
                             }
                             .accessibilityIdentifier(AccessibilityID.Settings.sponsorBlockCategory(cat.rawValue))
@@ -64,7 +65,9 @@ struct SponsorBlockSettingsSection: View {
         } header: {
             Text(section.title)
         } footer: {
-            Text("Skip \u{2014} auto-skips. Show Toast \u{2014} shows a skip button. Nothing \u{2014} plays through.")
+            Text(
+                "Skip \u{2014} auto-skips. Show Toast \u{2014} shows a skip button. Mute \u{2014} plays the segment silently. Nothing \u{2014} plays through."
+            )
         }
     }
 }

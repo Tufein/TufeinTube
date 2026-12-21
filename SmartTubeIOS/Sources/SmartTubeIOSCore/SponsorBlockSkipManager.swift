@@ -40,6 +40,13 @@ public final class SponsorBlockSkipManager {
     /// True while a SponsorBlock auto-skip seek is in-flight. Guards against the
     /// periodic time observer re-triggering before the seek completes.
     public private(set) var isSkippingSegment: Bool = false
+    /// Volume bookkeeping for the `.mute` action: remembers the pre-segment
+    /// `AVPlayer.volume` while we hold it at 0 (see SponsorBlockMuteState).
+    @ObservationIgnored private var muteState = SponsorBlockMuteState()
+
+    /// True while SponsorBlock itself holds the player volume at 0 for a
+    /// `.mute` segment.
+    public var isMutedBySponsorBlock: Bool { muteState.isMutedByUs }
 
     // MARK: - Dependencies
 
@@ -58,6 +65,10 @@ public final class SponsorBlockSkipManager {
     // MARK: - Interface
 
     public func reset() {
+        // Video-change/teardown hook (PlaybackViewModel+Loading calls reset()
+        // on every load): a mute in flight for the previous video must never
+        // leak its 0 volume into the next one.
+        restoreSponsorMuteVolumeIfNeeded()
         sponsorSegments = []
         currentToastSegment = nil
         recentAutoSkip = nil
@@ -70,12 +81,18 @@ public final class SponsorBlockSkipManager {
     /// Called from the time observer. Handles per-category actions:
     ///   `.skip`      → seeks past the segment automatically.
     ///   `.showToast` → surfaces `currentToastSegment` for the skip button.
+    ///   `.mute`      → holds `player.volume` at 0 for the segment, restoring
+    ///                  it on the first tick outside the segment (segment end,
+    ///                  seek out, settings change — any non-mute decision), on
+    ///                  `reset()` (video change), or when the delegate goes away.
     ///   `.nothing`   → no-op.
     /// Returns true if an auto-seek was triggered.
     @discardableResult
     public func checkSponsorSkip(at time: TimeInterval) -> Bool {
         if let end = activeSkipEnd, time >= end { activeSkipEnd = nil }
         guard let delegate else {
+            // Teardown without reset(): never leave the volume at 0 behind us.
+            restoreSponsorMuteVolumeIfNeeded()
             currentToastSegment = nil
             return false
         }
@@ -87,7 +104,18 @@ public final class SponsorBlockSkipManager {
             isSkipInProgress: isSkippingSegment || activeSkipEnd != nil,
             duration: effectiveDuration
         )
+        // Any decision other than `.mute` ends an in-flight mute (segment end,
+        // seek out of the segment, action flipped to skip/toast/nothing in
+        // settings, SponsorBlock disabled) — restore BEFORE acting on it, so
+        // e.g. an adjacent .skip segment seeks at the user's real volume.
+        if case .mute = decision {} else { restoreSponsorMuteVolumeIfNeeded() }
         switch decision {
+        case .mute:
+            currentToastSegment = nil
+            if muteState.enter(currentVolume: Double(player?.volume ?? 1.0)) != nil {
+                player?.volume = 0
+            }
+            return false
         case .clearToast:
             currentToastSegment = nil
             return false
@@ -125,6 +153,7 @@ public final class SponsorBlockSkipManager {
     /// Manually skip the segment shown in `currentToastSegment` (called by skip button).
     public func skipToastSegment() {
         guard let seg = currentToastSegment else { return }
+        restoreSponsorMuteVolumeIfNeeded()
         currentToastSegment = nil
         let effectiveDuration = player?.currentItem?.duration.seconds ?? delegate?.duration ?? 0
         if effectiveDuration > 0 && seg.end >= effectiveDuration - 2.0 {
@@ -141,6 +170,7 @@ public final class SponsorBlockSkipManager {
     /// engine's in-progress guard prevents an immediate re-skip.
     public func undoAutoSkip() {
         guard let segment = recentAutoSkip else { return }
+        restoreSponsorMuteVolumeIfNeeded()
         recentAutoSkip = nil
         undoAutoSkipDismissTask?.cancel()
         undoAutoSkipDismissTask = nil
@@ -155,6 +185,14 @@ public final class SponsorBlockSkipManager {
             return false
         }
         return await report(uuid)
+    }
+
+    /// Restores the pre-mute volume iff SponsorBlock muted and the volume is
+    /// still 0 (user changed it mid-segment → their volume wins, flag clears).
+    /// No-op when not currently muting.
+    func restoreSponsorMuteVolumeIfNeeded() {
+        guard let restore = muteState.exit(currentVolume: Double(player?.volume ?? 0)) else { return }
+        player?.volume = Float(restore)
     }
 
     private func showUndoAutoSkipToast(for segment: SponsorSegment) {

@@ -84,6 +84,11 @@ extension TOSPlayerViewModel {
     /// a live fetch, whose result is stored in `VideoPreloadCache` so the standard
     /// player and any future TOS session can reuse it too.
     func fetchSponsorSegments() async {
+        // Called on every video's "ready" — the TOS video-change hook. If the
+        // previous video ended inside a `.mute` segment (ticks stop at the end
+        // screen), restore its pre-mute volume here instead of leaking 0 into
+        // the new video. No-op when not muting.
+        restoreSponsorMuteVolumeIfNeeded()
         guard settings.sponsorBlockEnabled,
             !settings.activeSponsorCategories.isEmpty
         else { return }
@@ -176,7 +181,23 @@ extension TOSPlayerViewModel {
             duration: duration
         )
 
+        // Any decision other than `.mute` ends an in-flight mute (segment end,
+        // seek out, action flipped in settings, SponsorBlock disabled) —
+        // restore BEFORE acting on it.
+        if case .mute = decision {} else { restoreSponsorMuteVolumeIfNeeded() }
+
         switch decision {
+        case .mute(let seg):
+            currentToastSegment = nil
+            // `enter` returns non-nil only on the transition in (later ticks
+            // keep the original pre-mute volume), so log + apply 0 once.
+            if sponsorMuteState.enter(currentVolume: lastSetVideoVolume) != nil {
+                setVideoVolume(0)
+                tosLog.notice(
+                    "[SponsorBlock] mute BEGIN category=\(seg.category.rawValue) action=mute segment=[\(seg.start, format: .fixed(precision: 1))s–\(seg.end, format: .fixed(precision: 1))s] at t=\(time, format: .fixed(precision: 2))s"
+                )
+            }
+
         case .clearToast:
             currentToastSegment = nil
 
@@ -261,11 +282,25 @@ extension TOSPlayerViewModel {
         }
     }
 
+    /// Restores the pre-mute volume iff SponsorBlock muted and the last-set
+    /// volume is still 0 (changed mid-segment via `setVideoVolume` — e.g. the
+    /// sleep-timer fade — → that volume wins, flag clears). No-op when not
+    /// muting. Called on every non-mute decision, on undo, and at the start
+    /// of `fetchSponsorSegments()` (video change).
+    func restoreSponsorMuteVolumeIfNeeded() {
+        guard let restore = sponsorMuteState.exit(currentVolume: lastSetVideoVolume) else { return }
+        setVideoVolume(restore)
+        tosLog.notice(
+            "[SponsorBlock] mute END — restored volume \(restore, format: .fixed(precision: 3))"
+        )
+    }
+
     /// Seeks back to the start of the most recently auto-skipped segment and dismisses
     /// the "Skipped — Undo" toast. See this section's header comment for why this is
     /// safe from an immediate re-skip.
     func undoAutoSkip() {
         guard let segment = recentAutoSkip else { return }
+        restoreSponsorMuteVolumeIfNeeded()
         tosLog.notice(
             "[SponsorBlock] undo AUTO-SKIP category=\(segment.category.rawValue) — seeking back to \(segment.start, format: .fixed(precision: 2))s"
         )

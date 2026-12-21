@@ -168,6 +168,13 @@ extension ShortsEmbedPlayerViewModel {
             }
             currentToastSegment = seg
 
+        case .mute:
+            // V5 FLAGGED for integrator: `.mute` is not wired in the Shorts
+            // embed yet (no volume state on this VM) — plays through like
+            // `.nothing` instead of muting. Wire SponsorBlockMuteState here
+            // mirroring TOSPlayerViewModel+SponsorBlock to finish it.
+            currentToastSegment = nil
+
         case .none:
             break
         }

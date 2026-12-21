@@ -339,6 +339,8 @@ public struct AppSettings: Codable {
         case skip = "skip"
         /// Show a dismissible toast and let the user manually skip.
         case showToast = "showToast"
+        /// Play the segment silently (volume 0), restoring volume afterwards.
+        case mute
         /// Take no action — segment plays through normally.
         case nothing = "nothing"
     }

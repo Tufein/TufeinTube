@@ -13,6 +13,9 @@ public enum SponsorSkipDecision: Equatable {
     case showToast(SponsorSegment)
     case skip(to: Double, segment: SponsorSegment)
     case skipToPlaybackEnd(segment: SponsorSegment)
+    /// Play this segment silently (volume 0) until it ends; adapters mute on
+    /// entry and restore on the first non-`.mute` decision (or reset/teardown).
+    case mute(SponsorSegment)
     /// A skip segment is active but a skip is already in flight — do nothing.
     case none
 }
@@ -42,6 +45,11 @@ public enum SponsorBlockDecisionEngine {
             return .skip(to: seg.end, segment: seg)
         case .showToast:
             return .showToast(seg)
+        case .mute:
+            // No near-end special case: muting to the very end is harmless —
+            // restore runs on the tick at/after segment end, on reset()
+            // (next video load), or on player teardown.
+            return .mute(seg)
         case .nothing:
             return .clearToast
         }

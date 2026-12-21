@@ -233,6 +233,7 @@ final class TOSPlayerViewModel: NSObject {
     /// JS bridge. Used by the PL-10 sleep-timer fade-out.
     func setVideoVolume(_ volume: Double) {
         let clamped = min(1.0, max(0.0, volume))
+        lastSetVideoVolume = clamped
         eval(
             "setVideoVolume(\(String(format: "%.3f", clamped)))",
             TOSPlayerStateDetectionJS.setVideoVolumeJS(clamped)
@@ -358,6 +359,16 @@ final class TOSPlayerViewModel: NSObject {
     /// Guards against re-triggering a skip within the same segment.
     /// Mutated by `checkSponsorSkip(at:)` in TOSPlayerViewModel+SponsorBlock.swift.
     var activeSkipEnd: Double? = nil
+    /// SponsorBlock `.mute` action state (V5): remembers the pre-segment volume
+    /// while a mute segment holds the embed at 0. Mutated only by
+    /// `checkSponsorSkip(at:)` / `restoreSponsorMuteVolumeIfNeeded()` in
+    /// TOSPlayerViewModel+SponsorBlock.swift.
+    var sponsorMuteState = SponsorBlockMuteState()
+    /// Last volume applied via `setVideoVolume(_:)` (0...1). The JS bridge has
+    /// no volume getter, so this mirrors AVPlayer semantics for mute restore:
+    /// exit restores only while this is still 0. Volume changes made through
+    /// the embed's own UI are not visible here (documented limitation).
+    var lastSetVideoVolume: Double = 1.0
     /// Set when an auto-skip seek is fired; cleared once a subsequent "tick" confirms
     /// where playback landed (or times out). `seekTo` is a fire-and-forget JS eval with
     /// no completion callback, so the "after" time can only be observed asynchronously
