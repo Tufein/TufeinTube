@@ -58,6 +58,8 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let searchRegionPicker = "settings.searchRegionPicker"
         public static let videoFitPicker = "settings.videoFitPicker"
         public static let downloadConcurrencyPicker = "settings.downloadConcurrencyPicker"
+        public static let codecPreferencePicker = "settings.codecPreferencePicker"
+        public static let cellularQualityCapPicker = "settings.cellularQualityCapPicker"
         public static let addAccountButton = "settings.account.addAccountButton"
         public static let signOutButton = "settings.account.signOutButton"
 

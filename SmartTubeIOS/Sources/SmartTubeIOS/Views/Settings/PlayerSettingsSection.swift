@@ -129,7 +129,6 @@ struct PlayerSettingsSection: View {
             // No dedicated AccessibilityID.Settings constant exists for
             // this picker yet; use the literal in the established
             // "settings.<name>Picker" form until one is registered.
-            // swiftlint:disable:next raw_accessibility_identifier
             .accessibilityIdentifier(AccessibilityID.Settings.videoFitPicker)
         }
     }
@@ -170,8 +169,7 @@ struct PlayerSettingsSection: View {
                     Text(preference.title).tag(preference)
                 }
             }
-            // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("settings.codecPreferencePicker")
+            .accessibilityIdentifier(AccessibilityID.Settings.codecPreferencePicker)
         }
         #endif
         #if os(iOS)
@@ -184,8 +182,7 @@ struct PlayerSettingsSection: View {
                     Text(cap.title).tag(cap)
                 }
             }
-            // swiftlint:disable:next raw_accessibility_identifier
-            .accessibilityIdentifier("settings.cellularQualityCapPicker")
+            .accessibilityIdentifier(AccessibilityID.Settings.cellularQualityCapPicker)
         }
         #endif
         if filter.includes(section, row: "Hide Player Top Controls") {
