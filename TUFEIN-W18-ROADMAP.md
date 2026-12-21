@@ -41,3 +41,23 @@
 - [ ] Fallback-attempt-engine + LibraryView-splits geïntegreerd, gedrag identiek, tests groen.
 - [ ] Locale-nazorg: hardnekkige Engelse labels vertaald waar het plain UI-labels betreft.
 - [ ] CI + builds + IPA groen; app toont **5.1.0 (38)**; gepusht; release live; iPhone bijgewerkt via kabel.
+
+---
+
+## 5. Uitvoeringsstatus W18 (21 december 2026)
+
+Alle elf agents geïntegreerd op `main`, met integrator-werk: hoofdstukken-bron bedraad (`DownloadRequest.chapters` ← player), playlist-privacy-IDs centraal, transcript-ID centraal. Simulatorruntime hersteld (iOS 27.3 gedownload). Daarna: lint-baseline, `just ci`, builds, CI-dry-run, bump 5.1.0 (38), IPA, release, kabel-installatie.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| ci-typecheck-fix ⭐ | TOS-closure opgebroken + SwiftLint 0.65.1 gepind + Xcode-selectie deterministisch | `0bf89fd` |
+| shorts-sb-mute | Mute op Shorts via nieuwe volume-JS, alle hersteltriggers | `0d54aa2` |
+| watchpage-translate | Vertaal-rij in gedeelde CommentRowView, watch page bedraad | `ebdce4b` |
+| downloads-finish | Skipped-telling zichtbaar, playlist-jobs persistent, totale groottes | `4816bf6` |
+| transcript-persist | Transcripttaal bewaard met follow-preferred-reset | `acd9a57` |
+| pin-privacy-reverify | **Playlist-privacy geïmplementeerd** (nieuwe bronnen); pin blijft geblokkeerd met spec | `0201562` |
+| chapters-muxer-probe | **Hoofdstukken-embed geshipt** via pure-Swift MP4 chapter-track injector (+ bron bedraad door integrator) | `a6349d9` + integrator |
+| decompose-fallback | StreamAttemptEngine geëxtraheerd (Fallback 2579→1816) | `a660283` |
+| decompose-libraryview | LibraryView 2400→608 in sectiebestanden | `2d94a48` |
+| locale-stubborn-fix | 91 hardnekkige labels handmatig vertaald (7 talen) | `38d4159` |
+| docs-qa-w18 | Smoke §15, release-notes, README, XCUI-probes | `b5c4419` |
