@@ -679,8 +679,7 @@ public struct PlaylistView: View {  // swiftlint:disable:this type_body_length
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             // Integrator: centralize this literal in `AccessibilityID.Playlist`.
-                            // swiftlint:disable:next raw_accessibility_identifier
-                            .accessibilityIdentifier("playlistView.privacyLabel")
+                            .accessibilityIdentifier(AccessibilityID.Playlist.privacyLabel)
                     }
                 }
                 Spacer(minLength: 0)
@@ -914,8 +913,7 @@ public struct PlaylistView: View {  // swiftlint:disable:this type_body_length
             } label: {
                 Label("Privacy", systemImage: AppSymbol.handRaised)
                     // Integrator: centralize this literal in `AccessibilityID.Playlist`.
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("playlistView.editPrivacyButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.editPrivacyButton)
             }
             #if !os(tvOS) && ENABLE_DOWNLOADS
             Button {
@@ -1047,12 +1045,10 @@ public struct PlaylistView: View {  // swiftlint:disable:this type_body_length
                 Spacer()
                 Button("Cancel", role: .cancel) { activeManageSheet = nil }
                     // Integrator: centralize this literal in `AccessibilityID.Playlist`.
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("playlistView.privacyCancelButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.privacyCancelButton)
                 Button("Save") { savePrivacy() }
                     .disabled(privacySelection == nil || isLoadingPrivacy || isSavingPrivacy)
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("playlistView.privacySaveButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.privacySaveButton)
             }
         }
         .padding()
