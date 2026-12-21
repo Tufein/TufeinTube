@@ -195,6 +195,12 @@ public final class VideoDownloadService {
     /// pause (partial kept), not a cancel (partial deleted).
     private var pauseRequestedIds: Set<String> = []
 
+    /// Items whose already-transferred bytes are being finalized after a
+    /// background relaunch (V5 orphan completion). Resume/retry/enqueue for
+    /// these IDs is ignored until finalization settles, so the same video
+    /// can never be finalized and re-downloaded concurrently.
+    private var recoveringFinalizeIds: Set<String> = []
+
     /// Last single-item outcome, republished as legacy `state` only once
     /// the queue fully drains — publishing `.done`/`.failed` mid-queue would
     /// trigger RootView/PlayerView alert+`reset()` and cancel the rest.
@@ -243,6 +249,31 @@ public final class VideoDownloadService {
 
     // MARK: - Init
 
+    /// Whether transfers may use the background URLSession (V5). iOS only:
+    /// macOS/tvOS keep the historic foreground paths byte-for-byte below
+    /// (`URLSession.bytes` streaming / `download(for:)` on `.default`).
+    nonisolated static var usesBackgroundTransfers: Bool {
+        #if os(iOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// AppDelegate entry point for
+    /// `application(_:handleEventsForBackgroundURLSession:completionHandler:)`
+    /// (V5). Recreating the background session with the same identifier is
+    /// what lets the system deliver finished-transfer events to a relaunched
+    /// app; the stored completion handler fires from
+    /// `urlSessionDidFinishEvents`. Unknown identifiers are completed
+    /// immediately (they are not ours to serve).
+    public static func handleBackgroundEvents(
+        identifier: String, completionHandler: @escaping () -> Void
+    ) {
+        DownloadBackgroundTransferCoordinator.shared.handleBackgroundEvents(
+            identifier: identifier, completionHandler: completionHandler)
+    }
+
     public init(
         api: InnerTubeAPI = InnerTubeAPI(),
         downloadStore: DownloadStore? = nil,
@@ -253,6 +284,25 @@ public final class VideoDownloadService {
         self.maxConcurrentDownloadsProvider =
             maxConcurrentDownloads ?? { AppSettings.load().clampedDownloadMaxConcurrentDownloads }
         restorePendingItems()
+        configureBackgroundTransfers()
+    }
+
+    /// Points the shared background-transfer coordinator at this store's
+    /// downloads directory (staging files live next to `.partial`), wires
+    /// the orphan-completion hook, and reconciles any tasks the system still
+    /// holds for this app against the persisted pending records.
+    private func configureBackgroundTransfers() {
+        guard Self.usesBackgroundTransfers else { return }
+        let coordinator = DownloadBackgroundTransferCoordinator.shared
+        coordinator.configure(
+            stagingDirectory: downloadStore.partialURL(for: "staging", mode: .videoAudio)
+                .deletingLastPathComponent())
+        coordinator.setOrphanCompletionHandler { [weak self] key, _ in
+            Task { @MainActor [weak self] in
+                await self?.handleOrphanedCompletion(key: key)
+            }
+        }
+        Task { [weak self] in await self?.reconcileBackgroundTasks() }
     }
 
     // MARK: - Public
@@ -353,7 +403,7 @@ public final class VideoDownloadService {
     /// already queued/active IDs are ignored (no double downloads).
     private func enqueue(_ request: DownloadRequest) {
         let videoId = request.video.id
-        if scheduler.contains(videoId) { return }
+        if scheduler.contains(videoId) || recoveringFinalizeIds.contains(videoId) { return }
         let existing = downloadStore.pendingItem(for: videoId)
         downloadStore.upsertPending(
             PendingDownload(
@@ -528,6 +578,13 @@ public final class VideoDownloadService {
             }
             lastDrainedOutcome = .cancelled
         case .cancelled:
+            if Self.usesBackgroundTransfers {
+                // Any suspended/reattached background task and its staged
+                // bytes die with the item; pause (above) deliberately keeps
+                // both so resume continues the very same task.
+                DownloadBackgroundTransferCoordinator.shared.cancelTasks(videoId: videoId)
+                DownloadBackgroundTransferCoordinator.shared.removeStagedFiles(videoId: videoId)
+            }
             downloadStore.removePending(videoId: videoId)
             deletePartialFile(videoId: videoId)
             removeSnapshot(videoId: videoId)
@@ -561,6 +618,14 @@ public final class VideoDownloadService {
             pumpQueue()
         } else if let task = activeItemTasks[videoId] {
             pauseRequestedIds.insert(videoId)
+            if Self.usesBackgroundTransfers {
+                // V5: suspend (don't cancel) the background transfer task and
+                // detach its awaiter — cancelling the Swift item task below
+                // then surfaces as `.cancelled` for `finishItem` while the
+                // system task stays suspended, resumable by the very same
+                // task on resume (no Range re-request, no duplicate).
+                DownloadBackgroundTransferCoordinator.shared.markDetached(videoId: videoId)
+            }
             task.cancel()
         }
     }
@@ -586,6 +651,14 @@ public final class VideoDownloadService {
     /// next waiting download.
     public func cancelDownload(videoId: String) {
         pauseRequestedIds.remove(videoId)
+        if Self.usesBackgroundTransfers {
+            // Covers paused items whose suspended background task is not in
+            // `activeItemTasks` anymore: cancel it and drop its staged bytes
+            // so a later reconcile can never resurrect a cancelled download.
+            let coordinator = DownloadBackgroundTransferCoordinator.shared
+            coordinator.cancelTasks(videoId: videoId)
+            coordinator.removeStagedFiles(videoId: videoId)
+        }
         if let task = activeItemTasks[videoId] {
             task.cancel()
             return
@@ -600,6 +673,7 @@ public final class VideoDownloadService {
 
     private func requeue(videoId: String) {
         guard !scheduler.contains(videoId), activeItemTasks[videoId] == nil,
+            !recoveringFinalizeIds.contains(videoId),
             let item = downloadStore.pendingItem(for: videoId)
         else { return }
         pauseRequestedIds.remove(videoId)
@@ -842,6 +916,12 @@ public final class VideoDownloadService {
         downloadTask?.cancel()
         downloadTask = nil
         playlistActive = false
+        if Self.usesBackgroundTransfers {
+            for videoId in activeItemTasks.keys {
+                DownloadBackgroundTransferCoordinator.shared.cancelTasks(videoId: videoId)
+                DownloadBackgroundTransferCoordinator.shared.removeStagedFiles(videoId: videoId)
+            }
+        }
         for task in activeItemTasks.values { task.cancel() }
         activeItemTasks.removeAll()
         pauseRequestedIds.removeAll()
@@ -1431,6 +1511,64 @@ public final class VideoDownloadService {
         return destURL
     }
 
+    /// Fetches both adaptive legs concurrently with explicit UA per-request
+    /// and returns their source files + HTTP statuses. V5: on iOS the legs
+    /// run as background-session download tasks (delegate-moved into
+    /// deterministic staging files) so they keep progressing while the app
+    /// is suspended; legs staged by a previous process are reused instead of
+    /// re-downloaded. macOS/tvOS keep the historic foreground
+    /// `download(for:)` legs.
+    private struct AdaptiveLegSources {
+        let videoSourceURL: URL
+        let audioSourceURL: URL
+        let videoStatus: Int
+        let audioStatus: Int
+    }
+
+    nonisolated private func downloadAdaptiveLegs(
+        videoURL: URL, audioURL: URL, videoId: String, userAgent: String
+    ) async throws -> AdaptiveLegSources {
+        let videoReq = VideoDownloadService.cdnRequest(for: videoURL, userAgent: userAgent)
+        let audioReq = VideoDownloadService.cdnRequest(for: audioURL, userAgent: userAgent)
+        let videoKey = BackgroundDownloadTaskKey(videoId: videoId, leg: .adaptiveVideo, appendOffset: 0)
+        let audioKey = BackgroundDownloadTaskKey(videoId: videoId, leg: .adaptiveAudio, appendOffset: 0)
+        let coordinator = DownloadBackgroundTransferCoordinator.shared
+        let videoStaged = coordinator.stagingURL(for: videoKey)
+        let audioStaged = coordinator.stagingURL(for: audioKey)
+        func stagedSize(_ url: URL) -> Int64 {
+            ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value) ?? 0
+        }
+        if VideoDownloadService.usesBackgroundTransfers, stagedSize(videoStaged) > 0,
+            stagedSize(audioStaged) > 0
+        {
+            downloadLog.notice("[download] adaptive legs reused from background staging \(videoId)")
+            return AdaptiveLegSources(
+                videoSourceURL: videoStaged, audioSourceURL: audioStaged, videoStatus: 200, audioStatus: 200)
+        }
+        if VideoDownloadService.usesBackgroundTransfers {
+            async let videoLeg = coordinator.download(
+                request: videoReq, key: videoKey, rangeVerification: nil, progress: nil)
+            async let audioLeg = coordinator.download(
+                request: audioReq, key: audioKey, rangeVerification: nil, progress: nil)
+            let (videoResult, audioResult) = try await (videoLeg, audioLeg)
+            guard (200..<300).contains(videoResult.statusCode),
+                (200..<300).contains(audioResult.statusCode)
+            else {
+                throw URLError(.badServerResponse)
+            }
+            return AdaptiveLegSources(
+                videoSourceURL: videoResult.stagingURL, audioSourceURL: audioResult.stagingURL,
+                videoStatus: videoResult.statusCode, audioStatus: audioResult.statusCode)
+        }
+        async let videoTemp = VideoDownloadService.cdnSession.download(for: videoReq)
+        async let audioTemp = VideoDownloadService.cdnSession.download(for: audioReq)
+        let (videoResult, audioResult) = try await (videoTemp, audioTemp)
+        return AdaptiveLegSources(
+            videoSourceURL: videoResult.0, audioSourceURL: audioResult.0,
+            videoStatus: (videoResult.1 as? HTTPURLResponse)?.statusCode ?? 0,
+            audioStatus: (audioResult.1 as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
     /// Downloads best adaptive video-only and audio-only MP4 streams concurrently,
     /// then merges them into a single MP4 using AVAssetWriter for true passthrough
     /// (sample-level copy, no re-encode of codec data).
@@ -1438,21 +1576,19 @@ public final class VideoDownloadService {
         videoURL: URL, audioURL: URL, videoId: String,
         userAgent: String = InnerTubeClients.iOS.userAgent
     ) async throws -> URL {
-        // Download both streams concurrently with explicit UA per-request
-        let videoReq = VideoDownloadService.cdnRequest(for: videoURL, userAgent: userAgent)
-        let audioReq = VideoDownloadService.cdnRequest(for: audioURL, userAgent: userAgent)
-        async let videoTemp = VideoDownloadService.cdnSession.download(for: videoReq)
-        async let audioTemp = VideoDownloadService.cdnSession.download(for: audioReq)
-        let (videoResult, audioResult) = try await (videoTemp, audioTemp)
+        let legs = try await downloadAdaptiveLegs(
+            videoURL: videoURL, audioURL: audioURL, videoId: videoId, userAgent: userAgent)
+        let videoSourceURL = legs.videoSourceURL
+        let audioSourceURL = legs.audioSourceURL
+        let videoStatus = legs.videoStatus
+        let audioStatus = legs.audioStatus
 
-        let videoStatus = (videoResult.1 as? HTTPURLResponse)?.statusCode ?? 0
-        let audioStatus = (audioResult.1 as? HTTPURLResponse)?.statusCode ?? 0
         let videoFile = FileManager.default.temporaryDirectory.appendingPathComponent("\(videoId)-vid.mp4")
         let audioFile = FileManager.default.temporaryDirectory.appendingPathComponent("\(videoId)-aud.mp4")
         try? FileManager.default.removeItem(at: videoFile)
         try? FileManager.default.removeItem(at: audioFile)
-        try FileManager.default.moveItem(at: videoResult.0, to: videoFile)
-        try FileManager.default.moveItem(at: audioResult.0, to: audioFile)
+        try FileManager.default.moveItem(at: videoSourceURL, to: videoFile)
+        try FileManager.default.moveItem(at: audioSourceURL, to: audioFile)
 
         let videoSize = (try? FileManager.default.attributesOfItem(atPath: videoFile.path)[.size] as? Int) ?? 0
         let audioSize = (try? FileManager.default.attributesOfItem(atPath: audioFile.path)[.size] as? Int) ?? 0
@@ -1471,9 +1607,14 @@ public final class VideoDownloadService {
 
         let destURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(videoId)-merged.mp4")
         try? FileManager.default.removeItem(at: destURL)
+        return try await muxAdaptiveFiles(videoFile: videoFile, audioFile: audioFile, destURL: destURL)
+    }
 
-        // Use AVAssetWriter for true passthrough mux — reads compressed samples directly
-        // from the source tracks and writes them to the new container without decoding.
+    /// AVAssetWriter passthrough mux of the two downloaded leg files (moved
+    /// verbatim out of `mergeAdaptiveStreams` for the length gate): reads
+    /// compressed samples directly from the source tracks and writes them
+    /// to the new container without decoding.
+    nonisolated private func muxAdaptiveFiles(videoFile: URL, audioFile: URL, destURL: URL) async throws -> URL {
         let videoAsset = AVURLAsset(url: videoFile)
         let audioAsset = AVURLAsset(url: audioFile)
 
@@ -1784,6 +1925,14 @@ public final class VideoDownloadService {
         fileExtension: String = "mp4",
         mode: DownloadMode
     ) async throws -> StreamedDownload {
+        if Self.usesBackgroundTransfers {
+            // V5: iOS transfers run on the background URLSession below; the
+            // `bytes()` implementation in this function remains the macOS/
+            // tvOS path (and the reference semantics it mirrors).
+            return try await backgroundDownloadToTemp(
+                url: url, videoId: videoId, userAgent: userAgent,
+                fileExtension: fileExtension, mode: mode)
+        }
         let partialURL = downloadStore.partialURL(for: videoId, mode: mode)
         let pending = downloadStore.pendingItem(for: videoId)
         let fm = FileManager.default
@@ -1865,6 +2014,287 @@ public final class VideoDownloadService {
         return StreamedDownload(
             fileURL: destURL, supportsRangeResume: supportsRange,
             totalBytes: totalBytes, bytesWritten: flushedBytes)
+    }
+
+    // MARK: - Background transfers (V5, iOS)
+
+    /// Background-session counterpart of the `bytes()` streaming path above,
+    /// with identical outcomes: returns the finished temp file the callers
+    /// already expect, assembled through the same `.partial` file and the
+    /// same `DownloadResumePolicy` Range rules. The differences are where
+    /// the bytes live while in flight (a system temp file owned by the
+    /// background task, moved to a deterministic staging file by the
+    /// delegate) and what pause means (task suspended + awaiter detached,
+    /// instead of the stream loop being cancelled mid-write).
+    ///
+    /// - Fresh attempt (no usable partial): plain background download task.
+    /// - Resume with a partial the server advertised ranges for: `Range`
+    ///   header + `didCompleteWithResponse` verification in the coordinator.
+    ///   A verified 206 appends its staging file to `.partial`; a 200 (Range
+    ///   ignored) replaces `.partial` with the full body; a mismatched 206
+    ///   cancels and retries fresh exactly once here.
+    /// - Reattach: a suspended task left by pause, or rediscovered after a
+    ///   relaunch (`taskDescription` key match), is resumed and awaited —
+    ///   never duplicated.
+    /// - Cancellation (pause-detach, cancel, error): the `.partial` file is
+    ///   untouched by the background task, so the recorded truth is simply
+    ///   its on-disk size plus any response facts the coordinator captured.
+    private func backgroundDownloadToTemp(
+        url: URL,
+        videoId: String,
+        userAgent: String,
+        fileExtension: String,
+        mode: DownloadMode
+    ) async throws -> StreamedDownload {
+        let partialURL = downloadStore.partialURL(for: videoId, mode: mode)
+        let fm = FileManager.default
+        let coordinator = DownloadBackgroundTransferCoordinator.shared
+        var forceFresh = false
+        var attempt = 0
+        while true {
+            attempt += 1
+            let pending = downloadStore.pendingItem(for: videoId)
+            let recordedPartial: Int64 =
+                ((try? fm.attributesOfItem(atPath: partialURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+
+            var key = BackgroundDownloadTaskKey(videoId: videoId, leg: .direct, appendOffset: 0)
+            var rangeVerification: DownloadBackgroundTransferCoordinator.RangeVerification?
+            var offset: Int64 = 0
+            if !forceFresh, let existingKey = coordinator.knownKey(videoId: videoId, leg: .direct) {
+                key = existingKey
+                offset = existingKey.appendOffset
+            } else if !forceFresh, recordedPartial > 0, pending?.supportsRangeResume == true,
+                case .append(let resumeOffset) = DownloadResumePolicy.resumeDecision(
+                    advertisedAtStart: true, partialBytes: recordedPartial)
+            {
+                offset = resumeOffset
+                key = BackgroundDownloadTaskKey(videoId: videoId, leg: .direct, appendOffset: offset)
+                rangeVerification = .init(
+                    offset: offset, expectedTotalBytes: pending?.expectedTotalBytes)
+            }
+
+            var request = Self.cdnRequest(for: url, userAgent: userAgent)
+            if rangeVerification != nil {
+                request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+            }
+            let expectedTotal = pending?.expectedTotalBytes
+            let attemptOffset = offset
+            let result: DownloadBackgroundTransferCoordinator.TransferResult
+            do {
+                result = try await coordinator.download(
+                    request: request, key: key, rangeVerification: rangeVerification,
+                    progress: { [weak self] written, expected in
+                        Task { @MainActor [weak self] in
+                            guard let self,
+                                let total = expectedTotal ?? (expected > 0 ? attemptOffset + expected : nil),
+                                total > 0
+                            else { return }
+                            self.updateItemProgress(
+                                videoId: videoId,
+                                progress: Double(attemptOffset + written) / Double(total))
+                        }
+                    })
+            } catch DownloadBackgroundTransferCoordinator.BackgroundTransferError.rangeVerificationFailed {
+                // Unusable 206 slice: the staging body is discarded by the
+                // coordinator contract (never assembled); retry fresh once.
+                guard attempt == 1 else { throw URLError(.badServerResponse) }
+                downloadLog.notice(
+                    "[download] background Range verification failed, retrying fresh \(videoId)")
+                forceFresh = true
+                continue
+            } catch {
+                let onDisk: Int64 =
+                    ((try? fm.attributesOfItem(atPath: partialURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+                let info = coordinator.responseInfo(forKey: key)
+                updatePendingStreamMeta(
+                    videoId: videoId, partialBytes: onDisk,
+                    supportsRangeResume: info.supportsRangeResume ?? pending?.supportsRangeResume ?? false,
+                    expectedTotalBytes: info.totalBytes ?? pending?.expectedTotalBytes)
+                throw error
+            }
+
+            return try assembleBackgroundTransfer(
+                result: result, partialURL: partialURL, videoId: videoId,
+                fileExtension: fileExtension)
+        }
+    }
+
+    /// Moves a finished background staging file through the `.partial`
+    /// pipeline to the temp destination the callers expect (append for a
+    /// verified 206, replace otherwise), mirroring the streaming path's
+    /// final step and pending-meta bookkeeping.
+    private func assembleBackgroundTransfer(
+        result: DownloadBackgroundTransferCoordinator.TransferResult,
+        partialURL: URL,
+        videoId: String,
+        fileExtension: String
+    ) throws -> StreamedDownload {
+        let fm = FileManager.default
+        guard (200..<300).contains(result.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        try? fm.createDirectory(
+            at: partialURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if result.appendOffset > 0 {
+            guard fm.fileExists(atPath: partialURL.path) else {
+                // Verified-206 slice with nothing to append to would
+                // corrupt; fail like the bytes path's bad-response arm.
+                throw URLError(.badServerResponse)
+            }
+            try appendFileContents(at: result.stagingURL, to: partialURL)
+            try? fm.removeItem(at: result.stagingURL)
+        } else {
+            try? fm.removeItem(at: partialURL)
+            try fm.moveItem(at: result.stagingURL, to: partialURL)
+        }
+        let destURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(videoId).\(fileExtension)")
+        try? fm.removeItem(at: destURL)
+        try fm.moveItem(at: partialURL, to: destURL)
+        let finalSize: Int64 =
+            ((try? fm.attributesOfItem(atPath: destURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+        updatePendingStreamMeta(
+            videoId: videoId, partialBytes: 0,
+            supportsRangeResume: result.supportsRangeResume,
+            expectedTotalBytes: result.totalBytes)
+        return StreamedDownload(
+            fileURL: destURL, supportsRangeResume: result.supportsRangeResume,
+            totalBytes: result.totalBytes, bytesWritten: finalSize)
+    }
+
+    /// Chunked append of a finished staging file onto the `.partial` file
+    /// (Range-verified 206 body). Never loads a whole video into memory.
+    private func appendFileContents(at source: URL, to destination: URL) throws {
+        let reader = try FileHandle(forReadingFrom: source)
+        defer { try? reader.close() }
+        let writer = try FileHandle(forWritingTo: destination)
+        defer { try? writer.close() }
+        _ = try writer.seekToEndOfFile()
+        while true {
+            guard let chunk = try reader.read(upToCount: 256 * 1024), !chunk.isEmpty else { break }
+            try writer.write(contentsOf: chunk)
+        }
+    }
+
+    /// Launch reconciliation (V5): rediscover background tasks, rebuild the
+    /// coordinator registry from them, then apply the pure reconciler's
+    /// decisions against the persisted pending records (`DownloadStore`
+    /// already downgraded dead `.downloading` records to `.paused`).
+    /// Reattached tasks are NOT started or duplicated here: a suspended one
+    /// resumes only when the user resumes its item; a running one keeps
+    /// going under the system and completes into staging. A direct/audio
+    /// transfer that already completed while the app was dead is finalized
+    /// from staging (local work only — no re-download).
+    private func reconcileBackgroundTasks() async {
+        guard Self.usesBackgroundTransfers else { return }
+        let coordinator = DownloadBackgroundTransferCoordinator.shared
+        let discovered = await coordinator.discoveredTasks()
+        let pendings = downloadStore.pendingItems.map {
+            BackgroundDownloadReconciler.PendingDescriptor(
+                videoId: $0.videoId, status: $0.status,
+                partialBytes: $0.partialBytes, supportsRangeResume: $0.supportsRangeResume)
+        }
+        coordinator.updateRangeExpectedTotals(
+            Dictionary(
+                uniqueKeysWithValues: downloadStore.pendingItems.compactMap { item in
+                    item.expectedTotalBytes.map { (item.videoId, $0) }
+                }))
+        let actions = BackgroundDownloadReconciler.actions(
+            pending: pendings, discovered: discovered, completedKeys: coordinator.completedKeys())
+        for action in actions {
+            switch action {
+            case .reattachTask(let key):
+                downloadLog.notice(
+                    "[download] background task reattached \(key.identifier) state-preserved, no duplicate started"
+                )
+            case .finalizeStagedDirect(let key):
+                downloadLog.notice("[download] finalizing background-completed transfer \(key.videoId)")
+                await finalizeRecoveredDirectDownload(key: key)
+            case .stagedLegsAwaitingResume(let videoId):
+                downloadLog.notice(
+                    "[download] adaptive legs staged in background; resume reuses them \(videoId)")
+            case .awaitResumeAfterLoss(let videoId):
+                downloadLog.notice(
+                    "[download] background task lost; item stays paused-with-partial \(videoId)")
+            case .cancelOrphanedTask(let key):
+                downloadLog.notice("[download] cancelling orphaned background task \(key.identifier)")
+                coordinator.cancel(key: key)
+                coordinator.removeStagedFile(forKey: key)
+            }
+        }
+    }
+
+    /// A transfer finished with no awaiter (the system woke a relaunched
+    /// app). Direct/audio stagings finalize immediately; adaptive legs stay
+    /// staged until the item is resumed (their merge needs the item flow).
+    private func handleOrphanedCompletion(key: BackgroundDownloadTaskKey) async {
+        switch key.leg {
+        case .direct:
+            await finalizeRecoveredDirectDownload(key: key)
+        case .adaptiveVideo, .adaptiveAudio:
+            downloadLog.notice(
+                "[download] adaptive leg completed in background, staged for merge \(key.videoId)")
+        }
+    }
+
+    /// Finalizes a direct/audio transfer whose bytes already reached the
+    /// staging file (V5): the same remux/Photos/metadata tail as the live
+    /// paths, driven from the persisted pending record (caption tracks are
+    /// re-fetched best-effort by `finishDownloadedVideo`'s existing
+    /// empty-tracks fallback). Any failure settles the item failed honestly
+    /// and drops the staging file, so a relaunch never loops on it.
+    private func finalizeRecoveredDirectDownload(key: BackgroundDownloadTaskKey) async {
+        let videoId = key.videoId
+        guard !recoveringFinalizeIds.contains(videoId),
+            let pending = downloadStore.pendingItem(for: videoId),
+            pending.status != .failed
+        else { return }
+        recoveringFinalizeIds.insert(videoId)
+        defer { recoveringFinalizeIds.remove(videoId) }
+        let coordinator = DownloadBackgroundTransferCoordinator.shared
+        _ = coordinator.claimCompletedResult(forKey: key)
+        let stagingURL = coordinator.stagingURL(for: key)
+        let stagingSize: Int64 =
+            ((try? FileManager.default.attributesOfItem(atPath: stagingURL.path)[.size] as? NSNumber)?.int64Value) ?? 0
+        guard stagingSize > 0 else { return }
+        let request = DownloadRequest(
+            video: pending.video,
+            mode: pending.mode,
+            includeSubtitles: pending.includeSubtitles,
+            preferredCaptionLanguage: pending.preferredCaptionLanguage,
+            preferredHeight: nil,
+            playlistId: pending.playlistId,
+            playlistTitle: pending.playlistTitle,
+            skipIfAlreadyDownloaded: true)
+        if pending.mode == .audioOnly {
+            let taggedURL = await embedAudioMetadata(inputURL: stagingURL, video: pending.video)
+            registerDownload(
+                request: request, sourceFileURL: taggedURL ?? stagingURL, subtitle: nil)
+            try? FileManager.default.removeItem(at: stagingURL)
+            if let taggedURL { try? FileManager.default.removeItem(at: taggedURL) }
+            finishItem(videoId: videoId, outcome: .done)
+            return
+        }
+        guard await requestPhotoAddAccess() else {
+            try? FileManager.default.removeItem(at: stagingURL)
+            finishItem(
+                videoId: videoId,
+                outcome: .failed("Photo library access is required to save the video"))
+            return
+        }
+        do {
+            let photosURL = try await passthroughRemux(
+                inputURL: stagingURL, videoId: videoId, suffix: "muxed")
+            try await saveToPhotoLibrary(fileURL: photosURL)
+            let outcome = await finishDownloadedVideo(
+                request, sourceFileURL: photosURL, captionTracks: [])
+            try? FileManager.default.removeItem(at: photosURL)
+            try? FileManager.default.removeItem(at: stagingURL)
+            finishItem(videoId: videoId, outcome: outcome)
+        } catch {
+            try? FileManager.default.removeItem(at: stagingURL)
+            finishItem(videoId: videoId, outcome: .failed(error.localizedDescription))
+        }
     }
 
     // MARK: - Metadata / subtitle embedding (V3)
@@ -2676,6 +3106,863 @@ enum DownloadMetadataEmbedder {
             if textTracks.isEmpty { return URLError(.badServerResponse) }
         }
         return nil
+    }
+}
+
+// MARK: - Background download transfers (V5)
+
+/// Which transfer leg a background task belongs to. `direct` covers both
+/// the muxed-video and audio-only byte streams (one pending item per video,
+/// mode lives on the pending record); the adaptive legs merge later.
+enum DownloadBackgroundLeg: String, Sendable, Equatable, CaseIterable {
+    case direct
+    case adaptiveVideo = "adaptive-video"
+    case adaptiveAudio = "adaptive-audio"
+}
+
+/// Stable identity of one background transfer, persisted by the system in
+/// the task's `taskDescription`. Encoding it there (instead of adding a
+/// `DownloadStore` schema field) is what lets a relaunched process match
+/// `getAllTasks` results back to pending items without duplicating work:
+/// `v5bg1.<encodedVideoId>.<leg>.<appendOffset>`. Video IDs are encoded with
+/// the store's own stem encoding (alphanumerics only, so the separator can
+/// never appear inside a component).
+struct BackgroundDownloadTaskKey: Equatable, Sendable, Hashable {
+    let videoId: String
+    let leg: DownloadBackgroundLeg
+    /// Byte offset this attempt appends at: 0 = fresh/replace assembly,
+    /// >0 = verified-Range append onto the `.partial` file.
+    let appendOffset: Int64
+
+    var identifier: String {
+        "v5bg1.\(DownloadFileNaming.encodedStem(for: videoId)).\(leg.rawValue).\(appendOffset)"
+    }
+
+    /// Deterministic staging filename (next to `.partial` files): the
+    /// delegate moves the system temp file here before returning, so a
+    /// completed transfer survives suspension/process death on disk.
+    static func stagingFileName(for key: BackgroundDownloadTaskKey) -> String {
+        "\(DownloadFileNaming.encodedStem(for: key.videoId))-bg-\(key.leg.rawValue).staged"
+    }
+
+    static func parse(identifier: String) -> BackgroundDownloadTaskKey? {
+        let parts = identifier.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0] == "v5bg1",
+            let leg = DownloadBackgroundLeg(rawValue: String(parts[2])),
+            let offset = Int64(parts[3]), offset >= 0,
+            let videoId = String(parts[1]).removingPercentEncoding,
+            !videoId.isEmpty
+        else { return nil }
+        // Re-encode byte-identity check: reject foreign strings that merely
+        // look similar (e.g. unencoded separators or plaintext stems).
+        let candidate = BackgroundDownloadTaskKey(videoId: videoId, leg: leg, appendOffset: offset)
+        guard candidate.identifier == identifier else { return nil }
+        return candidate
+    }
+}
+
+/// One rediscovered system task, as plain data (fakes in tests). Progress
+/// counters are the task's own (this-attempt bytes), mirroring
+/// `URLSessionTask.countOfBytesReceived/ExpectedToReceive`.
+struct BackgroundTaskDescriptor: Equatable, Sendable {
+    enum State: Equatable, Sendable {
+        case running
+        case suspended
+        case canceling
+
+        init(_ state: URLSessionTask.State) {
+            switch state {
+            case .running: self = .running
+            case .suspended: self = .suspended
+            case .canceling, .completed: self = .canceling
+            @unknown default: self = .canceling
+            }
+        }
+    }
+
+    let key: BackgroundDownloadTaskKey
+    let state: State
+    let bytesReceived: Int64
+    let bytesExpected: Int64
+}
+
+/// Pure launch-reconciliation decisions (V5): given persisted pending
+/// records, tasks the system still holds, and transfers that completed into
+/// staging with no awaiter, decide what the service must do — without ever
+/// starting a second download for work a live task already covers. The
+/// rules preserve W15's downgrade (`DownloadStore` already turned dead
+/// `.downloading` records into `.paused` by the time records are read):
+/// paused items stay paused until the user resumes; only already-complete
+/// direct transfers finalize automatically, because their bytes are done
+/// and finalizing is purely local work.
+enum BackgroundDownloadReconciler {
+
+    struct PendingDescriptor: Equatable, Sendable {
+        let videoId: String
+        let status: PendingDownloadStatus
+        let partialBytes: Int64
+        let supportsRangeResume: Bool
+
+        init(_ pending: PendingDownload) {
+            videoId = pending.videoId
+            status = pending.status
+            partialBytes = pending.partialBytes
+            supportsRangeResume = pending.supportsRangeResume
+        }
+
+        init(
+            videoId: String, status: PendingDownloadStatus,
+            partialBytes: Int64, supportsRangeResume: Bool
+        ) {
+            self.videoId = videoId
+            self.status = status
+            self.partialBytes = partialBytes
+            self.supportsRangeResume = supportsRangeResume
+        }
+    }
+
+    enum Action: Equatable, Sendable {
+        /// Alive task matches this pending item: register/reattach it; the
+        /// transfer continues (or stays suspended) — never start a duplicate.
+        case reattachTask(key: BackgroundDownloadTaskKey)
+        /// A direct/audio transfer finished into staging while no process
+        /// was awaiting it: finalize from the staged bytes.
+        case finalizeStagedDirect(key: BackgroundDownloadTaskKey)
+        /// Adaptive leg(s) finished into staging: kept for the merge path
+        /// when the item resumes (which then sees both staged legs).
+        case stagedLegsAwaitingResume(videoId: String)
+        /// No task and no staged completion: the existing paused-with-partial
+        /// snapshot stands; resume re-decides Range via `DownloadResumePolicy`.
+        case awaitResumeAfterLoss(videoId: String)
+        /// Task/staging with no (non-failed) pending item: cancel + drop so
+        /// stale bytes can never resurrect a finished/removed download.
+        case cancelOrphanedTask(key: BackgroundDownloadTaskKey)
+    }
+
+    static func actions(
+        pending: [PendingDescriptor],
+        discovered: [BackgroundTaskDescriptor],
+        completedKeys: [BackgroundDownloadTaskKey]
+    ) -> [Action] {
+        var byVideoId: [String: PendingDescriptor] = [:]
+        for item in pending where byVideoId[item.videoId] == nil {
+            byVideoId[item.videoId] = item
+        }
+        func isLive(_ item: PendingDescriptor?) -> Bool {
+            guard let item else { return false }
+            return item.status != .failed
+        }
+
+        var result: [Action] = []
+        // Live tasks first, deterministic order.
+        for task in discovered.sorted(by: { $0.key.identifier < $1.key.identifier }) {
+            if isLive(byVideoId[task.key.videoId]) {
+                result.append(.reattachTask(key: task.key))
+            } else {
+                result.append(.cancelOrphanedTask(key: task.key))
+            }
+        }
+        // Transfers that completed with no awaiter.
+        var stagedLegVideoIds: Set<String> = []
+        for key in completedKeys.sorted(by: { $0.identifier < $1.identifier }) {
+            guard isLive(byVideoId[key.videoId]) else {
+                result.append(.cancelOrphanedTask(key: key))
+                continue
+            }
+            switch key.leg {
+            case .direct:
+                result.append(.finalizeStagedDirect(key: key))
+            case .adaptiveVideo, .adaptiveAudio:
+                if stagedLegVideoIds.insert(key.videoId).inserted {
+                    result.append(.stagedLegsAwaitingResume(videoId: key.videoId))
+                }
+            }
+        }
+        // Paused/downloading records with neither a task nor a staging:
+        // honest paused-with-partial (queued records are pumped by the
+        // existing restore path; failed records await explicit retry).
+        let coveredVideoIds = Set(
+            discovered.map(\.key.videoId) + completedKeys.map(\.videoId))
+        for item in pending
+        where item.status == .paused || item.status == .downloading {
+            if !coveredVideoIds.contains(item.videoId) {
+                result.append(.awaitResumeAfterLoss(videoId: item.videoId))
+            }
+        }
+        return result
+    }
+}
+
+/// Owns the app-wide background `URLSession` and bridges its delegate
+/// events to the async transfer calls in `VideoDownloadService`.
+///
+/// Why a singleton: the session's delegate must outlive any single service
+/// instance (and exist before the system-relauched app has built one), and
+/// `handleEventsForBackgroundURLSession` recreates the session by
+/// identifier. All mutable state is lock-guarded; progress hops from the
+/// serial delegate queue to the `@MainActor` service via the caller's
+/// closure. The session is created lazily so macOS/tvOS (which never call
+/// `download`) never instantiate a background session.
+///
+/// Device-smoke checklist (cannot be unit-tested — live suspension):
+/// 1. Start a large direct download on device; press Home mid-transfer.
+///    Expected: transfer keeps progressing (progress existed pre-lock);
+///    relaunching shows continued progress, then normal remux/Photos save.
+/// 2. Start a download, force-quit the app while it runs (iOS cancels host
+///    background tasks on force-quit): relaunch shows the item paused with
+///    its partial bytes; Resume continues via the existing Range policy.
+/// 3. Background the app until a transfer completes untouched: on next
+///    launch (or via the wake itself) the video is finalized from staging
+///    with metadata/sidecar intact — no second media download occurs
+///    (verify with request logs / airplane-mode-after-start attempt).
+/// 4. Pause a backgrounded-capable download, background the app, resume:
+///    the suspended system task resumes (no new Range request needed).
+final class DownloadBackgroundTransferCoordinator: NSObject, URLSessionDownloadDelegate,
+    @unchecked Sendable
+{
+
+    static let sessionIdentifier = "com.tufein.tube.app.downloads"
+    static let shared = DownloadBackgroundTransferCoordinator()
+
+    enum BackgroundTransferError: Error {
+        /// A Range attempt's 206 failed `DownloadResumePolicy` verification
+        /// (wrong offset/total): the slice body must be discarded and the
+        /// caller retries fresh. Distinct from transport errors.
+        case rangeVerificationFailed
+    }
+
+    struct RangeVerification: Sendable {
+        let offset: Int64
+        let expectedTotalBytes: Int64?
+    }
+
+    struct TransferResult: Sendable {
+        let key: BackgroundDownloadTaskKey
+        let stagingURL: URL
+        let statusCode: Int
+        let supportsRangeResume: Bool
+        let totalBytes: Int64?
+        /// >0 only for a verified 206 appended onto `.partial`; 0 = the
+        /// staging file replaces `.partial` (fresh or Range-ignored 200).
+        let appendOffset: Int64
+    }
+
+    struct ResponseInfo: Sendable {
+        let supportsRangeResume: Bool?
+        let totalBytes: Int64?
+    }
+
+    private enum VerificationOutcome {
+        case notVerified
+        case appendVerified
+        case replaceFullBody
+        case mismatch
+        case rejected
+    }
+
+    private struct Entry {
+        let key: BackgroundDownloadTaskKey
+        var task: URLSessionDownloadTask?
+        var continuation: CheckedContinuation<TransferResult, Error>?
+        var progress: (@Sendable (Int64, Int64) -> Void)?
+        var rangeVerification: RangeVerification?
+        var verificationOutcome: VerificationOutcome = .notVerified
+        var responseStatus: Int?
+        var responseSupportsRange: Bool?
+        var computedTotalBytes: Int64?
+        var stagedURL: URL?
+        var completedResult: TransferResult?
+        /// Pause detached the awaiter: Swift-cancellation resumes the
+        /// continuation with `CancellationError` but leaves the (suspended)
+        /// system task alive for a later reattach.
+        var detached = false
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+    private var cancelledBeforeContinuation: Set<String> = []
+    private var stagingDirectory: URL
+    private var backgroundSession: URLSession?
+    private var backgroundCompletionHandler: (() -> Void)?
+    private var orphanCompletionHandler: (@Sendable (BackgroundDownloadTaskKey, TransferResult) -> Void)?
+
+    override init() {
+        // Default matches `DownloadStore`'s standard directory so staging
+        // resolves correctly even in the window between a background wake
+        // (AppDelegate hook) and the first service init configuring it.
+        let documents =
+            FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        stagingDirectory = documents.appendingPathComponent("SmartTubeDownloads", isDirectory: true)
+        super.init()
+    }
+
+    // MARK: Configuration / session lifecycle
+
+    func configure(stagingDirectory: URL) {
+        lock.lock()
+        self.stagingDirectory = stagingDirectory
+        lock.unlock()
+    }
+
+    func setOrphanCompletionHandler(
+        _ handler: @escaping @Sendable (BackgroundDownloadTaskKey, TransferResult) -> Void
+    ) {
+        lock.lock()
+        orphanCompletionHandler = handler
+        lock.unlock()
+    }
+
+    func stagingURL(for key: BackgroundDownloadTaskKey) -> URL {
+        lock.lock()
+        let directory = stagingDirectory
+        lock.unlock()
+        return directory.appendingPathComponent(BackgroundDownloadTaskKey.stagingFileName(for: key))
+    }
+
+    /// `URLSession` created for this identifier — creating it is also what
+    /// reattaches to system-held tasks after a relaunch.
+    private func ensureSession() -> URLSession {
+        lock.lock()
+        defer { lock.unlock() }
+        if let backgroundSession { return backgroundSession }
+        let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
+        configuration.isDiscretionary = false
+        #if os(iOS)
+        configuration.sessionSendsLaunchEvents = true
+        #endif
+        let queue = OperationQueue()
+        queue.name = "com.tufein.tube.app.downloads.delegate"
+        queue.maxConcurrentOperationCount = 1
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+        backgroundSession = session
+        return session
+    }
+
+    /// AppDelegate hook (V5): foreign identifiers complete immediately;
+    /// ours stores the handler (fired by `urlSessionDidFinishEvents`) and
+    /// recreates the session so pending events can be delivered.
+    func handleBackgroundEvents(identifier: String, completionHandler: @escaping () -> Void) {
+        guard identifier == Self.sessionIdentifier else {
+            completionHandler()
+            return
+        }
+        lock.lock()
+        backgroundCompletionHandler = completionHandler
+        lock.unlock()
+        _ = ensureSession()
+    }
+
+    // MARK: Async transfer bridge
+
+    /// Downloads `request` as a background task for `key`, awaiting its
+    /// delegate completion. Suspended/rediscovered tasks for the same key
+    /// are resumed and awaited instead of duplicated; an already-completed
+    /// orphan staging result is claimed and returned immediately.
+    func download(
+        request: URLRequest,
+        key: BackgroundDownloadTaskKey,
+        rangeVerification: RangeVerification?,
+        progress: (@Sendable (Int64, Int64) -> Void)?
+    ) async throws -> TransferResult {
+        if let completed = claimCompletedResult(forKey: key) {
+            return completed
+        }
+        let identifier = key.identifier
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<TransferResult, Error>) in
+                self.registerContinuation(
+                    continuation, request: request, key: key,
+                    rangeVerification: rangeVerification, progress: progress)
+            }
+        } onCancel: {
+            self.handleAwaiterCancellation(identifier: identifier)
+        }
+    }
+
+    private func registerContinuation(
+        _ continuation: CheckedContinuation<TransferResult, Error>,
+        request: URLRequest,
+        key: BackgroundDownloadTaskKey,
+        rangeVerification: RangeVerification?,
+        progress: (@Sendable (Int64, Int64) -> Void)?
+    ) {
+        let identifier = key.identifier
+        lock.lock()
+        if cancelledBeforeContinuation.remove(identifier) != nil {
+            lock.unlock()
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        var entry = entries[identifier] ?? Entry(key: key)
+        entry.continuation = continuation
+        if let progress { entry.progress = progress }
+        let isNewTask = entry.task == nil
+        if isNewTask {
+            entry.rangeVerification = rangeVerification
+            entry.detached = false
+        }
+        entries[identifier] = entry
+        lock.unlock()
+        if isNewTask {
+            let task = ensureSession().downloadTask(with: request)
+            task.taskDescription = identifier
+            lock.lock()
+            if var current = entries[identifier] {
+                current.task = task
+                entries[identifier] = current
+                let shouldResume = current.continuation != nil && !current.detached
+                lock.unlock()
+                if shouldResume {
+                    task.resume()
+                } else {
+                    // Paused before the task existed: leave it suspended for
+                    // a later reattach instead of running orphaned.
+                    task.suspend()
+                }
+            } else {
+                lock.unlock()
+                task.suspend()
+            }
+        } else {
+            entry.task?.resume()
+        }
+    }
+
+    private func handleAwaiterCancellation(identifier: String) {
+        lock.lock()
+        guard var entry = entries[identifier] else {
+            cancelledBeforeContinuation.insert(identifier)
+            lock.unlock()
+            return
+        }
+        guard entry.continuation != nil else {
+            lock.unlock()
+            return
+        }
+        if entry.detached {
+            let continuation = entry.continuation
+            entry.continuation = nil
+            entry.progress = nil
+            entries[identifier] = entry
+            lock.unlock()
+            continuation?.resume(throwing: CancellationError())
+        } else {
+            let task = entry.task
+            lock.unlock()
+            task?.cancel()
+        }
+    }
+
+    // MARK: Pause / cancel / cleanup controls
+
+    /// Suspends every live task for the video and detaches its awaiter, so
+    /// the imminent Swift-task cancellation surfaces as pause (partial and
+    /// suspended task both survive for resume).
+    func markDetached(videoId: String) {
+        lock.lock()
+        var tasks: [URLSessionDownloadTask] = []
+        for identifier in Array(entries.keys) {
+            guard var entry = entries[identifier], entry.key.videoId == videoId else { continue }
+            entry.detached = true
+            entries[identifier] = entry
+            if let task = entry.task { tasks.append(task) }
+        }
+        lock.unlock()
+        tasks.forEach { $0.suspend() }
+    }
+
+    func cancel(key: BackgroundDownloadTaskKey) {
+        lock.lock()
+        let task = entries[key.identifier]?.task
+        if entries[key.identifier]?.completedResult != nil {
+            entries[key.identifier] = nil
+        }
+        lock.unlock()
+        task?.cancel()
+    }
+
+    func cancelTasks(videoId: String) {
+        lock.lock()
+        var tasks: [URLSessionDownloadTask] = []
+        for identifier in Array(entries.keys) {
+            guard let entry = entries[identifier], entry.key.videoId == videoId else { continue }
+            if let task = entry.task {
+                tasks.append(task)
+            } else if entry.completedResult != nil {
+                entries[identifier] = nil
+            }
+        }
+        lock.unlock()
+        tasks.forEach { $0.cancel() }
+    }
+
+    func removeStagedFile(forKey key: BackgroundDownloadTaskKey) {
+        try? FileManager.default.removeItem(at: stagingURL(for: key))
+        lock.lock()
+        if var entry = entries[key.identifier], entry.completedResult != nil, entry.task == nil {
+            entry.completedResult = nil
+            entries[key.identifier] = nil
+        }
+        lock.unlock()
+    }
+
+    func removeStagedFiles(videoId: String) {
+        var keys = Set<BackgroundDownloadTaskKey>()
+        for leg in DownloadBackgroundLeg.allCases {
+            keys.insert(
+                BackgroundDownloadTaskKey(videoId: videoId, leg: leg, appendOffset: 0))
+        }
+        lock.lock()
+        for entry in entries.values where entry.key.videoId == videoId {
+            keys.insert(entry.key)
+        }
+        lock.unlock()
+        keys.forEach { removeStagedFile(forKey: $0) }
+    }
+
+    // MARK: Registry queries (launch reconciliation / reattach)
+
+    /// Existing suspended/running/orphan-completed key for a video+leg,
+    /// regardless of append offset (offsets are re-derived by callers only
+    /// when no live task exists to reattach).
+    func knownKey(videoId: String, leg: DownloadBackgroundLeg) -> BackgroundDownloadTaskKey? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.values
+            .filter {
+                $0.key.videoId == videoId && $0.key.leg == leg
+                    && ($0.task != nil || $0.completedResult != nil)
+            }
+            .map(\.key)
+            .sorted(by: { $0.identifier < $1.identifier })
+            .first
+    }
+
+    func completedKeys() -> [BackgroundDownloadTaskKey] {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.values.compactMap { $0.completedResult?.key }
+            .sorted(by: { $0.identifier < $1.identifier })
+    }
+
+    func claimCompletedResult(forKey key: BackgroundDownloadTaskKey) -> TransferResult? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard var entry = entries[key.identifier], let result = entry.completedResult else {
+            return nil
+        }
+        entry.completedResult = nil
+        if entry.task == nil {
+            entries[key.identifier] = nil
+        } else {
+            entries[key.identifier] = entry
+        }
+        return result
+    }
+
+    func responseInfo(forKey key: BackgroundDownloadTaskKey) -> ResponseInfo {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = entries[key.identifier] else {
+            return ResponseInfo(supportsRangeResume: nil, totalBytes: nil)
+        }
+        return ResponseInfo(
+            supportsRangeResume: entry.responseSupportsRange, totalBytes: entry.computedTotalBytes)
+    }
+
+    /// Backfills Range verification totals for reattached entries (their
+    /// response may already have fired in the previous process).
+    func updateRangeExpectedTotals(_ totalsByVideoId: [String: Int64]) {
+        guard !totalsByVideoId.isEmpty else { return }
+        lock.lock()
+        for identifier in Array(entries.keys) {
+            guard var entry = entries[identifier], let verification = entry.rangeVerification,
+                let total = totalsByVideoId[entry.key.videoId]
+            else { continue }
+            entry.rangeVerification = RangeVerification(
+                offset: verification.offset, expectedTotalBytes: total)
+            entries[identifier] = entry
+        }
+        lock.unlock()
+    }
+
+    /// Lists system-held download tasks, registers them for reattach, and
+    /// returns plain descriptors for the pure reconciler. Unparseable
+    /// task descriptions (foreign sessions sharing the identifier) are
+    /// ignored — they can never be matched to a pending item, so starting
+    /// fresh is the honest fallback.
+    func discoveredTasks() async -> [BackgroundTaskDescriptor] {
+        let tasks = await Self.allDownloadTasks(ensureSession())
+        return registerDiscoveredTasks(tasks)
+    }
+
+    /// `getTasksWithCompletionHandler` bridged to async (no async
+    /// `downloadTasks` property on every platform this package builds for).
+    nonisolated private static func allDownloadTasks(
+        _ session: URLSession
+    ) async -> [URLSessionDownloadTask] {
+        await withCheckedContinuation { (continuation: CheckedContinuation<[URLSessionDownloadTask], Never>) in
+            session.getTasksWithCompletionHandler { _, _, downloadTasks in
+                continuation.resume(returning: downloadTasks)
+            }
+        }
+    }
+
+    private func registerDiscoveredTasks(
+        _ tasks: [URLSessionDownloadTask]
+    ) -> [BackgroundTaskDescriptor] {
+        var descriptors: [BackgroundTaskDescriptor] = []
+        lock.lock()
+        for task in tasks {
+            guard let identifier = task.taskDescription,
+                let key = BackgroundDownloadTaskKey.parse(identifier: identifier)
+            else { continue }
+            if entries[identifier] == nil {
+                var entry = Entry(key: key)
+                entry.task = task
+                if key.appendOffset > 0 {
+                    entry.rangeVerification = RangeVerification(
+                        offset: key.appendOffset, expectedTotalBytes: nil)
+                }
+                entries[identifier] = entry
+            }
+            descriptors.append(
+                BackgroundTaskDescriptor(
+                    key: key, state: .init(task.state),
+                    bytesReceived: task.countOfBytesReceived,
+                    bytesExpected: task.countOfBytesExpectedToReceive))
+        }
+        lock.unlock()
+        return descriptors
+    }
+
+    // MARK: URLSessionDownloadDelegate
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard let identifier = downloadTask.taskDescription else { return }
+        lock.lock()
+        let progress = entries[identifier]?.progress
+        lock.unlock()
+        progress?(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        guard let identifier = downloadTask.taskDescription,
+            let key = BackgroundDownloadTaskKey.parse(identifier: identifier)
+        else { return }
+        let staging = stagingURL(for: key)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.removeItem(at: staging)
+        do {
+            try fm.moveItem(at: location, to: staging)
+        } catch {
+            // Cross-volume or racing cleanup: copy is equally durable here.
+            try? fm.copyItem(at: location, to: staging)
+        }
+        lock.lock()
+        var entry = entries[identifier] ?? Entry(key: key)
+        entry.stagedURL = staging
+        entries[identifier] = entry
+        lock.unlock()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithResponse response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let identifier = task.taskDescription,
+            let parsedKey = BackgroundDownloadTaskKey.parse(identifier: identifier)
+        else {
+            completionHandler(.allow)
+            return
+        }
+        let http = response as? HTTPURLResponse
+        let attemptTotal: Int64? =
+            (http?.expectedContentLength ?? -1) >= 0
+            ? http?.expectedContentLength : nil
+        lock.lock()
+        var entry = entries[identifier] ?? Entry(key: parsedKey)
+        entry.responseStatus = http?.statusCode
+        entry.responseSupportsRange = http.map(DownloadResumePolicy.serverAdvertisesByteRanges)
+        var disposition: URLSession.ResponseDisposition = .allow
+        if let verification = entry.rangeVerification {
+            let decision = DownloadResumePolicy.responseDecision(
+                statusCode: http?.statusCode ?? 0,
+                contentRangeHeader: http?.value(forHTTPHeaderField: "Content-Range"),
+                expectedOffset: verification.offset,
+                expectedTotalBytes: verification.expectedTotalBytes)
+            switch decision {
+            case .append:
+                entry.verificationOutcome = .appendVerified
+                entry.computedTotalBytes =
+                    attemptTotal.map { verification.offset + $0 }
+                    ?? verification.expectedTotalBytes
+            case .restart:
+                if http?.statusCode == 200 {
+                    // Full body in hand: assembly replaces `.partial`.
+                    entry.verificationOutcome = .replaceFullBody
+                    entry.computedTotalBytes = attemptTotal
+                } else {
+                    entry.verificationOutcome = .mismatch
+                    disposition = .cancel
+                }
+            case .reject:
+                entry.verificationOutcome = .rejected
+                disposition = .cancel
+            }
+        } else {
+            entry.computedTotalBytes = attemptTotal
+        }
+        entries[identifier] = entry
+        lock.unlock()
+        completionHandler(disposition)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        guard let identifier = task.taskDescription else { return }
+        lock.lock()
+        guard var entry = entries[identifier] else {
+            lock.unlock()
+            return
+        }
+        let continuation = entry.continuation
+        entry.continuation = nil
+        entry.progress = nil
+
+        var result: TransferResult?
+        var failure: Error?
+        switch entry.verificationOutcome {
+        case .mismatch:
+            failure = BackgroundTransferError.rangeVerificationFailed
+        case .rejected:
+            failure = URLError(.badServerResponse)
+        case .notVerified, .appendVerified, .replaceFullBody:
+            if let error {
+                let nsError = error as NSError
+                failure =
+                    (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled)
+                    ? CancellationError() : error
+            } else if let built = makeResult(entry: entry, task: task) {
+                result = built
+            } else {
+                failure = BackgroundTransferError.rangeVerificationFailed
+            }
+        }
+
+        var orphanHandler: (@Sendable (BackgroundDownloadTaskKey, TransferResult) -> Void)?
+        if let result {
+            if continuation != nil {
+                entries[identifier] = nil
+            } else {
+                // No awaiter (system relaunch): keep the staged result for
+                // launch reconciliation / the service orphan hook.
+                entry.completedResult = result
+                entry.task = nil
+                entries[identifier] = entry
+                orphanHandler = orphanCompletionHandler
+            }
+        } else {
+            entries[identifier] = nil
+        }
+        lock.unlock()
+
+        if let result {
+            continuation?.resume(returning: result)
+            orphanHandler?(result.key, result)
+        } else if let failure {
+            continuation?.resume(throwing: failure)
+        }
+    }
+
+    /// Builds the transfer result at completion. Range attempts whose
+    /// response event fired in a previous process (reattached mid-body)
+    /// verify late against `task.response` — assembly has not happened yet,
+    /// so an unverified slice can still be refused here, never appended.
+    private func makeResult(entry: Entry, task: URLSessionTask) -> TransferResult? {
+        guard let stagingURL = entry.stagedURL else { return nil }
+        let http = task.response as? HTTPURLResponse
+        let statusCode = entry.responseStatus ?? http?.statusCode ?? 200
+        let supportsRange =
+            entry.responseSupportsRange
+            ?? http.map(DownloadResumePolicy.serverAdvertisesByteRanges) ?? false
+        let attemptTotal: Int64? =
+            (http?.expectedContentLength ?? -1) >= 0
+            ? http?.expectedContentLength : nil
+        let verification =
+            entry.rangeVerification
+            ?? (entry.key.appendOffset > 0
+                ? RangeVerification(offset: entry.key.appendOffset, expectedTotalBytes: nil)
+                : nil)
+        switch entry.verificationOutcome {
+        case .appendVerified:
+            guard let verification else { return nil }
+            return TransferResult(
+                key: entry.key, stagingURL: stagingURL, statusCode: statusCode,
+                supportsRangeResume: supportsRange,
+                totalBytes: entry.computedTotalBytes
+                    ?? attemptTotal.map { verification.offset + $0 },
+                appendOffset: verification.offset)
+        case .replaceFullBody:
+            return TransferResult(
+                key: entry.key, stagingURL: stagingURL, statusCode: statusCode,
+                supportsRangeResume: supportsRange,
+                totalBytes: entry.computedTotalBytes ?? attemptTotal, appendOffset: 0)
+        case .notVerified:
+            guard let verification else {
+                return TransferResult(
+                    key: entry.key, stagingURL: stagingURL, statusCode: statusCode,
+                    supportsRangeResume: supportsRange,
+                    totalBytes: attemptTotal, appendOffset: 0)
+            }
+            let decision = DownloadResumePolicy.responseDecision(
+                statusCode: http?.statusCode ?? 0,
+                contentRangeHeader: http?.value(forHTTPHeaderField: "Content-Range"),
+                expectedOffset: verification.offset,
+                expectedTotalBytes: verification.expectedTotalBytes)
+            if decision == .append {
+                return TransferResult(
+                    key: entry.key, stagingURL: stagingURL, statusCode: statusCode,
+                    supportsRangeResume: supportsRange,
+                    totalBytes: attemptTotal.map { verification.offset + $0 }
+                        ?? verification.expectedTotalBytes,
+                    appendOffset: verification.offset)
+            }
+            if decision == .restart && http?.statusCode == 200 {
+                return TransferResult(
+                    key: entry.key, stagingURL: stagingURL, statusCode: statusCode,
+                    supportsRangeResume: supportsRange,
+                    totalBytes: attemptTotal, appendOffset: 0)
+            }
+            return nil
+        case .mismatch, .rejected:
+            return nil
+        }
+    }
+
+    func urlSessionDidFinishEvents(for session: URLSession) {
+        lock.lock()
+        let handler = backgroundCompletionHandler
+        backgroundCompletionHandler = nil
+        lock.unlock()
+        handler?()
     }
 }
 #endif  // ENABLE_DOWNLOADS

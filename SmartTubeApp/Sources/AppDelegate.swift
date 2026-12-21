@@ -55,6 +55,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    #if ENABLE_DOWNLOADS
+    /// V5 background downloads — INTEGRATOR REVIEW: this hook is required
+    /// so the system can relaunch the app for finished background-transfer
+    /// events. It only recreates the download session (same identifier) and
+    /// stores the completion handler inside `VideoDownloadService`; no
+    /// download logic lives here. Foreign identifiers complete immediately.
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        VideoDownloadService.handleBackgroundEvents(
+            identifier: identifier, completionHandler: completionHandler)
+    }
+    #endif
+
     func application(
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
