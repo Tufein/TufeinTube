@@ -73,7 +73,7 @@ enum SettingsFormSection: String, CaseIterable, Identifiable, Hashable {
                 "speed", "quality", "audio", "language", "seek", "loop", "shuffle", "autoplay",
                 "background", "picture in picture", "pip", "keep screen on", "h264", "audio only",
                 "queue", "repeat", "sleep", "controls", "fill", "fullscreen video", "download",
-                "simultaneous downloads", "concurrent downloads", "codec", "av1", "vp9", "h264",
+                "simultaneous downloads", "concurrent downloads", "codec", "av1", "vp9",
                 "cellular", "data saver", "mobile data",
             ]
         case .playerButtons:
