@@ -24,7 +24,6 @@ opt_in_rules:
   - empty_string
   - first_where
   - contains_over_first_not_nil
-  - unused_private_declaration
   - unhandled_throwing_task
   - async_without_await
   - fatal_error_message
@@ -37,7 +36,9 @@ opt_in_rules:
   - closure_spacing
   - explicit_init
   - redundant_type_annotation
-analyzer_rules: []
+analyzer_rules:
+  # Renamed from unused_private_declaration; analyze-only in SwiftLint 0.65.1.
+  - unused_declaration
 file_length:
   warning: 600
   error: 1200

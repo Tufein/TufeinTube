@@ -116,26 +116,62 @@ jobs:
           echo "version=${version:-<from built IPA>} tag=${tag:-<none>} dry_run=$dry_run"
 
       - name: Select Xcode
-        # Mirror pr.yml: prefer the already-selected Xcode, otherwise pick
-        # the newest Xcode*.app on the runner (hosted images rotate versions;
-        # build_altstore_ipa.sh was verified on Xcode 27.3 locally).
+        # Toolchain policy: always select the NEWEST installed Xcode instead of
+        # trusting the image's pre-selected default. Hosted macos-26 images ship
+        # several Xcodes and the default can lag behind, silently changing the
+        # Swift compiler under the release gate: the v5.0.0 release run
+        # 50702997763 hit a type-check timeout in TOSPlayerView.swift while
+        # local Xcode 27.3 builds passed. Ordering is the same `sort -V` picker
+        # pr.yml uses; only the "prefer the pre-selected Xcode" shortcut is
+        # dropped here, deliberately, because a release publishes artifacts and
+        # must compile with the newest toolchain the image offers rather than
+        # whatever it happens to preselect. Images rotate versions, so this
+        # pins by ordering rather than to a hardcoded Xcode number;
+        # xcodebuild/swift versions below are the record of what actually ran.
         run: |
-          current="$(xcode-select -p 2>/dev/null || true)"
-          if [[ "$current" == /Applications/Xcode*.app/Contents/Developer && -d "$current" ]]; then
-            echo "Using pre-selected Xcode at $current"
-          else
-            xcode_app="$(find /Applications -maxdepth 1 -name 'Xcode*.app' -type d 2>/dev/null | sort -V | tail -n 1 || true)"
-            if [ -z "$xcode_app" ]; then
-              echo "::error::No /Applications/Xcode*.app found on runner"
-              exit 1
-            fi
-            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          set -euo pipefail
+          xcode_app="$(find /Applications -maxdepth 1 -name 'Xcode*.app' -type d 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$xcode_app" ]; then
+            echo "::error::No /Applications/Xcode*.app found on runner"
+            exit 1
           fi
+          echo "Selecting newest installed Xcode: $xcode_app"
+          sudo xcode-select -s "$xcode_app/Contents/Developer"
           xcodebuild -version
           swift --version
 
       - name: Install tools
-        run: brew install just swiftlint
+        env:
+          # Pinned to the maintainer's local SwiftLint (0.65.1, Homebrew):
+          # .swiftlint.yml is validated against exactly this version. Rule
+          # identifiers come and go between releases (e.g.
+          # unused_private_declaration was removed in favour of the
+          # analyze-only unused_declaration), so an unpinned
+          # `brew install swiftlint` silently changes the lint gate. The
+          # v5.0.0 release run already warned that the old identifier was
+          # invalid.
+          SWIFTLINT_VERSION: 0.65.1
+        run: |
+          set -euo pipefail
+          brew install just
+          # Official portable macOS binary from the SwiftLint release page:
+          # https://github.com/realm/SwiftLint/releases/tag/0.65.1
+          # No checksum is published for portable_swiftlint.zip (the release
+          # only ships .sha256 files for its bazel artifacts), so the tag URL
+          # above is the integrity anchor. The asset is available, hence no
+          # brew fallback: falling back would reintroduce the unpinned version
+          # this step exists to remove.
+          archive="$RUNNER_TEMP/swiftlint-portable.zip"
+          tools_dir="$RUNNER_TEMP/swiftlint-$SWIFTLINT_VERSION"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/portable_swiftlint.zip" \
+            -o "$archive"
+          mkdir -p "$tools_dir"
+          unzip -q "$archive" -d "$tools_dir"
+          installed="$("$tools_dir/swiftlint" version)"
+          echo "SwiftLint $installed installed at $tools_dir"
+          test "$installed" = "$SWIFTLINT_VERSION"
+          echo "$tools_dir" >> "$GITHUB_PATH"
 
       - name: Placeholder secrets (fork-safe)
         run: |

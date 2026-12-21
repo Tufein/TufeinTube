@@ -1109,17 +1109,7 @@ public struct TOSPlayerView: View {
             // Restore saved watch position asynchronously.
             // We seek once the player reports .playing or .paused (i.e. after onReady fires)
             // so the IFrame API is ready to accept seekTo() calls.
-            .task(id: vm.videoId) {
-                let saved = await VideoStateStore.shared.state(for: vm.videoId)?.position ?? 0
-                guard saved > 1 else { return }
-                // Poll briefly for player readiness before seeking.
-                for _ in 0..<20 {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                    guard vm.isReady else { continue }
-                    vm.seekTo(saved)
-                    return
-                }
-            }
+            .task(id: vm.videoId) { await restoreSavedPosition(vm: vm) }
             // Watch for fatal IFrame errors → fall back to standard player.
             // Do NOT clear deepLinkedVideo here — RootView uses tosPlayerFallbackVideoId
             // (set by onFallback()) to switch from TOSPlayerView to PlayerView while
@@ -1477,6 +1467,33 @@ public struct TOSPlayerView: View {
         vm.eval(
             "setVideoFit(\(mode.rawValue))",
             TOSPlayerStateDetectionJS.setVideoFitJS(mode, backdropURL: backdropURL))
+    }
+
+    // MARK: - Restore saved watch position
+
+    /// Restores the saved watch position for `vm`'s current video, seeking once
+    /// the embed can accept `seekTo()` calls.
+    ///
+    /// Behavior-preserving extraction of the former inline `.task(id: vm.videoId)` closure:
+    /// the chained expression inside the player's already-huge modifier body
+    /// exceeded the release runner's type-check budget
+    /// (`TOSPlayerView.swift:1114: compiler is unable to type-check this
+    /// expression in reasonable time`, v5.0.0 release run 50702997763) while
+    /// local Xcode 27.3 builds passed. A named helper gives the type checker one
+    /// concrete signature instead of inferring the whole async closure inline.
+    /// It stays view-private rather than moving to `TOSPlayerViewModel` because
+    /// W18 file ownership for this fix is limited to this file; behavior is
+    /// unchanged: VideoStateStore lookup, >1 s guard, 20 × 250 ms readiness
+    /// poll, then `seekTo`.
+    @MainActor private func restoreSavedPosition(vm: TOSPlayerViewModel) async {
+        guard let saved = await VideoStateStore.shared.state(for: vm.videoId)?.position, saved > 1 else { return }
+        // Poll briefly for player readiness before seeking.
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard vm.isReady else { continue }
+            vm.seekTo(saved)
+            return
+        }
     }
 
     /// Transferred from PlayerView+PickerOverlays.speedPickerOverlay — same source of
