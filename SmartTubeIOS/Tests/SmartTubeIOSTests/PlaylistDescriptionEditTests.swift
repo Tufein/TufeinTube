@@ -15,13 +15,13 @@ import Testing
 // Interception follows the BodyCapturingURLProtocol pattern: the suite is
 // serialized because capture state is static.
 //
-// V3 re-verification (2026-12-20): playlist privacy-after-create and cover
-// edit remain blocked — YouTube.js `PlaylistManager` has no privacy action
-// (privacy only on create; the Music edit-header privacy dropdown carries
-// server-provided `onSelectCommand` endpoints) and no set-thumbnail
-// endpoint exists in any checked public source. Precise unblock captures
-// are specified in `InnerTubeAPI+Playlists.swift` (Playlist editing MARK);
-// there is intentionally no privacy/cover request test here yet.
+// W18 (2026-12-21): playlist privacy-after-create is now implemented from
+// the verified `ACTION_SET_PLAYLIST_PRIVACY` + `playlistPrivacy` shape
+// (ytmusicapi/limusic/youtui) and covered in `PlaylistPrivacyEditTests.swift`.
+// Cover edit stays blocked: limusic `playlist_set_cover` shows it is
+// upload-based (resumable image upload, then `ACTION_SET_CUSTOM_THUMBNAIL`),
+// and no non-upload set-cover endpoint exists. Unblock specs live in
+// `InnerTubeAPI+Playlists.swift` (Playlist editing MARK).
 
 private final class PlaylistEditCaptureURLProtocol: URLProtocol, @unchecked Sendable {
 

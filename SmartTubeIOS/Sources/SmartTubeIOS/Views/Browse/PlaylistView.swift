@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import SmartTubeIOSCore
 import SwiftUI
 
@@ -158,7 +159,7 @@ enum PlaylistShufflePlay {
 // Shows the videos inside a user playlist.
 // Mirrors the Android `PlaylistFragment`.
 
-public struct PlaylistView: View {
+public struct PlaylistView: View {  // swiftlint:disable:this type_body_length
     public let playlistId: String
     @State private var playlistTitle: String
 
@@ -180,11 +181,18 @@ public struct PlaylistView: View {
     @State private var channelDestination: ChannelDestination?
     @State private var showRenameAlert = false
     @State private var renameText = ""
-    @State private var showEditDescriptionSheet = false
+    @State private var activeManageSheet: ManageSheet?
     @State private var descriptionText = ""
     /// Optimistic description shown while a save is in flight (and retained after
     /// success until the next server fetch); cleared on failure to roll back.
     @State private var optimisticDescription: String?
+    /// Current visibility, read lazily when the privacy sheet opens and updated
+    /// optimistically on save (rolled back if the edit is refused).
+    @State private var playlistPrivacy: PlaylistPrivacy?
+    @State private var privacySelection: PlaylistPrivacy?
+    @State private var isLoadingPrivacy = false
+    @State private var isSavingPrivacy = false
+    @State private var privacyLoadFailed = false
     @State private var showDeleteConfirm = false
     @State private var isManagingPlaylist = false
     @State private var manageErrorMessage: String?
@@ -200,6 +208,14 @@ public struct PlaylistView: View {
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
     #endif
+
+    /// One sheet at a time from the manage menu: description editor or the
+    /// privacy picker (a second `.sheet` modifier on the same view is avoided).
+    private enum ManageSheet: String, Identifiable {
+        case description
+        case privacy
+        var id: String { rawValue }
+    }
 
     public init(playlistId: String, playlistTitle: String, api: InnerTubeAPI) {
         self.playlistId = playlistId
@@ -453,8 +469,13 @@ public struct PlaylistView: View {
         } message: {
             Text(cloneErrorMessage ?? "")
         }
-        .sheet(isPresented: $showEditDescriptionSheet) {
-            editDescriptionSheet
+        .sheet(item: $activeManageSheet) { sheet in
+            switch sheet {
+            case .description:
+                editDescriptionSheet
+            case .privacy:
+                privacySheet
+            }
         }
     }
 
@@ -651,6 +672,15 @@ public struct PlaylistView: View {
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                    }
+                    if canManagePlaylist, let playlistPrivacy {
+                        Label(playlistPrivacy.title, systemImage: AppSymbol.handRaised)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            // Integrator: centralize this literal in `AccessibilityID.Playlist`.
+                            // swiftlint:disable:next raw_accessibility_identifier
+                            .accessibilityIdentifier("playlistView.privacyLabel")
                     }
                 }
                 Spacer(minLength: 0)
@@ -873,10 +903,19 @@ public struct PlaylistView: View {
             }
             Button {
                 descriptionText = displayDescription ?? ""
-                showEditDescriptionSheet = true
+                activeManageSheet = .description
             } label: {
                 Label("Edit Description", systemImage: "text.alignleft")
                     .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionButton)
+            }
+            Button {
+                privacySelection = playlistPrivacy
+                activeManageSheet = .privacy
+            } label: {
+                Label("Privacy", systemImage: AppSymbol.handRaised)
+                    // Integrator: centralize this literal in `AccessibilityID.Playlist`.
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("playlistView.editPrivacyButton")
             }
             #if !os(tvOS) && ENABLE_DOWNLOADS
             Button {
@@ -938,7 +977,7 @@ public struct PlaylistView: View {
             #endif
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { showEditDescriptionSheet = false }
+                Button("Cancel", role: .cancel) { activeManageSheet = nil }
                     .accessibilityIdentifier(AccessibilityID.Playlist.editDescriptionCancelButton)
                 Button("Save") { saveDescription() }
                     .disabled(isManagingPlaylist)
@@ -956,7 +995,7 @@ public struct PlaylistView: View {
         let trimmed = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
         let previousOptimistic = optimisticDescription
         optimisticDescription = trimmed
-        showEditDescriptionSheet = false
+        activeManageSheet = nil
         isManagingPlaylist = true
         Task {
             defer { isManagingPlaylist = false }
@@ -964,6 +1003,96 @@ public struct PlaylistView: View {
                 try await api.setPlaylistDescription(playlistId: playlistId, description: trimmed)
             } catch {
                 optimisticDescription = previousOptimistic
+                manageErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// W18: visibility picker. The current value is fetched lazily (the edit
+    /// header is not part of `PlaylistDetails`); choosing a value and saving is
+    /// optimistic in the header, with rollback on refusal.
+    private var privacySheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Playlist Privacy")
+                .font(DesignTokens.Typography.headline)
+            if isLoadingPrivacy {
+                ProgressView("Reading current privacy…")
+                    .frame(maxWidth: .infinity)
+            } else {
+                ForEach(PlaylistPrivacy.allCases) { option in
+                    Button {
+                        privacySelection = option
+                    } label: {
+                        HStack {
+                            Text(option.title)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if privacySelection == option {
+                                Image(systemName: AppSymbol.checkmark)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    .accessibilityAddTraits(privacySelection == option ? .isSelected : [])
+                }
+                if privacyLoadFailed {
+                    Text("Couldn't read the current privacy. Choosing one still applies it.")
+                        .font(DesignTokens.Typography.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { activeManageSheet = nil }
+                    // Integrator: centralize this literal in `AccessibilityID.Playlist`.
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("playlistView.privacyCancelButton")
+                Button("Save") { savePrivacy() }
+                    .disabled(privacySelection == nil || isLoadingPrivacy || isSavingPrivacy)
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("playlistView.privacySaveButton")
+            }
+        }
+        .padding()
+        #if os(iOS) || os(macOS)
+        .presentationDetents([.medium])
+        #endif
+        .task { await loadPrivacy() }
+    }
+
+    private func loadPrivacy() async {
+        if let playlistPrivacy {
+            privacySelection = playlistPrivacy
+            return
+        }
+        guard !isLoadingPrivacy else { return }
+        isLoadingPrivacy = true
+        privacyLoadFailed = false
+        defer { isLoadingPrivacy = false }
+        do {
+            if let fetched = try await api.fetchPlaylistPrivacy(playlistId: playlistId) {
+                playlistPrivacy = fetched
+                privacySelection = fetched
+            }
+        } catch {
+            privacyLoadFailed = true
+        }
+    }
+
+    private func savePrivacy() {
+        guard canManagePlaylist, !isSavingPrivacy, let next = privacySelection else { return }
+        let previous = playlistPrivacy
+        playlistPrivacy = next
+        activeManageSheet = nil
+        isSavingPrivacy = true
+        Task {
+            defer { isSavingPrivacy = false }
+            do {
+                try await api.setPlaylistPrivacy(playlistId: playlistId, privacy: next)
+            } catch {
+                playlistPrivacy = previous
                 manageErrorMessage = error.localizedDescription
             }
         }

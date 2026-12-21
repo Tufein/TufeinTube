@@ -5,6 +5,27 @@ private let tubeLog = Logger(subsystem: appSubsystem, category: "InnerTube")
 
 // MARK: - Playlist endpoints
 
+/// Who can see a playlist. Raw values are YouTube's own vocabulary, sent
+/// verbatim as `playlistPrivacy` in `ACTION_SET_PLAYLIST_PRIVACY`
+/// (`browse/edit_playlist`).
+public enum PlaylistPrivacy: String, CaseIterable, Identifiable, Sendable {
+    case publicAccess = "PUBLIC"
+    case unlisted = "UNLISTED"
+    case privateAccess = "PRIVATE"
+
+    public var id: String { rawValue }
+
+    /// English label for UI. The string catalog is frozen this wave, so
+    /// views render it verbatim instead of as a localizable key.
+    public var title: String {
+        switch self {
+        case .publicAccess: return "Public"
+        case .unlisted: return "Unlisted"
+        case .privateAccess: return "Private"
+        }
+    }
+}
+
 extension InnerTubeAPI {
 
     // MARK: - Testing hook
@@ -17,6 +38,11 @@ extension InnerTubeAPI {
     /// Internal accessor so unit tests can exercise the playlist header parser without a live network.
     func parsePlaylistDetailsForTesting(_ json: [String: Any]) -> PlaylistDetails? {
         parsePlaylistDetails(from: json)
+    }
+
+    /// Internal accessor so unit tests can exercise the privacy parser without a live network.
+    func parsePlaylistPrivacyForTesting(_ json: [String: Any]) -> PlaylistPrivacy? {
+        parsePlaylistPrivacy(from: json)
     }
 
     // MARK: - Public endpoints
@@ -232,59 +258,29 @@ extension InnerTubeAPI {
 
     // MARK: Playlist editing
     //
-    // Verified send shapes (public source evidence, fetched 2026-12-19):
+    // Verified send shapes (public source evidence, swept again 2026-12-21):
     // - Description: YouTube.js `PlaylistManager.setDescription` sends
     //   `browse/edit_playlist` with `ACTION_SET_PLAYLIST_DESCRIPTION` +
     //   `playlistDescription` (see `setPlaylistDescription` below).
-    // - Privacy after creation: NO constructible static action found. YouTube.js
-    //   only sends `privacyStatus` on `playlist/create`; the Music playlist-edit
-    //   header carries privacy as a server-provided dropdown whose options embed
-    //   their own `onTap` navigation endpoints. Unblock: capture one real
-    //   privacy-dropdown `onTap` payload for an owned playlist (network capture
-    //   of the YouTube web/Music edit flow) and pin its endpoint+params.
-    //   V3 re-verification (2026-12-20, pin-privacy-verify): unchanged.
-    //   YouTube.js `PlaylistManager` sends exactly five `playlistEditEndpoint`
-    //   actions — `ACTION_ADD_VIDEO`, `ACTION_REMOVE_VIDEO`,
-    //   `ACTION_MOVE_VIDEO_AFTER`, `ACTION_SET_PLAYLIST_NAME`,
-    //   `ACTION_SET_PLAYLIST_DESCRIPTION` (no privacy action exists in its
-    //   `ACTION_*` vocabulary) — and `privacyStatus` only in `create()`.
-    //   The sole privacy-edit surface in that codebase is server-provided:
-    //   `MusicPlaylistEditHeader.privacyDropdown` → `Dropdown.entries` →
-    //   `DropdownItem.endpoint` (`onSelectCommand` NavigationEndpoint), and
-    //   the create-dialog `DropdownView` options carry `onTap` endpoints +
-    //   `privacyStatusValue`. Neither yields static
-    //   `{playlistId, privacyStatus}` params. LibreTube/Piped edits send
-    //   `EditPlaylistBody{playlistId, videoId, videoIds, newName,
-    //   description, index}` (rename/description only, no privacy field);
-    //   NewPipeExtractor implements no playlist edit at all (read-only
-    //   `browse`); FreeTube contains no `privacyStatus` anywhere.
-    //   Unblock capture, precisely: signed-in, for an OWNED playlist, in
-    //   the client context that actually exposes the edit header (WEB or
-    //   Music — note our authenticated transport is TVHTML5 and WEB
-    //   rejects Bearer tokens, so the context is part of the capture):
-    //   (1) the full `musicPlaylistEditHeaderRenderer.privacyDropdown`
-    //   JSON (every `entries[].onSelectCommand` object verbatim, plus
-    //   `isSelected`/`label` per PUBLIC/PRIVATE/UNLISTED entry and where
-    //   the current privacy is exposed, since `parsePlaylistDetails`
-    //   carries no privacy field today); (2) the outbound request made
-    //   when toggling visibility in YouTube web/Music playlist settings —
-    //   endpoint path + body, and whether an `onSelectCommand` replays
-    //   verbatim (like a comment action token) or needs `playlistId`
-    //   substituted into its params; (3) the response/status shape.
-    // - Cover/thumbnail: NO set-thumbnail action found in YouTube.js, yt-dlp's
-    //   YouTube extractor, or NewPipeExtractor. Unblock: capture the web/Studio
-    //   playlist-cover flow for an owned playlist, including any upload step
-    //   (the cover may be server-derived from the first videos, in which case
-    //   there is nothing to send).
-    //   V3 re-verification (2026-12-20): still none — YouTube.js has no
-    //   thumbnail-setting endpoint class (`PlaylistCustomThumbnail` is a
-    //   read-only parse of an existing custom cover; the derived cover is
-    //   `PlaylistVideoThumbnail` from the playlist's videos), and
-    //   NewPipeExtractor/LibreTube/FreeTube expose no cover edit. Treat
-    //   cover edit as upload-based until a capture proves otherwise:
-    //   unblock = network capture of the web/Studio cover-change flow for
-    //   an owned playlist including any resumable-upload init/PUT step and
-    //   the final set-cover call's endpoint+params.
+    // - Privacy: `browse/edit_playlist` with `ACTION_SET_PLAYLIST_PRIVACY` +
+    //   `playlistPrivacy` ∈ PUBLIC/UNLISTED/PRIVATE. Independent sources:
+    //   ytmusicapi `PlaylistsMixin.edit_playlist` (ytmusicapi/mixins/
+    //   playlists.py), limusic `playlist_edit_details` (crates/innertube/src/
+    //   endpoints.rs) and youtui `EditPlaylistQuery` (ytmapi-rs/src/query/
+    //   playlist/edit.rs). The current value is the edit header's `privacy`
+    //   field (`musicPlaylistEditHeaderRenderer.privacy`, also
+    //   `playlistHeaderRenderer.privacy`; YouTube.js `MusicPlaylistEditHeader`
+    //   and `PlaylistHeader`, ytmusicapi `get_playlist`). Implemented as
+    //   `setPlaylistPrivacy`/`fetchPlaylistPrivacy` below. This supersedes the
+    //   V3 "no static action" finding: V3 checked YouTube.js' PlaylistManager,
+    //   whose five-action vocabulary omits privacy; the YT-Music client
+    //   libraries carry the action.
+    // - Cover/thumbnail: still blocked, upload-based. limusic
+    //   `playlist_set_cover` (crates/innertube/src/endpoints.rs) shows a
+    //   resumable image upload followed by `ACTION_SET_CUSTOM_THUMBNAIL`
+    //   (`addedCustomThumbnail.playlistScottyEncryptedBlobId`); no non-upload
+    //   set-cover endpoint exists. Unblock = image-upload transport + the
+    //   exact `imageKey` from a real capture.
 
     /// Creates a private playlist, optionally seeded with videos, and returns its id.
     /// Requires authentication. Request shape mirrors YouTube.js CreatePlaylistServiceEndpoint:
@@ -350,6 +346,41 @@ extension InnerTubeAPI {
         tubeLog.notice("setPlaylistDescription playlistId=\(playlistId, privacy: .public)")
     }
 
+    /// Sets a user playlist's visibility (requires authentication).
+    /// Uses `browse/edit_playlist` with `ACTION_SET_PLAYLIST_PRIVACY` +
+    /// `playlistPrivacy` (ytmusicapi `PlaylistsMixin.edit_playlist`, limusic
+    /// `playlist_edit_details`, youtui `EditPlaylistQuery`). Same
+    /// client/context/headers as rename/description.
+    public func setPlaylistPrivacy(playlistId: String, privacy: PlaylistPrivacy) async throws {
+        var body = makeBody(client: tvClientContext)
+        body["playlistId"] = playlistId
+        body["actions"] = [
+            [
+                "action": "ACTION_SET_PLAYLIST_PRIVACY",
+                "playlistPrivacy": privacy.rawValue,
+            ]
+        ]
+        _ = try await postTV(endpoint: "browse/edit_playlist", body: body)
+        tubeLog.notice(
+            "setPlaylistPrivacy playlistId=\(playlistId, privacy: .public) privacy=\(privacy.rawValue, privacy: .public)"
+        )
+    }
+
+    /// Reads a playlist's current visibility from its edit header
+    /// (`musicPlaylistEditHeaderRenderer.privacy` or
+    /// `playlistHeaderRenderer.privacy`; see `parsePlaylistPrivacy`).
+    /// Returns nil when the header carries no known privacy value.
+    public func fetchPlaylistPrivacy(playlistId: String) async throws -> PlaylistPrivacy? {
+        var body = makeBody(client: tvClientContext)
+        body["browseId"] = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
+        let data = try await postTV(endpoint: "browse", body: body)
+        let privacy = parsePlaylistPrivacy(from: data)
+        tubeLog.notice(
+            "fetchPlaylistPrivacy playlistId=\(playlistId, privacy: .public) → \(privacy?.rawValue ?? "nil", privacy: .public)"
+        )
+        return privacy
+    }
+
     /// Moves a playlist entry directly after another entry (requires authentication).
     /// Uses `browse/edit_playlist` with `ACTION_MOVE_VIDEO_AFTER`:
     /// `setVideoId` is the entry to move, `movedSetVideoIdPredecessor` is the entry
@@ -371,6 +402,47 @@ extension InnerTubeAPI {
     }
 
     // MARK: - Private playlist parser
+
+    /// Extracts a playlist's visibility from a `/browse` response. YouTube
+    /// exposes it on the edit header: `musicPlaylistEditHeaderRenderer.privacy`
+    /// (ytmusicapi `get_playlist`) or `playlistHeaderRenderer.privacy`
+    /// (YouTube.js `PlaylistHeader`). Only known YouTube values are accepted;
+    /// any other `privacy`-named field elsewhere in the tree is ignored because
+    /// the walk only reads those two header renderers.
+    func parsePlaylistPrivacy(from json: [String: Any]) -> PlaylistPrivacy? {
+        let headerKeys = [
+            "musicPlaylistEditHeaderRenderer", "playlistHeaderRenderer", "playlistHeaderViewModel",
+        ]
+        func privacyValue(_ header: [String: Any]) -> PlaylistPrivacy? {
+            for key in ["privacy", "privacyStatus"] {
+                if let raw = header[key] as? String,
+                    let value = PlaylistPrivacy(rawValue: raw.uppercased())
+                {
+                    return value
+                }
+            }
+            return nil
+        }
+        func walk(_ obj: Any, depth: Int) -> PlaylistPrivacy? {
+            guard depth < 16 else { return nil }
+            if let dict = obj as? [String: Any] {
+                for key in headerKeys {
+                    if let header = dict[key] as? [String: Any], let value = privacyValue(header) {
+                        return value
+                    }
+                }
+                for value in dict.values {
+                    if let found = walk(value, depth: depth + 1) { return found }
+                }
+            } else if let array = obj as? [Any] {
+                for item in array {
+                    if let found = walk(item, depth: depth + 1) { return found }
+                }
+            }
+            return nil
+        }
+        return walk(json, depth: 0)
+    }
 
     /// Parses a WEB/TV playlist renderer (`playlistRenderer`, `gridPlaylistRenderer`,
     /// `compactPlaylistRenderer`) into a `PlaylistInfo`.

@@ -202,6 +202,23 @@ extension InnerTubeAPI {
     // the `actionResults[0].status` answer shape. Until then `pinToken`/
     // `unpinToken` are capture-only (see `parseCommentActionTokens`) and
     // `CommentWriteAPI` deliberately has no pin method.
+    //
+    // W18 re-verification (2026-12-21, pin-privacy-reverify, fresh sweep):
+    // still no public pin/unpin send shape. youtubei.js `CommentView` is
+    // unchanged (no pin method, no comment-menu parse; `is_pinned` reads
+    // `pinnedText`), `PeformCommentActionParams` still has no pin field
+    // (type/comment_id/video_id/unk_num/channel_id/translate_comment_params
+    // only), and no public code calls `encodeCommentActionParams` with a pin
+    // type. NewPipeExtractor still reads `pinnedCommentBadge`/`pinnedText`;
+    // LibreTube `Comment.pinned` is a read flag; yt-dlp reads
+    // `pinnedCommentBadge`/`pinnedText`; FreeTube only displays
+    // `comment.isPinned`; Invidious only emits `isPinned`; SmartTube
+    // (Android) pinning is sidebar pinning, not comments. Our probes already
+    // scan every menu surface we receive for Pin/Unpin-labelled items and
+    // for `pinCommand`/`pinCommentEndpoint` values, so no known public
+    // payload field is being missed. The capture must also state which field
+    // carries the token: our parser reads `action`/`actions` (the verified
+    // delete shape); a `params`-carried pin token would need a new branch.
 
     /// Deletes an own comment by replaying its captured action token.
     /// A 404 means the comment is already gone, which is the goal state
@@ -1314,7 +1331,8 @@ private struct CommentActionTokens {
 /// to stay inside this task's file ownership; fold into that protocol when
 /// the integrator next touches it. Pin is deliberately absent: no verified
 /// public endpoint shape for it was found (W10 research, re-verified V3
-/// 2026-12-20 against youtubei.js/NewPipeExtractor/LibreTube — see the
+/// 2026-12-20 and W18 2026-12-21 against youtubei.js/NewPipeExtractor/
+/// LibreTube/yt-dlp/FreeTube/Invidious/SmartTube — see the
 /// Comment writes MARK above for the exact capture that would unblock a
 /// `pinComment(actionToken:)` method mirroring `deleteComment`).
 /// Translate (W17) is present because its send shape IS verified —
