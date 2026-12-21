@@ -6698,25 +6698,25 @@
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto"
+            "value": "Automaattinen"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto"
+            "value": "Automaticky"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto"
+            "value": "Automatikus"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto"
+            "value": "Automat"
           }
         },
         "el": {
@@ -16077,7 +16077,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filler Tangent"
+            "value": "Utfyllnad/sidospår"
           }
         },
         "fi": {
@@ -18927,7 +18927,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "In-App Mini Player"
+            "value": "Alkalmazáson belüli mini lejátszó"
           }
         },
         "ro": {
@@ -19377,7 +19377,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Intro/Recap"
+            "value": "Bevezető/összefoglaló"
           }
         },
         "ro": {
@@ -21302,7 +21302,7 @@
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loop Video"
+            "value": "Toista video"
           }
         },
         "cs": {
@@ -26370,7 +26370,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro/Credits"
+            "value": "Outro/eftertexter"
           }
         },
         "fi": {
@@ -26400,7 +26400,7 @@
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro/Credits"
+            "value": "Τέλος/Συντελεστές"
           }
         }
       }
@@ -27421,13 +27421,13 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Play Next"
+            "value": "Přehrát další"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Play Next"
+            "value": "Következő lejátszása"
           }
         },
         "ro": {
@@ -31303,7 +31303,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reset"
+            "value": "Visszaállítás"
           }
         },
         "ro": {
@@ -31899,7 +31899,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "RSS Feed URL"
+            "value": "RSS-hírcsatorna URL"
           }
         },
         "ro": {
@@ -36387,7 +36387,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shuffle Queue"
+            "value": "Sor megkeverése"
           }
         },
         "ro": {
@@ -38639,7 +38639,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sleep Timer"
+            "value": "Temporizator de somn"
           }
         },
         "el": {
@@ -44277,7 +44277,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video Fit"
+            "value": "Розмір відео"
           }
         },
         "pl": {
@@ -44289,31 +44289,31 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video Fit"
+            "value": "Videopassning"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video Fit"
+            "value": "Videon sovitus"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video Fit"
+            "value": "Přizpůsobení videa"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video Fit"
+            "value": "Videó illesztése"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video Fit"
+            "value": "Potrivire video"
           }
         },
         "el": {
@@ -48015,7 +48015,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haptics"
+            "value": "Haptik"
           }
         },
         "fi": {
@@ -48033,7 +48033,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haptics"
+            "value": "Rezgés"
           }
         },
         "ro": {
@@ -66794,7 +66794,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Replay Onboarding"
+            "value": "Visa introduktionen igen"
           }
         },
         "fi": {
@@ -70824,25 +70824,25 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analytics"
+            "value": "Analys"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analytics"
+            "value": "Analytiikka"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analytics"
+            "value": "Analytika"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analytics"
+            "value": "Analitika"
           }
         },
         "ro": {
@@ -70854,7 +70854,7 @@
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analytics"
+            "value": "Ανάλυση"
           }
         }
       }
@@ -72404,7 +72404,7 @@
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "TufeinTube Diagnostics"
+            "value": "Διαγνωστικά TufeinTube"
           }
         }
       }
@@ -75153,7 +75153,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Edge Swipe Zone"
+            "value": "Зона свайпу від краю"
           }
         },
         "pl": {
@@ -75165,7 +75165,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Edge Swipe Zone"
+            "value": "Svepzon vid skärmkanten"
           }
         },
         "fi": {
@@ -75183,7 +75183,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Edge Swipe Zone"
+            "value": "Élcsúsztatási zóna"
           }
         },
         "ro": {
@@ -76579,7 +76579,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haptics Strength"
+            "value": "Rezgés erőssége"
           }
         },
         "ro": {
@@ -76871,7 +76871,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Medium"
+            "value": "Medel"
           }
         },
         "fi": {
@@ -79983,7 +79983,7 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide Shorts Row"
+            "value": "Skrýt řádek Shorts"
           }
         },
         "hu": {
@@ -81378,7 +81378,7 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teal"
+            "value": "Modrozelená"
           }
         },
         "hu": {
@@ -81390,7 +81390,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teal"
+            "value": "Turcoaz"
           }
         },
         "el": {
@@ -83226,7 +83226,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sleep Timer Fade-Out"
+            "value": "Insomningstimer med uttoning"
           }
         },
         "fi": {
@@ -83256,7 +83256,7 @@
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sleep Timer Fade-Out"
+            "value": "Εξασθένιση χρονοδιακόπτη ύπνου"
           }
         }
       }
@@ -85396,7 +85396,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bar"
+            "value": "Balk"
           }
         },
         "fi": {
@@ -85408,7 +85408,7 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bar"
+            "value": "Pruh"
           }
         },
         "hu": {
@@ -85569,7 +85569,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pill"
+            "value": "Kapszula"
           }
         },
         "ro": {
@@ -97786,7 +97786,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fit"
+            "value": "Вписати"
           }
         },
         "pl": {
@@ -97798,7 +97798,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fit"
+            "value": "Anpassa"
           }
         },
         "fi": {
@@ -97810,25 +97810,25 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fit"
+            "value": "Přizpůsobit"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fit"
+            "value": "Illesztés"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fit"
+            "value": "Potriviți"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fit"
+            "value": "Προσαρμογή"
           }
         }
       }
@@ -106651,7 +106651,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "RSS Feed"
+            "value": "RSS-hírcsatorna"
           }
         },
         "ro": {
@@ -130815,7 +130815,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Memory Footprint"
+            "value": "Minnesanvändning"
           }
         },
         "fi": {
@@ -143700,7 +143700,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loop Short"
+            "value": "Short ismétlése"
           }
         },
         "ro": {
@@ -144165,7 +144165,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "On"
+            "value": "Be"
           }
         },
         "ro": {
@@ -153164,7 +153164,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buffering"
+            "value": "Se încarcă"
           }
         },
         "el": {
@@ -153295,19 +153295,19 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cued"
+            "value": "Köad"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cued"
+            "value": "Jonossa"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cued"
+            "value": "Ve frontě"
           }
         },
         "hu": {
@@ -160261,7 +160261,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin"
+            "value": "Закріпити"
           }
         },
         "pl": {
@@ -160273,31 +160273,31 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin"
+            "value": "Fäst"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin"
+            "value": "Kiinnitä"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin"
+            "value": "Připnout"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin"
+            "value": "Rögzítés"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin"
+            "value": "Fixați"
           }
         },
         "el": {
@@ -163546,13 +163546,13 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clear Played"
+            "value": "Lejátszottak törlése"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clear Played"
+            "value": "Șterge redatele"
           }
         },
         "el": {
@@ -166809,7 +166809,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frame Rate"
+            "value": "Rată de cadre"
           }
         },
         "el": {
@@ -192997,7 +192997,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Top Bar"
+            "value": "Övre fältet"
           }
         },
         "fi": {
@@ -193027,7 +193027,7 @@
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Top Bar"
+            "value": "Επάνω γραμμή"
           }
         }
       }
@@ -197195,7 +197195,7 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Video Fit: %@"
+            "value": "Přizpůsobení videa: %@"
           }
         },
         "hu": {
@@ -200932,7 +200932,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trending"
+            "value": "Tendințe"
           }
         },
         "el": {
@@ -203877,7 +203877,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import"
+            "value": "Importă"
           }
         },
         "el": {
@@ -204032,7 +204032,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export OPML"
+            "value": "Exportă OPML"
           }
         },
         "el": {
@@ -204175,7 +204175,7 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export CSV"
+            "value": "Exportovat CSV"
           }
         },
         "hu": {
@@ -215491,7 +215491,7 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export .srt"
+            "value": "Exportovat .srt"
           }
         },
         "hu": {
@@ -215503,7 +215503,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export .srt"
+            "value": "Exportă .srt"
           }
         },
         "el": {
@@ -219379,7 +219379,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import Playlist"
+            "value": "Importă lista de redare"
           }
         },
         "el": {
@@ -221860,7 +221860,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import %lld Video%@"
+            "value": "Importă %lld videoclip%@"
           }
         },
         "el": {
@@ -222533,7 +222533,7 @@
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cellular Quality Cap"
+            "value": "Mobiiliverkon laatukatto"
           }
         },
         "fr": {
@@ -222557,7 +222557,7 @@
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cellular Quality Cap"
+            "value": "Mobilhálózati minőségkorlát"
           }
         },
         "id": {
@@ -222599,7 +222599,7 @@
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cellular Quality Cap"
+            "value": "Limită de calitate pe rețea mobilă"
           }
         },
         "ru": {
@@ -222617,7 +222617,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cellular Quality Cap"
+            "value": "Kvalitetstak för mobildata"
           }
         },
         "tr": {
@@ -222629,7 +222629,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cellular Quality Cap"
+            "value": "Обмеження якості мобільного зв'язку"
           }
         },
         "zh-Hans": {
@@ -222784,7 +222784,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clone Playlist"
+            "value": "Клонувати список відтворення"
           }
         },
         "zh-Hans": {
@@ -222939,7 +222939,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cloning playlist…"
+            "value": "Клонування списку відтворення…"
           }
         },
         "zh-Hans": {
@@ -223094,7 +223094,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codec Preference"
+            "value": "Перевага кодеку"
           }
         },
         "zh-Hans": {
@@ -223249,7 +223249,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Edit Description"
+            "value": "Редагувати опис"
           }
         },
         "zh-Hans": {
@@ -223404,7 +223404,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playlist Description"
+            "value": "Опис списку відтворення"
           }
         },
         "zh-Hans": {
@@ -223559,7 +223559,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shuffle play"
+            "value": "Перемішати відтворення"
           }
         },
         "zh-Hans": {
@@ -223714,7 +223714,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transcript language"
+            "value": "Мова стенограми"
           }
         },
         "zh-Hans": {
@@ -223869,7 +223869,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't Cast This Video"
+            "value": "Не вдалося транслювати це відео"
           }
         },
         "zh-Hans": {
