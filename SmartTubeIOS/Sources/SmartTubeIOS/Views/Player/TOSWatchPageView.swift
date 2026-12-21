@@ -1057,6 +1057,9 @@ private extension TOSWatchPageView {
             // controller (both gated on sign-in + the server token, matching
             // `Comment.canEdit`/`canDelete`). Pin stays unwired: no verified
             // endpoint shape (W10), so its menu item remains disabled.
+            // W18: Translate/Show original rides the same controller inside
+            // the row, gated exactly like the player overlays (translate
+            // transport + per-comment state), not on sign-in.
             CommentRowView(
                 comment: comment,
                 onToggleLike: authService.isSignedIn
@@ -1069,7 +1072,9 @@ private extension TOSWatchPageView {
                     : nil,
                 onDeleteComment: authService.isSignedIn && comment.canDelete
                     ? { deleteComment(comment, vm: vm) }
-                    : nil
+                    : nil,
+                commentsController: vm.comments,
+                videoId: vm.videoId
             )
             if authService.isSignedIn {
                 Button {
@@ -1163,7 +1168,9 @@ private extension TOSWatchPageView {
                                     : nil,
                                 onDeleteComment: authService.isSignedIn && reply.canDelete
                                     ? { deleteComment(reply, vm: vm) }
-                                    : nil
+                                    : nil,
+                                commentsController: vm.comments,
+                                videoId: vm.videoId
                             )
                             if authService.isSignedIn {
                                 Button {

@@ -124,6 +124,14 @@ struct CommentRowView: View {
     var onEditComment: (() -> Void)? = nil
     var onDeleteComment: (() -> Void)? = nil
     var onPinComment: (() -> Void)? = nil
+    /// W18: when a call site passes its comments controller + video id, the
+    /// row shows the same inline Translate / Show original controls the
+    /// comments overlay renders (W17), driven by the controller's
+    /// per-comment translation state. Nil (the default, and what the
+    /// overlay passes — it renders its own controls below the row) hides
+    /// the controls entirely, so existing surfaces render exactly as before.
+    var commentsController: CommentsController?
+    var videoId: String?
     // swiftlint:enable implicit_optional_initialization
 
     var body: some View {
@@ -188,6 +196,7 @@ struct CommentRowView: View {
                 Text(timestampLinkedAttributedString(comment.text))
                     .font(DesignTokens.Typography.callout)
                 likeRow
+                translationRow
             }
         }
     }
@@ -302,6 +311,97 @@ struct CommentRowView: View {
             Image(systemName: "hand.thumbsdown.fill")
                 .font(DesignTokens.Typography.caption2)
                 .foregroundStyle(Color.accentColor)
+        }
+    }
+
+    // MARK: Comment translation (W18)
+    //
+    // Same affordance the comments overlay renders below each row (W17):
+    // the row's own text column already sits after the avatar, so no extra
+    // leading padding is needed here (the overlay pads by 46pt because it
+    // renders outside the row). Gated by the controller: a translate
+    // transport must exist and the comment must have text — there is no
+    // server token to gate on (youtubei.js builds type 22 locally).
+
+    /// Which translate affordance a row shows for one comment.
+    enum TranslationRowMode: Equatable {
+        case hidden
+        case translating
+        case showOriginal
+        case translate(failed: Bool)
+    }
+
+    /// Mirrors the overlay's branching exactly: the controls exist only
+    /// when the comment can be translated or a translation is showing;
+    /// in-flight wins over showing, showing wins over a fresh translate.
+    static func translationRowMode(
+        canTranslate: Bool,
+        isTranslating: Bool,
+        isShowingTranslation: Bool,
+        hasFailed: Bool
+    ) -> TranslationRowMode {
+        guard canTranslate || isShowingTranslation else { return .hidden }
+        if isTranslating { return .translating }
+        if isShowingTranslation { return .showOriginal }
+        return .translate(failed: hasFailed)
+    }
+
+    /// `en`/`nl`/… from the device locale, for the type-22 action.
+    private var translateTargetLanguage: String {
+        Locale.current.language.languageCode?.identifier ?? "en"
+    }
+
+    @ViewBuilder private var translationRow: some View {
+        if let commentsController, let videoId {
+            switch Self.translationRowMode(
+                canTranslate: commentsController.canTranslate(comment),
+                isTranslating: commentsController.isTranslatingComment(comment.id),
+                isShowingTranslation: commentsController.isShowingTranslation(comment.id),
+                hasFailed: commentsController.hasTranslateFailed(comment.id)
+            ) {
+            case .hidden:
+                EmptyView()
+            case .translating:
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(Text("Translating comment"))
+                    Text("Translating…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            case .showOriginal:
+                Button("Show original") {
+                    commentsController.toggleTranslationDisplay(for: comment)
+                }
+                .font(.caption)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(AccessibilityID.Comments.showOriginalButton(comment.id))
+            case .translate(let failed):
+                HStack(spacing: 8) {
+                    Button("Translate") {
+                        translateComment(commentsController, videoId: videoId)
+                    }
+                    .font(.caption)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(AccessibilityID.Comments.translateButton(comment.id))
+                    if failed {
+                        Text("Couldn't translate")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sends the type-22 translate through the controller; the row
+    /// re-renders from controller state (translated swap on success,
+    /// original + failure label on failure — no alert needed).
+    private func translateComment(_ controller: CommentsController, videoId: String) {
+        Task {
+            _ = await controller.translateComment(
+                for: comment, videoId: videoId, targetLanguage: translateTargetLanguage)
         }
     }
 
