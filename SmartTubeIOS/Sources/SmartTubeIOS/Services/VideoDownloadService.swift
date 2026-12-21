@@ -153,6 +153,11 @@ public final class VideoDownloadService {
         /// keeps today's behaviour and re-downloads even when an entry
         /// already exists.
         var skipIfAlreadyDownloaded = false
+        /// W18: chapter markers known by the caller (the player's parsed
+        /// chapters), embedded into the DownloadStore copy in the same
+        /// passthrough rewrite as metadata/subtitles. Empty for card
+        /// downloads, which have no chapter context.
+        var chapters: [Chapter] = []
     }
 
     enum ItemOutcome: Sendable, Equatable {
@@ -353,7 +358,8 @@ public final class VideoDownloadService {
         mode: DownloadMode = .videoAudio,
         includeSubtitles: Bool = true,
         preferredCaptionLanguage: String? = nil,
-        preferredHeight: Int? = nil
+        preferredHeight: Int? = nil,
+        chapters: [Chapter] = []
     ) {
         // Single-video semantics are deliberately unchanged by the V4
         // archive skip: an explicit single download of an already-downloaded
@@ -368,7 +374,8 @@ public final class VideoDownloadService {
             preferredHeight: preferredHeight,
             playlistId: nil,
             playlistTitle: nil,
-            skipIfAlreadyDownloaded: false
+            skipIfAlreadyDownloaded: false,
+            chapters: chapters
         )
         enqueue(request)
     }
@@ -2696,7 +2703,8 @@ public final class VideoDownloadService {
                 .init(
                     inputURL: sourceFileURL, outputURL: outputURL, fileType: .mp4,
                     metadataItems: items, subtitleVTTURL: subtitleURL,
-                    subtitleLanguageCode: subtitle?.languageCode))
+                    subtitleLanguageCode: subtitle?.languageCode,
+                    chapters: request.chapters))
             downloadLog.notice(
                 "[download] video metadata/subtitles embedded \(video.id) artwork=\(artworkData != nil) subtitle=\(subtitle != nil)"
             )

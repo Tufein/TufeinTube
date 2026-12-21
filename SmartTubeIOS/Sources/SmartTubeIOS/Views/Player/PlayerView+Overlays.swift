@@ -652,7 +652,9 @@ extension PlayerView {
         #if !os(tvOS) && ENABLE_DOWNLOADS
         Button {
             showMoreMenu = false
-            downloadService.download(video: vm.playerInfo?.video ?? video)
+            // W18: pass the player's parsed chapters so the download copy
+            // carries a real chapter track.
+            downloadService.download(video: vm.playerInfo?.video ?? video, chapters: vm.chapters)
         } label: {
             Group {
                 if downloadService.state.isActive {
