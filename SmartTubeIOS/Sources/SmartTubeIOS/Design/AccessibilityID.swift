@@ -437,6 +437,7 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let shuffleButton = "queueManagement.shuffleButton"
 
         public static let saveAsPlaylistButton = "queueManagement.saveAsPlaylistButton"
+        public static let totalDuration = "queueManagement.totalDuration"
         public static let saveAsPlaylistTitleField = "queueManagement.saveAsPlaylistTitleField"
         public static let saveAsPlaylistConfirmButton = "queueManagement.saveAsPlaylistConfirmButton"
 
@@ -908,6 +909,9 @@ public enum AccessibilityID {  // swiftlint:disable:this type_body_length
         public static let headerCount = "playlist.header.count"
         public static let headerDescription = "playlist.header.description"
         public static let reorderButton = "playlistView.reorderButton"
+        public static let shuffleButton = "playlistView.shuffleButton"
+        public static let cloneButton = "playlistView.cloneButton"
+        public static let cloneProgress = "playlistView.cloneProgress"
         public static let reorderList = "playlistView.reorderList"
         public static let errorState = "playlistView.errorState"
         public static let errorRetryButton = "playlistView.errorRetryButton"

@@ -291,8 +291,7 @@ public struct QueueManagementView: View {
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(Text(durationSummary.accessibilityText))
-                        // swiftlint:disable:next raw_accessibility_identifier
-                        .accessibilityIdentifier("queueManagement.totalDuration")
+                        .accessibilityIdentifier(AccessibilityID.QueueManagement.totalDuration)
                 }
             }
             Spacer(minLength: DesignTokens.Spacing.sm)

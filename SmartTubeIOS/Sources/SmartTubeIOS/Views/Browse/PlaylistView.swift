@@ -687,8 +687,7 @@ public struct PlaylistView: View {
                     .buttonStyle(.bordered)
                     .disabled(isCloningPlaylist)
                     .accessibilityLabel(Text("Shuffle play", bundle: .module))
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("playlistView.shuffleButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.shuffleButton)
                 }
                 if canClonePlaylist {
                     Button {
@@ -699,8 +698,7 @@ public struct PlaylistView: View {
                     .buttonStyle(.bordered)
                     .disabled(isCloningPlaylist)
                     .accessibilityLabel(Text("Clone Playlist", bundle: .module))
-                    // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("playlistView.cloneButton")
+                    .accessibilityIdentifier(AccessibilityID.Playlist.cloneButton)
                 }
                 Spacer(minLength: 0)
             }
@@ -711,8 +709,7 @@ public struct PlaylistView: View {
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
-                // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("playlistView.cloneProgress")
+                .accessibilityIdentifier(AccessibilityID.Playlist.cloneProgress)
             }
         }
         .padding(.top, DesignTokens.Spacing.xs)
