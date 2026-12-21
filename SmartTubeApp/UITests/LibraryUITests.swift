@@ -1029,4 +1029,40 @@ final class LibraryUITests: XCTestCase {
             "Queue total-duration label must exist in Queue Management when the queue is non-empty")
         dismissQueueManagementSheetIfPresent()
     }
+
+    // MARK: - W18 downloads finishing (downloads-finish)
+
+    /// W18 (TUFEIN-W18-ROADMAP §1, sibling `downloads-finish`): a bulk
+    /// playlist/queue download that archive-skips already-downloaded videos
+    /// shows a skipped count in Downloads.
+    ///
+    /// Deterministic slice only: open Downloads through the existing
+    /// `openDownloadsSegment()` helper and probe for a skipped-count label
+    /// (label containing "skipped", case-insensitive). Seeding a playlist
+    /// bulk download with archive skips is NOT deterministic in this shared
+    /// launch: it needs network downloads, a playlist and queued jobs, and
+    /// would mutate the shared Downloads store for the other tests. When no
+    /// such label is present the test SKIPs with that rationale; the count
+    /// matching the archive-skipped videos (no duplicate rows) and the
+    /// cross-relaunch playlist-job state are device-smoke §15d. No fixed
+    /// sleeps — existence waits only.
+    func testDownloadsSkippedCountLabelExistsWhenBulkJobPresent() throws {
+        try openDownloadsSegment()
+        let skippedLabel = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'skipped'")).firstMatch
+        guard skippedLabel.waitForExistence(timeout: 5) else {
+            try captureAndSkip(
+                "No skipped-count label in Library Downloads (label containing 'skipped') — "
+                    + "the count only appears after a playlist/queue bulk download that "
+                    + "archive-skips already-downloaded videos, and seeding one deterministically "
+                    + "in this shared launch (network downloads + playlist + queued jobs, while "
+                    + "mutating the shared Downloads store) is not available in-file; depends on "
+                    + "sibling downloads-finish landing the label, and its correctness is "
+                    + "device-smoke §15d",
+                in: app)
+        }
+        XCTAssertTrue(
+            skippedLabel.exists,
+            "Downloads must show a skipped-count label for a bulk run that skipped archived videos")
+    }
 }

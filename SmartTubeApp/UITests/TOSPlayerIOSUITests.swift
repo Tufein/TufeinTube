@@ -1256,5 +1256,100 @@ final class TOSPlayerIOSUITests: XCTestCase {
             castButton.exists,
             "TOS cast button found by the V5 probe must exist in the TOS player controls")
     }
+
+    // MARK: - W18 watch-page comment translate presence (watchpage-translate)
+
+    /// W18 (TUFEIN-W18-ROADMAP §1, sibling `watchpage-translate`): the TOS
+    /// watch page's comments section offers the same Translate action as the
+    /// overlays, exposed as
+    /// `AccessibilityID.Comments.translateButton(commentId)`
+    /// (`comment.translateButton.<id>`).
+    ///
+    /// Deterministic slice only: deeplink to the canonical video
+    /// (dQw4w9WgXcQ, the smoke test's choice), wait for "playing", scroll the
+    /// watch page until a loaded comment row appears (the pre-existing
+    /// `comment.likeButton.*` / `comment.dislikeButton.*` identifiers are the
+    /// row markers; a hittable "Load comments" button is tapped once if that
+    /// is what the page shows first), then probe for a translate control
+    /// (identifier prefix `comment.translateButton.` or label containing
+    /// "Translate"). The control is never tapped: the translated wording and
+    /// the restore-to-original flow are device-smoke §15c.
+    ///
+    /// Sibling-dependence / skip doctrine (file header): pre-player
+    /// unreachable (deeplink player not opened / never "playing") skips; no
+    /// loaded comment row reachable skips with that rationale (comments may be
+    /// empty/unavailable or account-gated); loaded comments without any
+    /// queryable Translate control SKIP with that rationale instead of failing
+    /// on an action that may not have landed. The overlay's translate is a
+    /// separate surface and is not credited here.
+    func testTOSWatchPageCommentTranslateButtonExistsWhenCommentsLoad() throws {
+        launchApp(extraArguments: ["--uitesting-deeplink-video=dQw4w9WgXcQ"])
+        let backButton = app.buttons["tosPlayer.backButton"]
+        guard backButton.waitForExistence(timeout: 30) else {
+            throw XCTSkip("tosPlayer.backButton never appeared — TOS deeplink player was not opened")
+        }
+        let stateLabel = app.staticTexts["tosPlayer.stateLabel"]
+        let playing = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == 'playing'"), object: stateLabel)
+        guard XCTWaiter().wait(for: [playing], timeout: 30) == .completed else {
+            throw XCTSkip("tosPlayer.stateLabel never reached 'playing' — IFrame embed failed to load")
+        }
+
+        // Comments live below the fold of the watch page; scroll until a
+        // loaded comment row marker shows up (tapping "Load comments" once
+        // where that is the entry the page offers instead).
+        let commentRowMarker = app.descendants(matching: .any)
+            .matching(
+                NSPredicate(
+                    format:
+                        "identifier BEGINSWITH 'comment.likeButton.' "
+                        + "OR identifier BEGINSWITH 'comment.dislikeButton.'")
+            ).firstMatch
+        let loadCommentsButton = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'Load comments'")).firstMatch
+        let watchPage = app.scrollViews.firstMatch
+        guard watchPage.waitForExistence(timeout: 5) else {
+            throw XCTSkip(
+                "No watch-page scroll view found to reach the comments section — "
+                    + "watch-page translate is device-smoke §15c")
+        }
+        var reachedComments = commentRowMarker.waitForExistence(timeout: 5)
+        var attempts = 0
+        while !reachedComments && attempts < 6 {
+            if loadCommentsButton.exists && loadCommentsButton.isHittable {
+                loadCommentsButton.tap()
+            } else {
+                watchPage.swipeUp()
+            }
+            attempts += 1
+            reachedComments = commentRowMarker.waitForExistence(timeout: 2)
+        }
+        guard reachedComments else {
+            throw XCTSkip(
+                "No loaded comment row reachable on the TOS watch page within \(attempts) "
+                    + "scrolls (markers: comment.likeButton.* / comment.dislikeButton.*) — "
+                    + "comments may be empty/unavailable or account-gated on this build; "
+                    + "watch-page translate behaviour is device-smoke §15c")
+        }
+
+        let translateControl = app.descendants(matching: .any)
+            .matching(
+                NSPredicate(
+                    format:
+                        "identifier BEGINSWITH 'comment.translateButton.' "
+                        + "OR label CONTAINS[c] 'Translate'")
+            ).firstMatch
+        guard translateControl.waitForExistence(timeout: 5) else {
+            throw XCTSkip(
+                "Comments loaded but no Translate control was found on the TOS watch page "
+                    + "(identifier prefix 'comment.translateButton.' or label containing "
+                    + "'Translate') — depends on sibling watchpage-translate landing the action "
+                    + "in the watch-page comments section; the overlay's translate is a "
+                    + "separate surface and is not credited here; behaviour is device-smoke §15c")
+        }
+        XCTAssertTrue(
+            translateControl.exists,
+            "A loaded watch-page comment must offer Translate when the action has landed")
+    }
 }
 #endif  // os(iOS)

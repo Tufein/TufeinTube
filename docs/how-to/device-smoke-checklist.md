@@ -1,6 +1,6 @@
-> status: current (2026-12-19)
+> status: current (2026-12-21)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0 + W17 + V4.0 + V5.0)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0 + W17 + V4.0 + V5.0 + W18)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -45,6 +45,15 @@ before judging an absence there. The release-CI pipeline itself is not a
 device-smoke item: there is nothing to tap on the phone for it, so mark that
 leg N-A here ("release CI — covered by the release notes/workflow, not device
 smoke") rather than failing the build for it.
+For a build claiming W18, also run §15 below; on older builds mark §15 N-A
+("not in this build") rather than failing it. Inside §15, the release-workflow
+dry-run (§15a) is recorded N-A on device by design (there is nothing to tap on
+the phone for it), Shorts mute (§15b), downloads finishing (§15d) and
+transcript-language persistence (§15e) are the new user-visible behaviour,
+pin/privacy (§15f) and embedded chapters (§15g) are conditional — either may
+legitimately stay at its documented boundary on this build, honestly recorded —
+and the decompositions (§15h) are internal/regression-only: read those before
+judging an absence there.
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
 you saw, video id, account state). Copy the template at the bottom into the
@@ -1937,6 +1946,289 @@ Regression sanity (internal — no new behaviour expected from the engines):
   swipe-down fallback behaves as in §2, and no user-visible regression is
   observed.
 
+## 15. W18 additions — release-CI dry-run (N-A on device), Shorts SponsorBlock mute, watch-page comment translate, downloads finishing, transcript-language persistence, conditional pin/privacy + chapters, decompositions regression — on device only
+
+Run this section only on a build that claims to include W18. Record the app
+version/build from *Before you start*, the account state and the network path
+(Wi-Fi/cellular, VPN on/off) for the whole section. Conditional items carry
+their own honest N-A conditions, stated in place: (a) is recorded N-A on
+device by design, (f) pin/privacy and (g) embedded chapters may legitimately
+stop at a documented boundary on this build, and (h) the decompositions are
+internal/regression-only. Absence on an older build is not a failure; absence
+on the W18 candidate build is — unless the sub-item states its own boundary
+below.
+
+Release workflow dry-run proof (not a device item — record N-A here):
+
+- [ ] **(a) Release CI green on `main` (dry-run dispatch):** there is nothing
+      to tap on the phone for this leg, so record it **N-A on device** with
+      the wording “release CI — covered by the workflow run, not device
+      smoke” and fill in the evidence instead of a device observation: the
+      dry-run dispatch of the release workflow on the exact commit this
+      build came from (note the run URL/number and its final status), and
+      what the run proved — the TOS player type-check passing on the runner
+      and the pinned lint version holding. If the workflow produced release
+      assets for the dispatch, note which (source zip / unsigned IPA /
+      regenerated `altstore/source.json`) and where they landed; a dry-run
+      that produces no assets is fine as long as the green run itself is the
+      recorded proof. **If the run is red:** record the precise runner
+      blocker (the exact failing step and error line from the run log) —
+      that is the honest outcome for this leg, never a pass claim and never
+      a device Fail. Do not block the rest of §15 on this leg’s device N-A;
+      the integrator records the workflow status at the release gate.
+- Pass when: this leg is recorded N-A on device with the workflow run
+  (green, or the precise blocker with its log line) attached — the release
+  pipeline is judged in the workflow/release notes, not on the phone.
+
+SponsorBlock mute in Shorts:
+
+- [ ] **(b) Mute silences a Short segment; volume restored after paging/seek:**
+      set one SponsorBlock category you have a known segment for to **Mute**
+      in Settings (**Settings → SponsorBlock**, cross-reference §14b for the
+      picker; note the category). **If no Mute action exists in those
+      settings on this build:** mark N-A with “SponsorBlock mute action not
+      in this build” and list where you looked — the Shorts leg below then
+      has nothing to wire and is not a separate failure. **If present:** open
+      the **Shorts** feed and find a Short that carries a segment in the
+      muted category (note the Short id and category; if the first Short has
+      no such segment, page a few more before concluding). Let that Short
+      play into the segment. Expected: the Short keeps playing visually, the
+      segment is **not** seek-skipped past, and the audio is **audibly
+      silent** while the segment runs (the deliberate audible check is the
+      point — actually listen, do not infer from a toast). Expected at every
+      exit from the muted segment, recorded per exit: (i) letting the segment
+      end naturally — the following audio returns at the pre-segment volume;
+      (ii) **paging away** to the next Short while muted — the new Short
+      starts at normal audible volume, never stuck muted; (iii) paging (or
+      seeking, where this build offers seek in Shorts) **back out of** the
+      segment, then paging away and back again — volume is the normal one
+      each time; (iv) pausing and resuming inside the segment where this
+      build offers pause controls — silence only while the segment runs and
+      playback is ongoing, restored volume on segment end; (v) leaving the
+      Shorts player / closing it while muted, then playing a normal video —
+      that video starts audibly normal. Finally set the category back to its
+      previous action and confirm §14b behaviour (skip/toast) again. A Short
+      whose muted segment keeps playing **audibly** is a Fail for this item
+      (the setting exists but Shorts ignores it); a Short stuck silent after
+      the segment or after paging is likewise a Fail — record the Short id,
+      category and the exact exit that failed.
+- Pass when: in Shorts, a Mute category audibly silences only its segment
+  (no skip-past), and the pre-segment volume is restored on natural end,
+  paging away/back, pause/resume and leaving the player — or the honest
+  settings-level N-A above is recorded with the places looked.
+
+Watch-page comment translate:
+
+- [ ] **(c) Translate a watch-page comment; restore the original:** open a
+      video with comments **in a language different from your device
+      language** on the **TOS watch page** (note the video id, the comment’s
+      language and the account state), scroll to the watch page’s comments
+      section (note what you found there — comment count, sort menu, or the
+      “Load comments” entry this build offers) and load the comments. If the
+      section shows its honest empty/error state instead, record that exact
+      state, try a second video, and only then conclude the section was
+      unreachable this run (record both video ids). On a loaded
+      foreign-language comment, look for a **Translate** action on the watch
+      page (note the exact label/place — an inline control under the comment
+      as the overlays offer, or inside the comment’s action menu; record
+      which). **If present on this build:** tap Translate — expected: the
+      text is replaced by a translation into your language (note the wording
+      shown) while author, time and like state stay the comment’s own; then
+      restore the original with the build’s show-original/toggle control —
+      expected: the original text returns verbatim. Failure sanity: with
+      Airplane Mode on, translate another foreign-language comment —
+      expected an honest error or an honestly unchanged comment, never
+      invented text presented as a translation; turn networking back on
+      afterwards. **If absent on this build:** mark N-A with “watch-page
+      comment translate not in this build — documented boundary” and list
+      exactly where you looked (the comments section of at least two videos,
+      actions of at least two foreign-language comments each, account
+      state). Cross-reference §12d: the overlays’ translate, where this build
+      offers it, is a separate surface — record precisely which surface(s)
+      have it and which do not, and do not credit watch-page coverage from
+      an overlay pass. A visible Translate control that does nothing, or
+      shows text that is not a translation of that comment, *is* a Fail.
+- Pass when: either the watch page shows a real translation, restores the
+  original verbatim and fails honestly offline — or its absence is recorded
+  N-A above with the places looked, the overlay/watch-page distinction made
+  explicit, and no fake control shown.
+
+Downloads finishing — skipped count, playlist jobs across relaunch, total sizes:
+
+- [ ] **(d) Skipped count visible; playlist job survives relaunch; format
+      sizes are totals:** prerequisite: Downloads compiled in as in §8
+      (personal build; only download content you have the rights/permission
+      to test with — note the video ids). Three legs, recorded separately.
+      **Skipped count:** following §13e’s setup (playlist with at least
+      three videos, at least one already in **Library → Downloads**), run
+      the playlist bulk download. Expected: Downloads shows a **skipped
+      count** for that job/run (note the exact wording and the place it
+      appears — job header/summary line) and the number matches the
+      already-downloaded videos that were not re-downloaded (no duplicate
+      rows, §13e intact). **Playlist job across relaunch:** start a playlist
+      download with at least three not-yet-downloaded videos, pause it
+      part-way (or leave it running and note the progress), then **force-quit
+      the app and relaunch** and reopen Downloads. Expected: the playlist
+      job and its queue are still there with their state (paused/progress
+      per the §10c honesty rules — true Range continue only where the server
+      advertised it, otherwise a visibly fresh restart, never a faked
+      resume), nothing is lost or duplicated, and resuming/finishing it
+      completes with every video playable from Downloads. Record the exact
+      before-quit and after-relaunch states you saw. **Total sizes:** open
+      the **"Download…"** format picker as in §12a/§14c (note the labels).
+      Expected: where a format’s size is shown, it is the **combined total
+      (video + audio)** for a muxed pick — note one format’s shown total and
+      the wording — and a format whose component lengths are not both known
+      shows no invented total (an honest absent/partial size there is
+      expected, an invented number is a Fail). Spot-check one total:
+      download that format and compare against the completed row’s size in
+      Downloads (allow rounding/container differences; a wildly different
+      magnitude is worth noting). **If the skipped count, the cross-relaunch
+      job state, or the totals are absent on this build:** mark that leg
+      N-A with “<leg> not in this build”, list where you looked (Downloads
+      header/job rows and summary areas, after-force-quit Downloads,
+      format-picker rows), and record what is shown instead — on a build
+      claiming this finishing work that absence is the leg’s failure
+      evidence. Logs: filter for `[download]` around the bulk run, the
+      relaunch and the picker; copy any exact skipped/resume/size line(s)
+      into your notes if this build logs them — the on-screen count, job
+      state and sizes are the primary evidence.
+- Pass when: the skipped count is visible and matches the archive-skipped
+  videos (no duplicates), a playlist job’s state survives a force-quit +
+  relaunch and finishes cleanly, and picker sizes are honest combined
+  totals (video + audio) where shown — or each absent leg is recorded N-A
+  above with the places looked and what was shown instead.
+
+Transcript language persistence across relaunch:
+
+- [ ] **(e) Chosen transcript language is still selected after relaunch:**
+      open a video with captions in **more than one language/track** on the
+      watch page (note the video id, player path and the tracks offered;
+      try a second captioned video before concluding if the first offers
+      only one language). Open the transcript viewer as in §8d/§14d and
+      switch the transcript language to a **non-default** one (e.g. Dutch;
+      note the exact track/label picked). Close the viewer, **force-quit
+      the app and relaunch**, then reopen the transcript on the same video:
+      expected: the previously chosen language/track is selected again
+      without re-picking (the lines render in that language, timestamps
+      aligned), and search/tap-to-seek/copy-export (§8d/§12b) still work.
+      If this build offers a preferred transcript language in Settings (note
+      the label/place), cross-check it: the persisted per-viewer choice and
+      the preference must not fight — record which one won and the exact
+      labels shown. Where a reopened video does not offer the persisted
+      language, an honest fallback to an offered track is expected (record
+      which) — reopen a video that does offer it to confirm the choice
+      itself survived. **If no language picker exists on this build:** mark
+      N-A with “transcript language picker not in this build” per §14d’s
+      wording, with the video ids/places tried — §8d/§12b behaviour is
+      cross-referenced, not re-failed by this item alone (on a build
+      claiming persistence, however, a picker that **resets to the default
+      after relaunch** is this item’s failure evidence: record the language
+      picked before quit and the selection shown after relaunch).
+- Pass when: the chosen transcript language survives force-quit + relaunch
+  and is rendered without re-picking (honest fallback only where a video
+  does not offer it), with search/seek intact — or the §14d N-A above is
+  recorded, and no silently-reset choice is passed off as persistence.
+
+Comment pin + playlist privacy re-verification (conditional — may stay blocked):
+
+- [ ] **(f) Pin own comment / change own playlist privacy+cover — only if
+      present on this build:** this leg’s honest status on this build is
+      whatever you observe now: the actions were re-verified against current
+      public shapes for W18, so either they shipped (test them end-to-end
+      below) or they stay at the documented blocker (record the absence
+      exactly). Test only on content **you own** with a signed-in
+      owner/creator account (note the account state; never pin/unpin or
+      change privacy/cover on anyone else’s content). **Pin:** find/post
+      your own comment on your own video, open its actions on the watch page
+      (and the overlay, if reachable) and look for a pin action (note the
+      exact label/place). **Playlist privacy (+cover):** open one of your
+      own playlists’ settings/menu and look for a private/public (or
+      equivalent) privacy action and, where this build offers it, a cover
+      action (note the exact labels/places and the state shown now).
+      **If an action is present on this build:** pin your own test comment —
+      expected: the pinned position/badge shows per this build, survives
+      leaving and reopening the comments, and unpinning restores the normal
+      order; change your own test playlist’s privacy (and cover, where
+      offered) — expected: the new state shows in the playlist/library UI
+      and persists after a relaunch. **If absent on this build:** mark the
+      leg N-A with “pin/privacy not in this build — documented boundary
+      (re-verified for W18, no proven shape shipped)” and list exactly where
+      you looked (own-comment actions on at least two comments, each surface
+      tried; own-playlist settings/menu; account state) — that absence alone
+      is not a Fail of this smoke pass, and the release notes carry the
+      shipped/blocked status; record per action (pin / privacy / cover)
+      which side you observed, never a blanket claim for the trio. Any
+      visible pin/privacy/cover control that does nothing, or claims a
+      change that did not persist, *is* a Fail.
+- Pass when: each action either works end-to-end on your own content and
+  persists (pin/unpin, privacy, cover where offered), or its absence is
+  recorded N-A above per action with the places looked and no fake controls
+  shown.
+
+Embedded chapters in downloads via the muxer (conditional):
+
+- [ ] **(g) Chapters visible in the downloaded file; tracks intact:** this
+      leg is conditional in both directions: the W18 muxer work ships
+      embedded chapters only if a supporting player actually reads them back
+      with the audio/video tracks intact — judge only what you observe on
+      this build, per §13f’s boundary wording. Prerequisite: Downloads
+      compiled in as in §8, and a downloadable video **known to have
+      chapters** (note the video id and the chapter titles/times as the
+      watch page shows them). Download it (note the format you picked if
+      §12a’s picker was used). Locate the downloaded file and open the
+      **single file standalone** outside the app (no sidecar next to it):
+      Files quick-look first, then a third-party player that supports
+      embedded chapters if one is available (note the exact player(s) used).
+      Expected where this build embeds and the player supports it: chapter
+      markers/titles appear, seeking to a chapter lands at the right moment,
+      **and the tracks are intact** — the file plays its full duration with
+      normal audio/video in that player (a muxer that breaks playback or
+      truncates the file is a Fail even if chapters show). **If no player
+      shows chapters:** try the second player before concluding, then record
+      “no embedded chapters observed in <players> — documented boundary”
+      exactly as in §13f, plus what the file does carry instead (metadata as
+      in §11d, track-intact playback result). Do not record “chapters
+      embedded” unless the single standalone file, in a player with no
+      sidecar access, actually shows chapter navigation; a player ignoring
+      chapters alone is not a Fail of embedding, and the smoke records this
+      build’s shipped-or-boundary status either way.
+- Pass when: either the downloaded file shows working chapters with intact
+  tracks in a supporting external player — or the absence is recorded
+  exactly as above (players tried, standalone file, track-intact result)
+  with no embedded-chapters claim made anywhere it was not observed.
+
+Decompositions (internal — regression only):
+
+- [ ] **(h) Fallback engine + Library sections behave exactly as before:**
+      these W18 steps are internal refactors with **no new buttons, menus or
+      behaviour** — there is nothing new to tap. Run a short regression pass
+      against your earlier results from this same run: on TOS play a normal
+      video — ready/playing, playhead advances, pause/resume, seek and
+      changing video work; on Shorts page once each way; if this
+      build/device reaches AVPlayer, the same there (note how you got
+      there, or its N-A reason); if a fallback attempt occurs during this
+      run (note the video id, path and steps — never force one mid-test), it
+      reaches a listenable/watchable state or the same honest error as
+      before, with a working retry. **Library:** open **Library** and switch
+      every segment this build offers (History / Subs / Playlists, plus
+      Downloads where compiled in): each loads its content or honest
+      empty/error state, switching segments loses nothing, and where you
+      use it, the §12c/§14g queue surfaces still open from Library.
+      Compare against §2/§8/§10/§11/§12/§13/§14 of this run: any *new* dead
+      player, stuck buffering, lost fallback, missing/broken Library
+      section or new error banner where those steps passed is a Fail for
+      this item — note the video id, player path/section and steps, and
+      copy any `[pip]`/playback error line from the log. Note explicitly:
+      “no user-visible change observed” is the expected Pass wording for
+      this item; these steps cannot be proven beyond regression. (The W18
+      locale-label polish is wording-only and carries no smoke step of its
+      own; cross-reference §14f if you spot-check a locale this run.)
+- Pass when: playback starts and behaves as before on TOS, Shorts and
+  AVPlayer (each path reached, or its N-A reason recorded), every Library
+  section loads and switches cleanly, the swipe-down fallback behaves as
+  in §2, and no user-visible change is observed.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -2009,5 +2301,13 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 14g. Library polish trio (V5)               | Pass/Fail/N-A    | per leg: queue total wording/place + arithmetic under remove/reorder?, clone label/place + copy order/name + original unchanged (account state)?, shuffle-play label/place + first track/permutation? or per-leg N-A + places looked |
 | 14h. Playback intelligence (V5)             | Pass/Fail/N-A    | per leg: codec picker label/values + stats readout follows preference (selection, not decode, on Simulator)?, cellular cap observed on real WWAN (Wi-Fi off state) or N-A "no cellular path"?, Low Power iOS/in-app toggle + reductions observed/restored? or per-leg N-A + places looked |
 | 14i. Regression sanity (V5, internal)       | Pass/Fail/N-A    | cold start Home/Library/Settings?, playback starts via TOS/Shorts/AVPlayer (paths or N-A reasons)?, pause/seek/change-video?, swipe-down fallback as §2?, "no user-visible change observed"? |
+| 15a. Release CI dry-run (W18)                | Pass/Fail/N-A    | N-A on device by design: “release CI — covered by the workflow run, not device smoke”; dry-run run URL/number + final status on this build's commit, TOS type-check green on the runner?, pinned lint version held? |
+| 15b. Shorts SponsorBlock mute (W18)          | Pass/Fail/N-A    | category set to Mute?, Short id, audibly silent during the segment (not seek-skipped)?, volume restored on natural end / paging away / paging back / pause-resume / leaving the player?, §14b action restored? or N-A “mute action not in this build” + places looked |
+| 15c. Watch-page comment translate (W18)      | Pass/Fail/N-A    | video id + comment language, Translate label/place (inline vs action menu)?, translation shown + author/time/like unchanged?, original restored verbatim?, offline honest?, overlay vs watch page stated separately? or N-A “documented boundary” + places looked |
+| 15d. Downloads finishing (W18)               | Pass/Fail/N-A    | video ids, skipped count wording/place + matches archive-skipped videos (no duplicate rows)?, playlist job state before force-quit vs after relaunch + resume/finish?, picker totals = video+audio where known (absent, not invented, where unknown)?, `[download]` line(s) |
+| 15e. Transcript language persistence (W18)   | Pass/Fail/N-A    | video id + track picked before quit, same track selected after force-quit + relaunch without re-picking?, honest fallback where unoffered?, search/tap-to-seek/copy-export intact? or N-A “transcript language picker not in this build” |
+| 15f. Pin / playlist privacy+cover (W18, conditional) | Pass/Fail/N-A | per action (pin / privacy / cover): present on this build?, own content + account state, pinned badge/order and unpin?, privacy/cover state shown + persisted after relaunch? or N-A “pin/privacy not in this build — documented boundary (re-verified for W18, no proven shape shipped)” + places looked |
+| 15g. Embedded chapters via muxer (W18, conditional) | Pass/Fail/N-A | video id with chapters, format picked, player(s) used, standalone file shows chapters + seek lands right?, tracks intact (full duration plays)? or N-A “no embedded chapters observed in <players> — documented boundary” + what the file carries instead |
+| 15h. Decompositions regression (W18, internal) | Pass/Fail/N-A    | TOS/Shorts/AVPlayer quick play/seek/change (each path reached or N-A reason)?, fallback attempt (if it occurred) still reaches a playable state or the same honest error?, every Library segment loads/switches?, queue surfaces still open?, swipe-down fallback as §2?, "no user-visible change observed"? |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>

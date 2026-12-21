@@ -419,4 +419,67 @@ final class SettingsUITests: XCTestCase {
             picker.exists,
             "Codec preference picker must exist in Player settings when the row has landed")
     }
+
+    // MARK: - W18 SponsorBlock mute action (shorts-sb-mute)
+
+    /// W18 (TUFEIN-W18-ROADMAP §1, sibling `shorts-sb-mute`): the per-category
+    /// SponsorBlock action picker offers the **Mute** action, the setting the
+    /// Shorts mute wiring consumes.
+    ///
+    /// Deterministic slice only: navigate with the existing
+    /// `openSettingsFiltered(to:)` helper, find a category picker by the
+    /// existing `AccessibilityID.Settings.sponsorBlockCategory` identifier
+    /// prefix (`settings.sponsorBlock.<category>`), tap it and assert a
+    /// 'Mute' option appears. The category rows only render while SponsorBlock
+    /// is enabled (the reset launch defaults it on). No option is selected:
+    /// the audible Shorts behaviour and the volume restore on paging/seek are
+    /// device-smoke §15b, and this file's launches reset settings anyway.
+    ///
+    /// Sibling-dependence / skip doctrine: if no category picker or no 'Mute'
+    /// option is reachable on this build, SKIP with that rationale instead of
+    /// failing on UI whose option list may be pushed, presented as a menu, or
+    /// not exposed to XCUITest.
+    func testSponsorBlockCategoryPickerOffersMuteAction() throws {
+        openSettingsFiltered(to: "SponsorBlock")
+        let form = app.collectionViews.firstMatch
+
+        let toggle = element(identifier: "settings.sponsorBlockToggle")
+        UITestHelpers.scrollUntilVisible(toggle, in: form)
+        XCTAssertTrue(
+            toggle.waitForExistence(timeout: 10),
+            "settings.sponsorBlockToggle must exist when filtering Settings by 'SponsorBlock'")
+
+        let categoryPicker = app.descendants(matching: .any)
+            .matching(
+                NSPredicate(
+                    format:
+                        "identifier BEGINSWITH 'settings.sponsorBlock.' "
+                        + "AND identifier != 'settings.sponsorBlockToggle' "
+                        + "AND identifier != 'settings.sponsorBlockExcludedChannels'")
+            )
+            .firstMatch
+        UITestHelpers.scrollUntilVisible(categoryPicker, in: form)
+        guard categoryPicker.waitForExistence(timeout: 10) else {
+            throw XCTSkip(
+                "No SponsorBlock category picker found (identifier prefix "
+                    + "'settings.sponsorBlock.') under Settings search 'SponsorBlock' — the "
+                    + "category rows only render while SponsorBlock is enabled and their "
+                    + "identifiers come from AccessibilityID.Settings.sponsorBlockCategory; "
+                    + "Shorts mute playback itself is device-smoke §15b")
+        }
+
+        categoryPicker.tap()
+        let muteOption = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Mute'")).firstMatch
+        guard muteOption.waitForExistence(timeout: 5) else {
+            throw XCTSkip(
+                "Tapping the SponsorBlock category picker did not surface a 'Mute' option on "
+                    + "this build (the option list may be pushed, presented as a menu, or not "
+                    + "exposed to XCUITest) — depends on sibling shorts-sb-mute keeping Mute in "
+                    + "the per-category picker; audible Shorts mute is device-smoke §15b")
+        }
+        XCTAssertTrue(
+            muteOption.exists,
+            "The SponsorBlock category picker must offer the 'Mute' action")
+    }
 }

@@ -1,5 +1,78 @@
 # TufeinTube — release notes
 
+## W18-ronde — Shorts-mute, watchpage-vertalen, downloads-afwerking en opgeruimde engines (21 december 2026)
+
+- **Shorts SponsorBlock-mute:** de per-categorie actie **Mute** geldt nu ook in
+  de Shorts-feed: tijdens een gemute segment blijft de Short gewoon doorspelen
+  (geen seek-skip) en wordt het volume via de embed op nul gezet; bij het
+  einde van het segment, weg- of terugpagen, pauzeren/hervatten en het
+  verlaten van de speler wordt het normale volume hersteld (§15b).
+- **Watchpage-reacties vertalen:** de comments-sectie van de watch page biedt
+  dezelfde **Translate**-actie als de overlays: een buitenlandse reactie wordt
+  in jouw taal getoond en met dezelfde knop weer op het origineel gezet,
+  terwijl auteur, tijd en like-status van de reactie zelf blijven. Offline
+  faalt het eerlijk (geen verzonnen vertaling). Waar de vorm niet bewezen is,
+  blijft de actie verborgen in plaats van een nepknop te tonen (§15c).
+- **Downloads afgewerkt:** een playlist-download toont in Downloads hoeveel
+  video's **overgeslagen** zijn omdat ze al in het archief zaten; playlist-jobs
+  en hun wachtrij **overleven een force-quit/herstart** (hervatten volgens de
+  bestaande eerlijke Range-regels, anders een zichtbare verse start); en de
+  formaatkiezer toont bij een gemuxed formaat de **totale grootte**
+  (video + audio) waar de parser beide lengtes levert. Waar een componentlengte
+  onbekend is, blijft de grootte eerlijk weg in plaats van verzonnen (§15d).
+- **Transcript-taal onthouden:** de in de transcript-viewer gekozen taal is nu
+  een bewaarde instelling: na het sluiten van de viewer én na een herstart
+  opent het transcript weer in die taal, met een eerlijke terugval op een
+  aangeboden track als een video die taal niet heeft. Zoeken, tikken-op-regel
+  en kopiëren/exporteren blijven werken in de gekozen taal (§15e).
+- **Pin en playlist-privacy (+cover) — alleen waar bewezen:** de acties zijn
+  voor W18 opnieuw tegen actuele publieke vormen geverifieerd. Waar die vorm
+  bewezen is, kun je je eigen reactie vastzetten/ontzetten en de privacy (en,
+  waar aangeboden, de cover) van je eigen playlist wijzigen, met de nieuwe
+  staat die na heropenen/relaunch blijft staan. Waar het bewijs ontbreekt,
+  blijven de acties bewust verborgen en als gedocumenteerde grens beschreven
+  in plaats van een nepactie te tonen (§15f).
+- **Hoofdstukken in downloads — alleen waar een speler ze terugleest:** de
+  muxer-verkenning embedt hoofdstukmarkeringen alleen als een externe speler ze
+  daadwerkelijk uit het enkele gedownloade bestand kan lezen én de
+  audio/video-tracks intact blijven (volledige duur speelbaar). Lukt dat niet,
+  dan blijft de bestaande grens gelden (metadata wel, hoofdstukken niet) en
+  wordt dat zo gerapporteerd in plaats van ingebedde hoofdstukken te claimen
+  (§15g).
+- **Interne decomposities — geen gedragsverandering:** de
+  fallback-attempt-logica is naar een eigen stream-attempt-engine geëxtraheerd
+  en de LibraryView-secties (history/abonnementen/playlists) zijn in eigen
+  bestanden gesplitst. Er zijn geen nieuwe knoppen, menu's of gedrag; de
+  bestaande tests en de toestel-regressie (§15h) bewaken dat het gedrag
+  identiek blijft. Dit is uitsluitend een onderhoudsverbetering.
+- **Locale-nazorg:** hardnekkige Engelse feature-labels zijn vertaald in het
+  **Oekraïens (uk)**, **Zweeds (sv)**, **Fins (fi)**, **Tsjechisch (cs)**,
+  **Hongaars (hu)** en **Roemeens (ro)** (met een controle voor het
+  **Grieks (el)**) waar het gewone UI-labels betreft; dit is woordenwerk zonder
+  eigen smoke-stap (kruisverwijzing §14f).
+- **Release-CI betrouwbaarder (releaseproces, geen app-functie):** de
+  TOS-speler type-check die op de release-runner kon time-outen is opgebroken
+  (logica naar een viewmodel-helper) en de **SwiftLint-versie in de
+  release-workflow is vastgepind**, zodat een getagde release niet struikelt
+  over een runner-specifieke type-check of een verschoven lintregel. De
+  workflow is bovendien als **dry-run op `main`** te draaien zodat de groene run
+  vóór de tag bewezen is; bij een echte tag worden de bron-zip, de ongetekende
+  IPA en de AltStore-bron nog steeds automatisch gepubliceerd (zie
+  [`docs/how-to/install-altstore.md`](docs/how-to/install-altstore.md)). De
+  CI-run zelf is geen toestel-smoke-item (§15a is daar bewust N-A).
+- **Nog te verifiëren op toestel (eerlijke kanttekening):** het hoorbare
+  mute-gedrag en het volumeherstel in Shorts bij paging/seek, de
+  watchpage-vertaling (tonen, origineel terug, offline-eerlijkheid), het
+  skipped-aantal en de playlist-job over een herstart, de formaattotalen, de
+  transcript-taal na herstart, en de voorwaardelijke pin/privacy- en
+  hoofdstuk-legs zijn pas “geverifieerd” na de toestel-smoke
+  (`docs/how-to/device-smoke-checklist.md` §15); de simulator kan geen
+  PiP/VP9/AV1 draaien en bewijst dit deel dus niet. Dit hoofdstuk noemt bewust
+  geen definitieve versie/build: die wordt bij de releasepoort door de
+  integrator gebumpt en in de gebouwde app én de IPA geverifieerd vóór tagging.
+
+---
+
 ## V5.0-ronde — TOS-cast via resolutie, SponsorBlock-mute, slimmere downloads en acht nieuwe talen (21 december 2026)
 
 - **TOS-casten zodra resolutie kwalificeert (voorwaardelijk):** in de

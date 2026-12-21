@@ -63,8 +63,10 @@ troubleshooting. The on-device acceptance pass for this flow is
 
 The source is a JSON file (conventionally `altstore/source.json`) published
 with the release; its raw GitHub URL on `main` is the source URL. Copy the
-exact URL from the release page. In the placeholder format used by the
-release, it looks like this:
+exact URL from the release page. The release workflow regenerates this file
+for every tagged release, so a newly published version appears after
+refreshing the source list in AltStore (section 7) — you only add the source
+once. In the placeholder format used by the release, it looks like this:
 
 ```text
 https://raw.githubusercontent.com/Tufein/TufeinTube/main/altstore/source.json
