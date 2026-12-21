@@ -1192,5 +1192,69 @@ final class TOSPlayerIOSUITests: XCTestCase {
             castButton.exists,
             "TOS cast button found by the probe must exist in the TOS player controls")
     }
+
+    // MARK: - V5 TOS cast button probe, gated on resolved-URL qualification (tos-cast-resolve)
+
+    /// V5 (TUFEIN-V5-ROADMAP §1, sibling `tos-cast-resolve`): the TOS
+    /// player shows a cast button **only if** resolving the current
+    /// video's format URL through the existing download-format pipeline
+    /// yields a fetchable HTTPS URL that passes the cast policy on this
+    /// build. Presence probe only — mirroring
+    /// testTOSPlayerCastButtonPresenceProbe above: reach "playing", tap
+    /// the surface to reveal the controls, then probe (buttons only, so
+    /// a video title containing "cast" cannot satisfy it accidentally).
+    /// The button is never tapped: an actual session deterministically
+    /// needs a real Chromecast on the same network and is device-smoke
+    /// §14a, not asserted here. The AVPlayer leg lives in
+    /// PlayerAndMiniPlayerUITests
+    /// .testV5CastButtonPresenceInAVPlayerTopBarWhenCastAvailable.
+    ///
+    /// Sibling-dependence / skip doctrine (file header): pre-player
+    /// unreachable (no cards / no stateLabel / never "playing") skips.
+    /// Once playing with controls revealed, **no cast button** SKIPs
+    /// with that rationale instead of failing: the sibling may
+    /// legitimately keep the TOS button hidden where URL resolution
+    /// does not qualify on this build (documented boundary — no fake
+    /// button), and CastController availability can also hide it on the
+    /// simulator exactly as on the AVPlayer path. No fixed sleeps —
+    /// existence waits only.
+    func testV5TOSCastButtonPresenceProbeWhenResolvedURLQualifies() throws {
+        launchApp()
+        guard let cards = waitForVideoCards() else {
+            throw XCTSkip("No video cards found — network unavailable or home feed empty")
+        }
+        guard let card = firstNonShortCard(from: cards) else {
+            throw XCTSkip("No non-short video card found in first 20 cards")
+        }
+        let playingNote = XCTDarwinNotificationExpectation(notificationName: "com.void.smarttube.tosplayer.playing")
+        guard openTOSPlayer(from: card) != nil else {
+            throw XCTSkip("tosPlayer.stateLabel did not appear — TOS player was not opened")
+        }
+        guard XCTWaiter().wait(for: [playingNote], timeout: 20) == .completed else {
+            throw XCTSkip("playing notification never fired — IFrame embed failed to load")
+        }
+
+        // Controls are hidden until the surface is tapped — same reveal
+        // pattern as the V4 cast probe above. Must wait for "playing"
+        // first — tapping while paused calls vm.play() instead.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+
+        let castButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] 'cast' OR identifier CONTAINS[c] 'cast'")
+        )
+        .firstMatch
+        guard castButton.waitForExistence(timeout: 5) else {
+            throw XCTSkip(
+                "No TOS cast button found in the player controls (button label/identifier "
+                    + "containing 'cast') — depends on sibling tos-cast-resolve qualifying "
+                    + "a resolved HTTPS format URL on this build; where it does not, the "
+                    + "button deliberately stays hidden (no fake button) and CastController "
+                    + "unavailability hides it on the simulator too; a real Chromecast "
+                    + "session is device-smoke §14a, not asserted here")
+        }
+        XCTAssertTrue(
+            castButton.exists,
+            "TOS cast button found by the V5 probe must exist in the TOS player controls")
+    }
 }
 #endif  // os(iOS)

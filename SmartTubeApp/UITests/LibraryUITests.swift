@@ -958,4 +958,75 @@ final class LibraryUITests: XCTestCase {
             entry.exists,
             "Playlist transfer (export/import) entry point must exist in Library Playlists")
     }
+
+    // MARK: - V5 queue total duration (library-polish)
+
+    /// V5 (TUFEIN-V5-ROADMAP §1, sibling `library-polish`): Queue
+    /// Management shows the queue's total duration.
+    ///
+    /// Deterministic slice only: reach Queue Management through the
+    /// existing queue helpers above (`openPlaylistsSegment()` plus
+    /// `library.currentQueue.manageButton`, the same gating as
+    /// testSaveQueueAsPlaylistEntryExistsWhenQueueNonEmpty — that button
+    /// only appears with a non-empty queue, so reaching it proves the
+    /// precondition) and probe inside `queueManagement.sheet` for a
+    /// total-duration label (label carrying both "total" and "duration",
+    /// or an identifier containing a total/queue-duration token, because
+    /// the sibling's final wording/identifier is not centralised yet and
+    /// this file must not invent one). The arithmetic (total vs the
+    /// individual durations, and its behaviour under remove/reorder) is
+    /// device-smoke §14g, not asserted here.
+    ///
+    /// Sibling-dependence / skip doctrine: no manage button → SKIP via
+    /// captureAndSkip (seeding a queue deterministically in this shared
+    /// launch is not available in-file, as in the Save Queue test above);
+    /// sheet opens but no total-duration label is reachable → dismiss the
+    /// sheet first (shared launch — a leftover modal would break later
+    /// tests), then SKIP with the sibling-not-landed rationale. No fixed
+    /// sleeps — existence waits only.
+    func testQueueTotalDurationLabelExistsInQueueManagementWhenQueueNonEmpty() throws {
+        try openPlaylistsSegment()
+        let manageButton = app.buttons["library.currentQueue.manageButton"].firstMatch
+        guard manageButton.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "library.currentQueue.manageButton not found in Library Playlists — the "
+                    + "Current Queue row only appears with a non-empty queue, and seeding a "
+                    + "queue deterministically in this shared launch is not available "
+                    + "in-file; queue total/arithmetic behaviour is device-smoke §14g",
+                in: app)
+        }
+        manageButton.tap()
+        let sheet = app.descendants(matching: .any)
+            .matching(identifier: "queueManagement.sheet").firstMatch
+        guard sheet.waitForExistence(timeout: 10) else {
+            try captureAndSkip(
+                "queueManagement.sheet did not appear after tapping the Manage Queue button — "
+                    + "Queue Management cannot be reached deterministically on this build",
+                in: app)
+        }
+        let totalDuration = sheet.descendants(matching: .any)
+            .matching(
+                NSPredicate(
+                    format:
+                        "(label CONTAINS[c] 'total' AND label CONTAINS[c] 'duration') "
+                        + "OR identifier CONTAINS[c] 'totalDuration' "
+                        + "OR identifier CONTAINS[c] 'queueDuration' "
+                        + "OR identifier CONTAINS[c] 'queueTotal'")
+            )
+            .firstMatch
+        guard totalDuration.waitForExistence(timeout: 5) else {
+            dismissQueueManagementSheetIfPresent()
+            try captureAndSkip(
+                "No queue total-duration label found in Queue Management (label carrying "
+                    + "'total' + 'duration', or identifier containing "
+                    + "'totalDuration'/'queueDuration'/'queueTotal') — depends on sibling "
+                    + "library-polish landing the total in the sheet; total arithmetic is "
+                    + "device-smoke §14g",
+                in: app)
+        }
+        XCTAssertTrue(
+            totalDuration.exists,
+            "Queue total-duration label must exist in Queue Management when the queue is non-empty")
+        dismissQueueManagementSheetIfPresent()
+    }
 }

@@ -376,4 +376,47 @@ final class SettingsUITests: XCTestCase {
                 + "(label='\(label)' value='\(value)')")
     }
     #endif
+
+    // MARK: - V5 codec preference picker (playback-intelligence)
+
+    /// V5 (TUFEIN-V5-ROADMAP §1, sibling `playback-intelligence`): Player
+    /// settings offer a codec preference picker (Auto/AV1/VP9/H264 where
+    /// landed).
+    ///
+    /// Deterministic slice only: existence of a codec row under the "Codec"
+    /// settings search, probed by label/identifier containing "codec" —
+    /// the sibling's final wording/identifier is not centralised yet (the
+    /// integrator registers AccessibilityIDs centrally after the merge, and
+    /// this file must not invent one; same probe doctrine as the Video Fit
+    /// picker above). The picker is never tapped here: option handling and
+    /// any stream-selection/codec effect are not deterministic in the
+    /// Simulator (VP9/AV1 cannot decode there) and are device-smoke §14h.
+    ///
+    /// Sibling-dependence: if no codec row is reachable under the "Codec"
+    /// search on this build (sibling `playback-intelligence` not landed,
+    /// or the row lives under a differently-worded search term), SKIP with
+    /// that rationale instead of failing on UI that has not landed. No
+    /// fixed sleeps — existence waits only.
+    func testCodecPreferencePickerExistsWhenRowLanded() throws {
+        openSettingsFiltered(to: "Codec")
+        let form = app.collectionViews.firstMatch
+        let picker = app.descendants(matching: .any)
+            .matching(
+                NSPredicate(
+                    format: "label CONTAINS[c] 'codec' OR identifier CONTAINS[c] 'codec'")
+            )
+            .firstMatch
+        UITestHelpers.scrollUntilVisible(picker, in: form)
+        guard picker.waitForExistence(timeout: 10) else {
+            throw XCTSkip(
+                "No codec preference picker found under Settings search 'Codec' "
+                    + "(label/identifier containing 'codec') — depends on sibling "
+                    + "playback-intelligence landing the picker row in Player settings "
+                    + "(or its search wording differing); stream-selection effect is "
+                    + "device-smoke §14h, not asserted here")
+        }
+        XCTAssertTrue(
+            picker.exists,
+            "Codec preference picker must exist in Player settings when the row has landed")
+    }
 }

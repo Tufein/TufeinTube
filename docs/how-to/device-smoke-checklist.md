@@ -1,6 +1,6 @@
 > status: current (2026-12-19)
 
-# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0 + W17 + V4.0)
+# On-device smoke checklist (W2 + W3 + W9 pop-up + V2.0 + W13 + W15 + V3.0 + W17 + V4.0 + V5.0)
 
 **When to use:** after installing a new build on Stefan's iPhone, run this one pass over
 everything shipped in W2 and W3 — plus the W9 pop-up swipe-down with Home return
@@ -34,6 +34,17 @@ boundary, and WS4 step 4 (§13h) is internal/regression-only — read those
 before judging an absence there. §13a follows
 [install-altstore.md](install-altstore.md) (AltStore install/refresh/update
 cannot be exercised in the Simulator at all).
+For a build claiming V5.0, also run §14 below; on older builds mark §14 N-A
+("not in this build") rather than failing it. Inside §14, TOS cast (§14a) is
+conditional on format-URL resolution qualifying on this build, background
+downloads (§14e) may legitimately be partial and are judged only on observable
+behaviour after suspension, SponsorBlock mute (§14b) and the library/playback
+items (§14g/§14h) carry their own honest N-A wording where a control is absent,
+and WS4/regression sanity (§14i) is internal/regression-only — read those
+before judging an absence there. The release-CI pipeline itself is not a
+device-smoke item: there is nothing to tap on the phone for it, so mark that
+leg N-A here ("release CI — covered by the release notes/workflow, not device
+smoke") rather than failing the build for it.
 
 **How to record:** for every item write Pass / Fail / N-A plus one line of notes (what
 you saw, video id, account state). Copy the template at the bottom into the
@@ -1587,6 +1598,345 @@ WS4 step 4 (internal — regression only):
   AVPlayer (each path reached, or its N-A reason recorded), the swipe-down
   fallback behaves as in §2, and no user-visible change is observed.
 
+## 14. V5.0 additions — TOS cast (conditional), SponsorBlock mute, format sizes + parallel playlist downloads, transcript language, background downloads, new locales, library polish, playback intelligence, regression sanity — on device only
+
+Run this section only on a build that claims to include V5.0. Record the app
+version/build from *Before you start*, the account state and the network path
+(Wi-Fi/cellular, VPN on/off) for the whole section. Conditional items carry
+their own honest N-A conditions, stated in place: (a) the TOS cast button
+appears only if format-URL resolution qualifies on this build, (e) background
+downloads may be partial and are judged on what is observable after
+suspension, (b)/(d)/(g)/(h) each leg may record an honest N-A where its
+control is absent on this build, and (i) is internal/regression-only. Absence
+on an older build is not a failure; absence on the V5.0 candidate build is —
+unless the sub-item states its own boundary below.
+
+TOS cast (conditional — only if URL resolution qualifies on this build):
+
+- [ ] **(a) TOS cast button — shown only when a resolved URL qualifies:**
+      put the phone and a Chromecast on the **same Wi-Fi/network** (note the
+      device name and network; turn a VPN off for this step, since VPNs
+      commonly break local discovery). Allow the Local Network permission
+      prompt if iOS shows one. Open a normal video on the **TOS** player
+      (note the video id and account state) and look for a cast button in
+      its controls/top bar (note exactly where you looked — this build may
+      place it differently from the AVPlayer `player.castButton`).
+      **Only if a TOS cast button is present on this build:** tap it with a
+      Cast device in range — expected: a device list showing that device by
+      name; select it and expected: playback moves to the TV playing the
+      URL this build resolved for the current video (note what actually
+      played), the phone shows the casting state, and play/pause/seek from
+      the phone control the TV playback. Stop/return cast from the phone:
+      playback comes back locally (or stops cleanly, per this build —
+      record which), with no duplicate audio and no orphaned TV session.
+      **If no TOS cast button is present:** mark N-A with “no TOS cast
+      button on this build — format-URL resolution did not qualify /
+      documented boundary” and say where you looked; a missing button alone
+      is not a Fail of this pass (there must be no fake/dead button standing
+      in for it), while a visible button that opens nothing, discovers
+      nothing in range, or claims to cast without a resolvable URL *is* a
+      Fail. **Honest N-A for the session itself:** no Chromecast on the
+      network → N-A with “no Chromecast on network”, never a pass claim for
+      casting. The AVPlayer cast leg is unchanged — cross-reference §13b if
+      you did it this run rather than repeating the whole cycle here.
+- Pass when: the TOS leg either casts a resolved URL to the real device and
+  stops cleanly — or its absence is recorded N-A above with the places
+  looked and no dead button shown — and no fake cast claim is made anywhere
+  resolution did not qualify.
+
+SponsorBlock mute action (per category; volume restored in every exit path):
+
+- [ ] **(b) Mute silences a segment and always restores the volume:** open
+      **Settings → SponsorBlock** (note the exact section/labels) and find
+      the per-category action control this build offers (skip/toast/nothing
+      rows, plus the new **Mute** action where present — note the exact
+      wording/place). **If no Mute action exists on this build:** mark N-A
+      with “SponsorBlock mute action not in this build” and list where you
+      looked (per-category rows for at least two categories) — that is the
+      honest outcome if this sibling did not land a mute row here, and a
+      visible mute control that does nothing *is* a Fail. **If present:**
+      set one category you have a known segment for to **Mute** (note the
+      category and the video id) and leave a second category at its previous
+      action. Play that video on the **TOS** player (and repeat the core
+      check on AVPlayer if this build/device reaches it — note how you got
+      there, or mark that path N-A with its reason). Expected during the
+      segment: the video keeps playing visually, the segment is **not**
+      seek-skipped past, and the audio is **audibly muted** (volume 0 — the
+      deliberate audible check is the point; note that you heard silence,
+      not merely a toast). Expected at every exit from the segment: the
+      volume returns to what it was before the segment. Exercise each exit
+      separately and record the outcome per exit: (i) letting the segment
+      end naturally; (ii) seeking forward out of the segment while muted;
+      (iii) seeking back into/before the segment while muted; (iv) pausing
+      inside the segment, then resuming; (v) the video ending (or closing
+      the player / switching video) while muted — the next video must start
+      at normal audible volume, never stuck muted. Finally set the category
+      back to its previous action and confirm that action (skip/toast)
+      behaves as in §11c/§13g again.
+- Pass when: Mute is offered per category, audio is audibly silent only
+  during the muted segment on the path(s) tested, and the pre-segment volume
+  is restored on natural end, seek out, seek back, pause/resume and
+  video-end/switch — or the absence is recorded N-A above with no inert
+  mute control shown.
+
+Download format sizes + parallel playlist downloads:
+
+- [ ] **(c) Sizes shown where the parser delivers them; playlist downloads
+      run in parallel within the concurrency setting:** prerequisite:
+      Downloads compiled in as in §8 (personal build; only download content
+      you have the rights/permission to test with — note the video ids).
+      **Sizes:** open the **"Download…"** format picker as in §12a (note the
+      labels offered). Expected: a format row shows its **file size where
+      that format’s content length is actually known** (note one format
+      with a size and the exact wording, e.g. MB/GB); a format with no known
+      length may honestly show no size — a missing size there is expected,
+      an invented/guessed size is a Fail. Download one picked format with a
+      shown size and compare against the size recorded for the completed
+      row in **Library → Downloads** (note both — allow for container/
+      rounding differences; a wildly different magnitude is worth noting,
+      byte-exactness is not the claim). **Parallel playlist:** pick a
+      playlist with at least three not-yet-downloaded videos (note the
+      playlist and ids; including one already-downloaded video is fine and
+      should still be archive-skipped per §13e — no duplicate row), confirm
+      the max-concurrent-downloads setting from §10c (note label/value;
+      default 2 where offered), then start the playlist bulk download.
+      Expected: up to that many downloads progress **at the same time**
+      (two progress rows advancing together at the default 2), the rest
+      wait queued rather than failed; when one finishes or is paused, the
+      next waiting download starts. If the build instead downloads strictly
+      one-by-one despite a concurrency setting above 1, record the exact
+      states you saw — parallelism within the setting is the claim of this
+      item. Finish the run (or pause/cancel cleanly) and confirm every
+      completed video plays from Downloads.
+- Logs to check: filter for `[download]` around the picker and the bulk run;
+  copy any exact size/parallel/skip line(s) into your notes if this build
+  logs them — the on-screen sizes and simultaneous progress are the primary
+  evidence.
+- Pass when: sizes appear exactly where a content length was delivered (and
+  are absent, not invented, where it was not), a sized format downloads at
+  roughly the shown size, playlist downloads progress in parallel within
+  the concurrency setting with the remainder queued (archive skip intact),
+  and no download is lost or duplicated.
+
+Transcript language switch:
+
+- [ ] **(d) Transcript follows the chosen language (incl. auto-translation):**
+      open a video **with captions in more than one language/track** on the
+      watch page (note the video id, player path — TOS or AVPlayer — and the
+      tracks/languages this build offers; try a second captioned video
+      before concluding if the first offers only one language). Open the
+      transcript viewer as in §8d (note the entry point) and find the
+      **transcript language picker** this build offers (note the exact
+      label/place and the options shown — original track, other tracks,
+      and any auto-translated `tlang` options). Switch away from the
+      original/default language to a different one (e.g. English → Dutch).
+      Expected: the transcript lines re-render in the chosen language
+      (spot-check that meaning follows the original lines where you can
+      judge), timestamps stay aligned with the same moments, and §8d/§12b
+      behaviour (search, tap-to-seek, copy/export where offered) still
+      works in the switched language. Switch to a second language, then
+      back to the original: each switch takes effect without reopening the
+      video. **Preference:** if this build offers a preferred transcript
+      language in Settings (note the label/place), set it to the non-original
+      language, reopen the transcript on this or another captioned video:
+      expected: that language/track is selected where the video offers it;
+      where a video does not offer the preferred language, an honest
+      fallback to an offered track (record which) — the original caption
+      events remain the source, never invented lines. **If no language
+      picker/preference exists on this build:** mark N-A with “transcript
+      language picker not in this build”, list the video ids tried and where
+      you looked (transcript sheet, player caption menu, Settings search) —
+      §8d/§12b behaviour itself is unchanged and cross-referenced, not
+      re-failed here by this item alone (on a build claiming this feature,
+      however, a missing picker is this item’s failure evidence).
+- Pass when: switching the transcript language (incl. an auto-translated
+  track where offered) re-renders the same timed lines in that language
+  with search/seek intact and switching back restores the original — or
+  the honest N-A above is recorded with the videos/places tried.
+
+Background download continuation (observable behaviour only):
+
+- [ ] **(e) Downloads still advance (or cleanly resume) after suspension:**
+      prerequisite: Downloads compiled in as in §8, and a download large
+      enough to still be running after you leave the app (note the video
+      id, format/size if §14c showed one, and the progress shown when you
+      leave). Start the download, confirm it is actively progressing in
+      **Library → Downloads**, then **lock the phone / press Home and switch
+      to another app** for a while (note roughly how long you were away and
+      whether the device locked). Return and reopen Downloads. Expected
+      observable behaviour, in order of strength: **either** progress
+      advanced while you were away or the download completed in the
+      background (reopening shows the advanced progress / completed row,
+      and it plays), **or** — the documented partial boundary — the
+      download cleanly kept its paused/partial state and resumes per §10c
+      honesty on return (true Range continue only where the server
+      advertised it, otherwise a visibly fresh restart, never a faked
+      resume). Record exactly which behaviour you observed, with the
+      before/after progress values. Do not claim “continued in background”
+      from a download that merely finished quickly while the app was still
+      foregrounded — if you cannot separate the two timings, say so and
+      record the timings honestly. Also confirm the §10c queue state
+      (concurrency/pause/retry) survives the suspension intact and no row is
+      lost or duplicated afterwards. **If this build makes no background
+      progress and suspension loses/restarts the download without the §10c
+      honesty above:** record the exact observed boundary — on a build
+      claiming full background downloads that is a Fail for this item; where
+      the release notes document a partial boundary, an exact-boundary
+      record (advanced vs resumed vs restarted, with timings) is the honest
+      N-A/pass wording for that leg instead of a blanket claim either way.
+- Logs to check: filter for `[download]` around suspension/return and copy
+  any exact background/resume/restart line(s) into your notes if this build
+  logs them; the before/after progress on screen is the primary evidence.
+- Pass when: after suspension the download observably advanced/completed in
+  the background, or cleanly resumed with §10c honesty and queue state
+  intact (partial boundary recorded exactly) — never a lost, duplicated or
+  fake-resumed download presented as background progress.
+
+New locales spot-check (device/system language):
+
+- [ ] **(f) A new v5 locale renders the interface (system-language path):**
+      the eight v5 locales are **uk, pl, sv, fi, cs, hu, ro, el**. This app
+      follows the system/device language for interface strings (standard
+      string-catalogue behaviour): there is **no separate in-app language
+      picker to hunt for unless this build shows one** — note if you find
+      one, and use it instead of the system path if so. Pick **one** new
+      locale (e.g. Ukrainian `uk`): set it via iOS **Settings → General →
+      Language & Region** (add/select it as preferred language), or via the
+      per-app path **Settings → TufeinTube → Language** if iOS offers one
+      for this build — note the exact path you used. Force-quit and relaunch
+      the app. Expected: the main interface renders in the chosen language
+      — tab names, Settings section/row labels, and at least one player
+      control label (reveal the controls) are in that language rather than
+      falling back to English for the main strings, with no raw
+      localization keys/placeholders shown and nothing so truncated that
+      navigation breaks (note the exact labels you saw). Switch to a second
+      new locale (e.g. Polish `pl`) if time permits and spot-check Settings
+      the same way. Afterwards restore your original device language and
+      relaunch once to confirm the interface follows it back. **Honest
+      boundaries:** if the chosen locale cannot be selected at device/app
+      level, or the app falls back to English, record the locale, the exact
+      selection path tried and what the app showed — that is the evidence
+      for this item (a locale missing from this build’s catalogue/regions
+      is recorded here, not papered over); do **not** claim all eight
+      locales were device-checked from a one/two-locale spot-check.
+- Pass when: at least one new v5 locale is selectable and demonstrably
+  renders the main interface in that language after relaunch (second locale
+  noted if tried), the original language restores cleanly — or the exact
+  selection/fallback failure above is recorded per locale tried.
+
+Library polish trio — queue total duration, playlist clone, shuffle-play:
+
+- [ ] **(g) Queue total, clone a playlist, shuffle-play a playlist:** three
+      legs; record each leg’s result separately (a leg blocked by its
+      account precondition is N-A for that leg, not a pass for the trio).
+      **Queue total duration:** set up a queue of at least 3 videos with
+      known durations (Play Next / Start Radio; note the ids/durations),
+      open **Library → Current Queue → Manage Queue** as in §8f. Expected:
+      a **total duration** for the queue is shown (note the exact
+      wording/label and where it sits); spot-check the arithmetic against
+      the individual durations (allow rounding to whole minutes/seconds as
+      displayed). Remove one non-current item (§8f): expected the total
+      drops accordingly. Reorder/shuffle the queue: expected the total is
+      unchanged by order. Clear the setup queue afterwards if it is no
+      longer needed. **Playlist clone (account path):** signed in, open a
+      playlist you own (note the playlist, account state and video ids; use
+      a test playlist you may freely copy) and find the clone/copy action
+      this build offers (note the exact label/place). Expected: a cloned
+      playlist appears in your library with the same videos in the same
+      order (note the name this build gives the copy), and the original is
+      unchanged; relaunch persists both. If clone is only offered signed-in
+      and you ran signed-out, record that state rather than forcing it.
+      **Shuffle-play:** open a playlist with at least 3 videos (note which)
+      and find its shuffle-play action (note the exact label/place).
+      Expected: playback starts on a playlist video in shuffled order — the
+      first track may be any playlist item (note which played first), and
+      where the queue/up-next surface shows the order, it is a permutation
+      containing each video once; playing the playlist normally afterwards
+      (where offered) restores playlist order. **If a leg’s control is
+      absent on this build:** mark that leg N-A with “<leg> not in this
+      build” and list where you looked (queue sheet header/total area,
+      playlist actions/menu, playlist header buttons) — on a build claiming
+      this feature that absence is the leg’s failure evidence; a visible
+      control that does nothing is a Fail in any case.
+- Pass when: each leg is observed directly — the queue total is shown and
+  arithmetically sane under remove/reorder, a clone lands as an unchanged-
+  original-preserving copy in order, and shuffle-play starts shuffled
+  playback of the playlist — or the leg’s honest N-A/blocker above is
+  recorded with account state and places looked.
+
+Playback intelligence — codec preference, cellular cap, Low Power reductions:
+
+- [ ] **(h) Codec picker takes effect; cellular cap and Low Power Mode are
+      honoured where testable:** three legs, recorded separately. **Codec
+      preference:** find the codec preference picker in Player settings
+      (search Settings for “Codec” if needed; note the exact label, the
+      offered values — e.g. Auto/AV1/VP9/H264 — and the value you started
+      from). Note any migration from an older on/off setting only if this
+      build shows it (record the wording; persistence across relaunch is
+      the observable). Pick a video offering multiple codecs (note the id)
+      and a non-Auto preference: expected the selection is honoured during
+      stream selection **where that codec is offered for this video** —
+      evidenced by the stats-for-nerds overlay / quality picker showing the
+      preferred codec on the started stream (note the exact readout), with
+      playback starting normally. The Simulator cannot decode VP9/AV1, so
+      on Simulator judge *selection* (stats/picker readout), never decoding
+      (§14i/AGENTS note), and say so. Switch preference and replay/change
+      video: the readout follows the new preference; back to Auto restores
+      the build’s default choice. Where the preferred codec is not offered
+      for a video, an honest fallback to an offered codec (recorded) is
+      expected, not a stuck/dead player. **Cellular cap:** testable only on
+      a real WWAN path — turn Wi-Fi **off** (cellular on; note device/carrier
+      path and iOS Low Data Mode state if on), find the cellular/WWAN cap
+      control or readout this build offers (note label/value/place; the cap
+      may be a fixed behaviour rather than a picker — record exactly what
+      the build shows). Play a video: expected the started stream/quality
+      respects the cap as shown (stats/quality readout, note it). Re-enable
+      Wi-Fi: expected the cap no longer applies (higher quality selectable
+      again). **If no real cellular path is available** (Simulator, or a
+      Wi-Fi-only device): mark this leg N-A with “no cellular path on this
+      device/simulator” — do not fake it by throttling Wi-Fi. **Low Power:**
+      turn iOS **Low Power Mode** on (Settings → Battery; and note separately
+      if this build also offers its own low-power toggle — test the one(s)
+      offered, do not conflate them), then play a video: expected the
+      reductions this build implements under low power are applied — record
+      the exact observable behaviour you can actually see (e.g. ambient/
+      backdrop visuals reduced or off, automatic quality upgrade held back,
+      stats/readouts/settings state if shown); effects with no on-screen
+      readout are recorded as “not observable here”, not claimed. Turn Low
+      Power Mode off: expected normal behaviour resumes. **If a leg’s
+      control/readout is absent on this build:** mark that leg N-A with
+      “<leg> not in this build” and list where you looked (Settings search
+      terms used, Player settings, stats overlay) — a visible picker that
+      changes nothing is a Fail in any case.
+- Pass when: the codec preference demonstrably steers stream selection
+  (readout evidence; fallback where the codec is unoffered is honest), the
+  cellular cap is observed on a real WWAN path or honestly N-A’d without
+  cellular, and Low Power Mode’s reductions/restoration are observed for
+  the reductions this build exposes — toggling any of them never breaks
+  playback startup.
+
+Regression sanity (internal — no new behaviour expected from the engines):
+
+- [ ] **(i) Playback and cold start still behave as in §2–§13:** there is
+      nothing new to tap for this leg. Run a short regression pass against
+      your earlier results from this same run: cold-launch (force-quit),
+      Home/Library/Settings load without a new error/empty regression;
+      on TOS play a normal video — ready/playing, playhead advances,
+      pause/resume/seek/change-video work; on Shorts page once each way; if
+      this build/device reaches AVPlayer, the same there (note how you got
+      there, or its N-A reason); quick swipe-down sanity (§2) once. Compare
+      against §2/§8/§9/§11/§12/§13 of this run: any *new* dead player, stuck
+      buffering, lost fallback or error banner where those steps passed is
+      a Fail for this leg — note the video id, player path and steps, and
+      copy any `[pip]`/playback error line from the log. Note explicitly:
+      "no user-visible change observed" is the expected Pass wording for the
+      engine side of this leg; the v5 user-visible features are §14a–§14h
+      above, not this item.
+- Pass when: cold start and playback start/behave as before on TOS, Shorts
+  and AVPlayer (each path reached, or its N-A reason recorded), the
+  swipe-down fallback behaves as in §2, and no user-visible regression is
+  observed.
+
 ## Results
 
 Append one dated entry per device pass (newest last). Copy this template:
@@ -1650,5 +2000,14 @@ Append one dated entry per device pass (newest last). Copy this template:
 | 13f. Downloaded chapters (V4, conditional)  | Pass/Fail/N-A    | video id with chapters, format picked?, external player(s) used, chapters shown + seek lands right? or N-A "no embedded chapters observed in <players> — documented boundary" (single file opened standalone) |
 | 13g. SponsorBlock submit + Service Health (V4 regression) | Pass/Fail/N-A | TOS/AVPlayer?, video id + genuine segment, cancel submitted nothing?, submit answered?, known segment still skips/toasts per settings?, Service Health SponsorBlock healthy/no-data wording (no false failure/404)? |
 | 13h. WS4 step 4 regression (V4, internal)   | Pass/Fail/N-A    | playback starts via TOS/Shorts/AVPlayer (paths reached or N-A reasons)?, pause/seek/change-video?, swipe-down fallback as §2?, "no user-visible change observed"? |
+| 14a. TOS cast, resolved URL (V5, conditional) | Pass/Fail/N-A    | cast button present on this build? (if present: resolved URL cast cycle + stop clean?; if absent: N-A "no TOS cast button — resolution did not qualify/documented boundary" + places looked) or N-A "no Chromecast on network"? device/network, video id? |
+| 14b. SponsorBlock mute per category (V5)     | Pass/Fail/N-A    | Mute action present? label/place, category+video id, TOS/AVPlayer? audible silence during segment?, volume restored on natural end/seek out/seek back/pause-resume/video end? or N-A "mute action not in this build" + places looked |
+| 14c. Format sizes + parallel playlist downloads (V5) | Pass/Fail/N-A    | video ids, size shown where? one sized format downloaded at roughly shown size?, concurrency setting/label, multiple progress rows advancing together?, queue/archive-skip intact? `[download]` line if any |
+| 14d. Transcript language switch (V5)        | Pass/Fail/N-A    | video ids tried, player path, picker label/place + options offered?, switched language renders same timed lines + search/seek?, preference persisted/fallback honest? or N-A + places looked |
+| 14e. Background download continuation (V5)  | Pass/Fail/N-A    | video id/format, progress before leaving, away duration/locked?, progress after return (advanced/completed in background or clean §10c resume/restart)? exact partial boundary if any, `[download]` line |
+| 14f. New locales spot-check (V5)             | Pass/Fail/N-A    | locale(s) tried (uk/pl/sv/fi/cs/hu/ro/el), selection path used (device vs per-app vs in-app picker if any)?, main interface labels seen in that language?, original language restored? or exact selection/fallback failure per locale |
+| 14g. Library polish trio (V5)               | Pass/Fail/N-A    | per leg: queue total wording/place + arithmetic under remove/reorder?, clone label/place + copy order/name + original unchanged (account state)?, shuffle-play label/place + first track/permutation? or per-leg N-A + places looked |
+| 14h. Playback intelligence (V5)             | Pass/Fail/N-A    | per leg: codec picker label/values + stats readout follows preference (selection, not decode, on Simulator)?, cellular cap observed on real WWAN (Wi-Fi off state) or N-A "no cellular path"?, Low Power iOS/in-app toggle + reductions observed/restored? or per-leg N-A + places looked |
+| 14i. Regression sanity (V5, internal)       | Pass/Fail/N-A    | cold start Home/Library/Settings?, playback starts via TOS/Shorts/AVPlayer (paths or N-A reasons)?, pause/seek/change-video?, swipe-down fallback as §2?, "no user-visible change observed"? |
 
 Free-text notes: <anything surprising, exact repro steps for failures, log excerpts>

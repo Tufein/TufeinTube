@@ -56,6 +56,16 @@ not on the App Store or TestFlight.
   4× with one-finger pan while zoomed, double-tap to reset when zoomed, auto-reset
   on video change/rotation (and mini/PiP entry on AVPlayer), and swipe-down
   dismissal disabled while zoomed so panning never dismisses the player
+- Codec preference in Player settings (Auto/AV1/VP9/H264 where this build offers
+  the picker): the preferred codec steers stream selection where the video
+  offers it, with an honest fallback to an offered codec where it does not;
+  existing installs migrate safely from the previous setting
+- Cellular and Low Power awareness where this build offers it: a cellular
+  (WWAN) quality cap limits the started stream on mobile data, and Low Power
+  Mode applies the reductions this build implements for it (for example
+  ambient visuals off and no automatic quality upgrade) until Low Power Mode
+  is turned off again; the exact cap/reductions follow the setting and system
+  state shown on the build
 - Audio-only mode (AVPlayer), Picture-in-Picture (including background/auto-PiP on
   supported devices), mini-player with background audio, adjustable and custom speeds
   (including per-channel speed memory), seek intervals, sleep timer with fade-out, and
@@ -78,17 +88,26 @@ not on the App Store or TestFlight.
   video: timestamped caption lines in a sheet you can search, tapping a line
   seeks playback to that moment, and Copy Transcript (timestamped plain text)
   plus Export .srt (via the share sheet) are offered in the same viewer; an
-  empty/unavailable transcript offers neither
+  empty/unavailable transcript offers neither. A transcript language picker
+  (including auto-translated `tlang` tracks where the captions offer them)
+  switches the same timed lines to another language, following a preferred
+  transcript language from settings where this build offers one, with the
+  original caption events remaining the source
 - Orientation lock on iPhone, captions/subtitles, multi-track audio selection, and Now
   Playing metadata; iPad shows a two-column watch page in regular width / Stage Manager
 - SponsorBlock undo/report parity across TOS, AVPlayer and Shorts, with hidden-toast
-  setting respected
+  setting respected; per-category actions include **Mute** where offered, which
+  silences the audio during a segment and restores the previous volume
+  afterwards — including after seeking out of the segment, pause/resume, or the
+  video ending while muted
 - Screenshot action in both players (TOS and AVPlayer more menus): saves the
   current frame to Photos while playback continues uninterrupted
-- Chromecast casting (AVPlayer; TOS where a stream URL is available): cast the current
-  video from the player to a Google Cast device on the same network and control/stop
-  the session from the phone; where the TOS embed exposes no directly fetchable
-  stream URL, no cast button is shown there rather than a dead one
+- Chromecast casting (AVPlayer; TOS where format-URL resolution qualifies): cast the
+  current video from the player to a Google Cast device on the same network and
+  control/stop the session from the phone. On the TOS player a cast button is
+  shown only when this build resolves a fetchable HTTPS stream URL for the
+  current video that passes the cast policy; where resolution does not
+  qualify, no cast button is shown there rather than a dead one
 
 ### Content & feeds
 - Home, Subscriptions, Shorts, History, Search, Playlists, Library, and channel pages
@@ -116,7 +135,17 @@ not on the App Store or TestFlight.
   Focus modes (All / No Shorts / No Live / Calm) filter Home and subscriptions.
   The current queue can be saved as a guest-local playlist from Queue Management
   (Library → Current Queue → Manage Queue), preserving queue order with
-  duplicates removed on video id; an empty queue offers no save
+  duplicates removed on video id; an empty queue offers no save. Queue
+  Management also shows the queue's total duration (which follows removals but
+  not reordering/shuffling)
+- Playlist clone and shuffle-play where this build offers them: clone a playlist
+  through the signed-in account paths into a copy with the same videos in the
+  same order (the original is unchanged), and start a playlist with
+  shuffle-play so playback begins in shuffled order instead of from the first
+  item
+- Localisation in **25 locales in total** on v5 builds (including Ukrainian,
+  Polish, Swedish, Finnish, Czech, Hungarian, Romanian and Greek added in v5);
+  the interface language follows the system/app language
 - Trending shelf on Home with a full trending list, backed by the existing browse
   infrastructure (honest empty/error state when no trending data is returned)
 - Subscription import/export: import subscriptions from CSV (Takeout
@@ -146,7 +175,8 @@ not on the App Store or TestFlight.
 ### Ad & sponsor blocking
 - **No first-party ads or tracking SDKs.** The iOS TOS embed can still show YouTube's own
   ads or playback limitations; the project tracks this honestly in the feature roadmap.
-- SponsorBlock with per-category skip/toast/nothing controls, undo, minimum length, and
+- SponsorBlock with per-category skip/toast/mute/nothing controls (mute silences
+  the segment and restores the volume afterwards), undo, minimum length, and
   excluded channels, plus submitting your own segment (in/out/category) from both
   players' more menus
 - DeArrow community titles/thumbnails (off by default) and Return YouTube Dislike
@@ -155,9 +185,14 @@ not on the App Store or TestFlight.
   are off by default**.
 
 ### Integrations
-- Chromecast casting (AVPlayer; TOS where a stream URL is available): discover a
-  Google Cast device on the same network, cast the current playback, and
-  stop/return from the phone
+- Chromecast casting (AVPlayer; TOS only where format-URL resolution delivers a
+  fetchable HTTPS URL that passes the cast policy): discover a Google Cast
+  device on the same network, cast the current playback, and stop/return from
+  the phone; a TOS cast button whose resolution does not qualify is not shown
+- Tagged-release CI and the AltStore source: a tagged release builds the source
+  zip and unsigned IPA as release assets and regenerates `altstore/source.json`,
+  so AltStore announces the new version and updates the app over the existing
+  install (no need to re-add the source or delete the app first)
 - Safari Web Extension and Share Extension
 - Optional iCloud sync (off by default; requires iCloud capability configuration and a
   paid developer account)
@@ -166,11 +201,17 @@ not on the App Store or TestFlight.
   download from the player or a video card, instantly at the preferred quality
   with the plain Download action or with a per-download format chosen first via
   "Download…" (available resolutions/audio-only/subtitles where offered, opened
-  before downloading; cancelling starts nothing), play from Library → Downloads,
+  before downloading; cancelling starts nothing; a format's file size is shown
+  where the format parser delivers its content length — no size is invented
+  where it does not), play from Library → Downloads,
   and swipe to delete, with a download queue: pause/resume/retry per download (honest
   Range resume only when the server advertised it, otherwise a visible fresh
-  restart) and a max-concurrent setting (default 2, FIFO waiting queue); playlist
-  and queue downloads skip videos already in the download archive instead of
+  restart) and a max-concurrent setting (default 2, FIFO waiting queue);
+  playlist downloads run in parallel within that concurrency setting, and
+  downloads continue after app suspension on the background path where this
+  build supports it (otherwise they resume cleanly per the pause/resume honesty
+  above — the exact boundary is documented in the device smoke checklist §14e);
+  playlist and queue downloads skip videos already in the download archive instead of
   downloading them again, and chapter metadata is embedded in downloads where
   the file format supports it; audio
   downloads carry embedded title/channel/artwork metadata, and a Save Thumbnail
@@ -186,7 +227,9 @@ Releases publish an unsigned IPA plus an AltStore source
 from the release page (the raw file on `main` is
 `https://raw.githubusercontent.com/Tufein/TufeinTube/main/altstore/source.json`)
 — and AltStore signs and installs the app with your own Apple ID on your
-device. Personal Team certificates expire after 7 days; AltStore
+device. When a newer version is published to the source, AltStore offers the
+update over your existing install — no need to re-add the source or delete the
+app first. Personal Team certificates expire after 7 days; AltStore
 auto-refreshes while your device and the Mac running AltServer share a
 Wi-Fi network, and manual refresh is always available. Full step-by-step
 guide (AltServer → AltStore app → source → refresh → updates):

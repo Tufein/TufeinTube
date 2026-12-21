@@ -1,5 +1,98 @@
 # TufeinTube — release notes
 
+## V5.0-ronde — TOS-cast via resolutie, SponsorBlock-mute, slimmere downloads en acht nieuwe talen (21 december 2026)
+
+- **TOS-casten zodra resolutie kwalificeert (voorwaardelijk):** in de
+  TOS-speler verschijnt een cast-knop alleen als deze build erin slaagt de
+  stream-URL van de huidige video betrouwbaar te resolven én die URL de
+  cast-controle passeert; dan cast je de video naar een Chromecast op
+  hetzelfde netwerk en bedien/stop je de sessie vanaf de telefoon. Slaagt
+  resolutie niet, dan blijft de knop in TOS bewust verborgen in plaats van
+  een nepknop te tonen die niets kan casten — die grens staat in de
+  toestelchecklist §14a. Het bestaande casten op de AVPlayer blijft
+  ongewijzigd (§13b).
+- **SponsorBlock-actie “Mute” per categorie:** naast overslaan, toast en
+  niets kun je een categorie nu op **Mute** zetten: tijdens een segment
+  wordt het volume op nul gezet (de video blijft gewoon spelen, hij springt
+  het segment niet voorbij), en daarna wordt het vorige volume altijd
+  hersteld — ook als je uit het segment zoekt, pauzeert/hervat, of de video
+  eindigt of wisselt terwijl het segment nog gemuted is. De instelling staat
+  per categorie naast de bestaande acties; terugzetten op skip/toast/nothing
+  herstelt het oude gedrag (§14b).
+- **Downloadformaten mét groottes + parallelle playlist-downloads:** de
+  formaatkiezer vóór het downloaden toont nu de bestandsgrootte van een
+  formaat **waar de parser de contentLength daadwerkelijk levert** — is de
+  lengte onbekend, dan wordt er bewust geen grootte verzonnen. Een hele
+  playlist downloaden loopt voortaan parallel binnen de bestaande
+  concurrency-instelling (§10c): meerdere downloads vorderen tegelijk, de
+  rest wacht in de rij, en het archief-overslaan van al gedownloade video’s
+  (§13e) blijft gelden (§14c).
+- **Transcript in een gekozen taal:** de transcript-viewer krijgt een
+  taalkeuze, inclusief automatisch vertaalde tracks via `tlang` waar de
+  captions die aanbieden. De originele caption-events blijven leidend — een
+  vertaalde track toont dezelfde regels op dezelfde momenten in de gekozen
+  taal — en waar deze build een voorkeurstaal voor transcripten aanbiedt,
+  wordt die gevolgd met een eerlijke terugval op een aangeboden track als de
+  voorkeurstaal bij een video ontbreekt (§14d).
+- **Downloads die doorlopen na suspensie (waar haalbaar):** downloads
+  vorderen ook door als je de app verlaat, de telefoon vergrendelt of van app
+  wisselt, voor zover het achtergrondpad van deze build dat dekt; kom je
+  terug, dan zie je de doorlopende of voltooide download — of, aan de
+  gedocumenteerde grens van dit deel, een nette hervatting volgens het
+  bestaande eerlijke §10c-gedrag (echte Range-hervatting alleen als de
+  server die adverteerde, anders een zichtbaar verse start). Wat precies
+  doorloopt en waar de grens ligt, wordt in de toestel-smoke §14e aan waarneembaar
+  gedrag gemeten, niet breder geclaimd.
+- **Acht nieuwe talen (catalogus naar 25 talen in totaal):** het
+  interface vertaald in het **Oekraïens (uk)**, **Pools (pl)**, **Zweeds
+  (sv)**, **Fins (fi)**, **Tsjechisch (cs)**, **Hongaars (hu)**, **Roemeens
+  (ro)** en **Grieks (el)** — samen met de bestaande talen komt de catalogus
+  daarmee op **25 talen in totaal**. De taal volgt de apparaat-/systeemtaal
+  (of de per-app-taal als iOS die aanbiedt); een toestel-steekproef met een
+  nieuwe taal staat in §14f.
+- **Bibliotheek-polish — totale wachtrijduur, playlist klonen, shuffle-play:**
+  Queue Management toont de totale duur van de wachtrij (die meebeweegt als
+  items worden verwijderd, maar niet verandert van herschikken/shufflen);
+  een playlist is te **klonen** via de bestaande account-paden (de kopie
+  landt met dezelfde video’s in dezelfde volgorde, het origineel blijft
+  ongewijzigd); en playlists kun je **shuffle-play** starten, waarbij de
+  weergave in gewillekeurige volgorde begint in plaats van strikt vanaf het
+  eerste item (§14g).
+- **Playback-intelligentie — codec-voorkeur, mobiele datalimiet, stroomspaarstand:**
+  in de spelersinstellingen kies je een **codec-voorkeur** (auto/AV1/VP9/H264
+  waar deze build de kiezer aanbiedt) die de streamselectie stuurt waar de
+  video die codec aanbiedt, met eerlijke terugval op een aangeboden codec én
+  een migratie-veilige instelling voor bestaande installaties. Op mobiel
+  (WWAN) begrenst een **cellulaire kwaliteitscap** de gekozen stream waar
+  deze build die cap toepast, en in **stroomspaarstand** (Low Power Mode)
+  worden de reducties toegepast die deze build daarvoor implementeert —
+  bijvoorbeeld ambient-weergave uit en geen automatische kwaliteitsupgrade
+  (§14h). De exacte cap- en reductiewaarden volgen wat de instellingen en
+  toestelstand op deze build tonen.
+- **Release-CI + AltStore-bron werkt zichzelf bij:** een getagde release
+  wordt voortaan door GitHub Actions gebouwd (bron-zip én ongetekende IPA als
+  release-assets) en de AltStore-bron (`altstore/source.json`) wordt daarbij
+  geregenereerd, zodat AltStore een nieuwe versie meteen aankondigt en de
+  app met één tik over de bestaande installatie bijwerkt — je hoeft de bron
+  niet opnieuw toe te voegen en de app niet eerst te verwijderen (zie
+  [`docs/how-to/install-altstore.md`](docs/how-to/install-altstore.md)).
+  De CI-build zelf is geen toestel-smoke-item: dit hoofdstuk noemt ’m alleen
+  als release-mechanisme (§14 kent hiervoor een eerlijke N-A-notitie).
+- **Nog te verifiëren op toestel (eerlijke kanttekening):** TOS-casten tegen
+  een echte Chromecast (alleen waar resolutie kwalificeert), het hoorbare
+  mute-gedrag en het volumeherstel bij zoeken/pauzeren/einde, formaatgroottes
+  en parallelle playlist-voortgang tegen echte downloads, de transcripttaal
+  op echte captions, het doorlopen/hervatten van downloads na suspensie, een
+  nieuwe taal als apparaatstaal, de bibliotheek-polish-trio en de
+  codec-/cellulaire-/stroomspaar-effecten zijn pas “geverifieerd” na de
+  toestel-smoke (`docs/how-to/device-smoke-checklist.md` §14); de simulator
+  kan geen Cast, PiP of VP9/AV1-decodering draaien en bewijst dit deel dus
+  niet. Dit hoofdstuk noemt bewust geen definitieve versie/build: die wordt
+  bij de releasepoort door de integrator gebumpt en in de gebouwde app én
+  de IPA geverifieerd vóór tagging.
+
+---
+
 ## V4.0-ronde — Installeren via AltStore, playlist-overdracht en de resterende kloven (20 december 2026)
 
 - **Installeren via AltStore (hoofdlijn van deze ronde):** naast de
