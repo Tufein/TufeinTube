@@ -341,10 +341,17 @@ public struct VideoFormat: Identifiable, Hashable, Sendable {
     public var mimeType: String
     public var url: URL?
     public var bitrate: Int?
+    /// Total payload size in bytes when the player response carried a
+    /// usable `contentLength` (V5). `nil` when absent/malformed — callers
+    /// (e.g. the download format picker) show no size rather than guessing.
+    public var contentLength: Int64?
+    /// Approximate stream duration in milliseconds from the payload's
+    /// `approxDurationMs`, when present and usable; otherwise `nil`.
+    public var approxDurationMs: Int64?
 
     public init(
         id: UUID = UUID(), label: String, width: Int, height: Int, fps: Int, mimeType: String, url: URL? = nil,
-        bitrate: Int? = nil
+        bitrate: Int? = nil, contentLength: Int64? = nil, approxDurationMs: Int64? = nil
     ) {
         self.id = id
         self.label = label
@@ -354,6 +361,8 @@ public struct VideoFormat: Identifiable, Hashable, Sendable {
         self.mimeType = mimeType
         self.url = url
         self.bitrate = bitrate
+        self.contentLength = contentLength
+        self.approxDurationMs = approxDurationMs
     }
 
     public var qualityLabel: String { "\(height)p\(fps > 30 ? "\(fps)" : "")" }

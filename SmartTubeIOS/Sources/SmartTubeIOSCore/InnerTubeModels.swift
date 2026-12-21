@@ -424,13 +424,16 @@ public struct PlayerInfo: Sendable {
         }
         let patched = formats.map { fmt in
             VideoFormat(
+                id: fmt.id,
                 label: fmt.label,
                 width: fmt.width,
                 height: fmt.height,
                 fps: fmt.fps,
                 mimeType: fmt.mimeType,
                 url: append(fmt.url),
-                bitrate: fmt.bitrate
+                bitrate: fmt.bitrate,
+                contentLength: fmt.contentLength,
+                approxDurationMs: fmt.approxDurationMs
             )
         }
         return PlayerInfo(

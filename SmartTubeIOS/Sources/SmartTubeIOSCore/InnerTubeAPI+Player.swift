@@ -803,6 +803,54 @@ extension InnerTubeAPI {
 
     // MARK: - Private player helpers
 
+    /// Parses one `streamingData` format dictionary (muxed `formats` and
+    /// adaptive `adaptiveFormats` share this shape). Internal (not private)
+    /// so parser tests can pin the field decoding directly.
+    ///
+    /// `contentLength` / `approxDurationMs` arrive as *strings* in the
+    /// player payload (see `docs/research/yt-dlp.md` §6) and are decoded
+    /// tolerantly: a missing key, a malformed string, or a negative value
+    /// yields `nil` (unknown size/duration), never a failed format — old
+    /// cached payloads without the keys keep decoding. Numeric values are
+    /// also accepted for robustness.
+    static func videoFormat(from format: [String: Any]) -> VideoFormat? {
+        guard format["itag"] is Int else { return nil }
+        let urlStr = format["url"] as? String
+        let url = urlStr.flatMap { URL(string: $0) }
+        let quality = format["qualityLabel"] as? String ?? format["quality"] as? String ?? "unknown"
+        let mimeType = format["mimeType"] as? String ?? ""
+        let width = format["width"] as? Int ?? 0
+        var height = format["height"] as? Int ?? 0
+        // SABR adaptive formats (TV auth) often omit the "height" JSON field even
+        // though qualityLabel is present (e.g. "720p60"). Derive height from the
+        // label so deduplicatedVideoFormats (which requires height > 0) includes them.
+        if height == 0 {
+            let digits = quality.prefix(while: { $0.isNumber })
+            if !digits.isEmpty { height = Int(digits) ?? 0 }
+        }
+        let fps = format["fps"] as? Int ?? 30
+        let bitrate = format["bitrate"] as? Int
+        func nonNegativeInt64(_ key: String) -> Int64? {
+            let value: Int64?
+            if let string = format[key] as? String {
+                value = Int64(string)
+            } else if let int = format[key] as? Int {
+                value = Int64(int)
+            } else if let int64 = format[key] as? Int64 {
+                value = int64
+            } else {
+                value = nil
+            }
+            guard let value, value >= 0 else { return nil }
+            return value
+        }
+        return VideoFormat(
+            label: quality, width: width, height: height, fps: fps, mimeType: mimeType, url: url,
+            bitrate: bitrate,
+            contentLength: nonNegativeInt64("contentLength"),
+            approxDurationMs: nonNegativeInt64("approxDurationMs"))
+    }
+
     private func parsePlayerInfo(from json: [String: Any], videoId: String) throws -> PlayerInfo {
         let videoDetails = json["videoDetails"] as? [String: Any]
         let title = videoDetails?["title"] as? String ?? ""
@@ -862,27 +910,7 @@ extension InnerTubeAPI {
         var formats: [VideoFormat] = []
 
         func parseFormats(_ raw: [[String: Any]]) -> [VideoFormat] {
-            raw.compactMap { f -> VideoFormat? in
-                guard f["itag"] is Int else { return nil }
-                let urlStr = f["url"] as? String
-                let url = urlStr.flatMap { URL(string: $0) }
-                let quality = f["qualityLabel"] as? String ?? f["quality"] as? String ?? "unknown"
-                let mimeType = f["mimeType"] as? String ?? ""
-                let width = f["width"] as? Int ?? 0
-                var height = f["height"] as? Int ?? 0
-                // SABR adaptive formats (TV auth) often omit the "height" JSON field even
-                // though qualityLabel is present (e.g. "720p60"). Derive height from the
-                // label so deduplicatedVideoFormats (which requires height > 0) includes them.
-                if height == 0 {
-                    let digits = quality.prefix(while: { $0.isNumber })
-                    if !digits.isEmpty { height = Int(digits) ?? 0 }
-                }
-                let fps = f["fps"] as? Int ?? 30
-                let bitrate = f["bitrate"] as? Int
-                return VideoFormat(
-                    label: quality, width: width, height: height, fps: fps, mimeType: mimeType, url: url,
-                    bitrate: bitrate)
-            }
+            raw.compactMap { InnerTubeAPI.videoFormat(from: $0) }
         }
 
         if let f = streamingData?["formats"] as? [[String: Any]] {

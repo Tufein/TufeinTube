@@ -37,25 +37,27 @@ struct DownloadFormatOptionsTests {
         )
     }
 
-    private func muxed(height: Int, bitrate: Int, url: String) -> VideoFormat {
+    private func muxed(height: Int, bitrate: Int, url: String, contentLength: Int64? = nil) -> VideoFormat {
         VideoFormat(
             label: "\(height)p", width: 0, height: height, fps: 30,
             mimeType: "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
-            url: URL(string: url), bitrate: bitrate)
+            url: URL(string: url), bitrate: bitrate, contentLength: contentLength)
     }
 
-    private func adaptiveVideo(height: Int, bitrate: Int, url: String, fps: Int = 30) -> VideoFormat {
+    private func adaptiveVideo(
+        height: Int, bitrate: Int, url: String, fps: Int = 30, contentLength: Int64? = nil
+    ) -> VideoFormat {
         VideoFormat(
             label: "\(height)p", width: 0, height: height, fps: fps,
             mimeType: "video/mp4; codecs=\"avc1.640028\"",
-            url: URL(string: url), bitrate: bitrate)
+            url: URL(string: url), bitrate: bitrate, contentLength: contentLength)
     }
 
-    private func adaptiveAudio(bitrate: Int, url: String) -> VideoFormat {
+    private func adaptiveAudio(bitrate: Int, url: String, contentLength: Int64? = nil) -> VideoFormat {
         VideoFormat(
             label: "audio", width: 0, height: 0, fps: 0,
             mimeType: "audio/mp4; codecs=\"mp4a.40.2\"",
-            url: URL(string: url), bitrate: bitrate)
+            url: URL(string: url), bitrate: bitrate, contentLength: contentLength)
     }
 
     private func captionTrack() -> CaptionTrack {
@@ -232,6 +234,41 @@ struct DownloadFormatOptionsTests {
             contentLengths: [best720.id: 42_000_000, low720.id: 1])
         #expect(known.options.first { $0.height == 720 }?.contentLength == 42_000_000)
         #expect(known.options.first { $0.height == 360 }?.contentLength == nil)
+    }
+
+    @Test("parsed format contentLength flows into rows without the override map (V5)")
+    func parsedContentLengthFlowsToOptions() {
+        let best720 = muxed(
+            height: 720, bitrate: 2_500_000, url: "https://cdn.example.com/m720-high.mp4",
+            contentLength: 42_000_000)
+        let low720 = muxed(
+            height: 720, bitrate: 1_000_000, url: "https://cdn.example.com/m720-low.mp4",
+            contentLength: 1)
+        let web = makeInfo(formats: [
+            low720, best720, muxed(height: 360, bitrate: 600_000, url: "https://cdn.example.com/m360.mp4"),
+        ])
+        let availability = DownloadFormatOptions.availability(webInfo: web, androidInfo: nil)
+        // Representative (highest bitrate) size only; height without a
+        // known length stays sizeless (picker shows no size).
+        #expect(availability.options.first { $0.height == 720 }?.contentLength == 42_000_000)
+        #expect(availability.options.first { $0.height == 360 }?.contentLength == nil)
+
+        // Audio-only row carries its representative's parsed size, and an
+        // adaptive video row carries the video track's parsed size.
+        let android = makeInfo(formats: [
+            adaptiveVideo(
+                height: 1080, bitrate: 6_000_000, url: "https://cdn.example.com/v1080.mp4",
+                contentLength: 99_000_000),
+            adaptiveAudio(bitrate: 128_000, url: "https://cdn.example.com/a.m4a", contentLength: 3_500_000),
+        ])
+        let adaptive = DownloadFormatOptions.availability(webInfo: nil, androidInfo: android)
+        #expect(adaptive.options.first { $0.height == 1080 }?.contentLength == 99_000_000)
+        #expect(adaptive.options.first { $0.kind == .audioOnly }?.contentLength == 3_500_000)
+
+        // The explicit map still wins over the parsed field when present.
+        let overridden = DownloadFormatOptions.availability(
+            webInfo: web, androidInfo: nil, contentLengths: [best720.id: 7])
+        #expect(overridden.options.first { $0.height == 720 }?.contentLength == 7)
     }
 
     @Test("empty resolution yields no options")
