@@ -29,13 +29,13 @@
       },
       "versions": [
         {
-          "version": "5.0.0",
-          "buildVersion": "37",
+          "version": "5.1.0",
+          "buildVersion": "38",
           "date": "2026-12-21T00:00:00+00:00",
-          "localizedDescription": "V5.0: TOS casting, SponsorBlock mute, download sizes + parallel/background downloads, transcript languages, 25 locales, codec preference, cellular cap, library polish.",
-          "downloadURL": "https://github.com/Tufein/TufeinTube/releases/download/v5.0.0/TufeinTube-5.0.0.ipa",
-          "size": 12972362,
-          "sha256": "43ac6fb181e7676707e6f522c0cd35777f5ce1cc7c6749392f2d29c60576a366",
+          "localizedDescription": "W18: playlist privacy editing, real chapter embedding, Shorts SB mute, watch-page translation, persistent playlist jobs, transcript language persistence, hand-translated labels, CI hardening.",
+          "downloadURL": "https://github.com/Tufein/TufeinTube/releases/download/v5.1.0/TufeinTube-5.1.0.ipa",
+          "size": 13096917,
+          "sha256": "cee409dbeaa1a73fad20a5b42d99d8eb7d6add91d12325bd4e44098aa27a1f01",
           "minOSVersion": "17.0"
         }
       ]
