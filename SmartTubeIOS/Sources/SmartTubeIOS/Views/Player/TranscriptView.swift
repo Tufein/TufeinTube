@@ -225,7 +225,7 @@ struct TranscriptView: View {
             }
         }
         .accessibilityValue(followsDefault ? Text("Selected") : Text(""))
-        .accessibilityIdentifier("transcript.followPreferredOption")
+        .accessibilityIdentifier(AccessibilityID.Transcript.followPreferredOption)
     }
 
     private func languageOption(_ track: CaptionTrack) -> some View {
