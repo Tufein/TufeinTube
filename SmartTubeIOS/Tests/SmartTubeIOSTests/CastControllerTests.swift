@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import SmartTubeIOS
+@testable import SmartTubeIOSCore
 
 // MARK: - CastControllerTests (V3 cast-send)
 //
@@ -362,5 +363,111 @@ struct CastControllerTests {
     func displayNameFallback() {
         #expect(CastDeviceInfo(id: "x", name: "").displayName.isEmpty == false)
         #expect(CastDeviceInfo(id: "x", name: "TV").displayName == "TV")
+    }
+}
+
+// MARK: - TOS on-demand cast resolution (V5-tos-cast-resolve)
+//
+// Pure selection only: TOS stores no stream URL, so the tap-time
+// resolver picks muxed > HLS > none over the Web/Android download
+// player infos, with every candidate through CastMediaURLPolicy.
+// No network, no VM instance, no sleeps.
+
+@Suite("TOSCastURLSelection (V5)")
+struct TOSCastURLSelectionTests {
+
+    private func makeInfo(formats: [VideoFormat] = [], hlsURL: URL? = nil) -> PlayerInfo {
+        PlayerInfo(
+            video: Video(id: "abc", title: "T", channelTitle: "C", thumbnailURL: nil),
+            formats: formats,
+            hlsURL: hlsURL,
+            dashURL: nil,
+            captionTracks: [],
+            trackingURLs: nil,
+            endCards: [])
+    }
+
+    private func muxed(bitrate: Int, url: String) -> VideoFormat {
+        VideoFormat(
+            label: "720p", width: 1280, height: 720, fps: 30,
+            mimeType: "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+            url: URL(string: url), bitrate: bitrate)
+    }
+
+    private func adaptiveVideo(bitrate: Int, url: String) -> VideoFormat {
+        VideoFormat(
+            label: "720p", width: 1280, height: 720, fps: 30,
+            mimeType: "video/mp4; codecs=\"avc1.640028\"",
+            url: URL(string: url), bitrate: bitrate)
+    }
+
+    @Test("muxed MP4 wins over the HLS master, highest bitrate muxed first")
+    func muxedPreferredOverHLS() {
+        let hls = URL(string: "https://cdn.example.com/master.m3u8")!
+        let web = makeInfo(
+            formats: [
+                muxed(bitrate: 1_000_000, url: "https://cdn.example.com/m-low.mp4"),
+                muxed(bitrate: 2_500_000, url: "https://cdn.example.com/m-high.mp4"),
+                adaptiveVideo(bitrate: 9_000_000, url: "https://cdn.example.com/v-high.mp4"),
+            ],
+            hlsURL: hls)
+        let selection = TOSPlayerViewModel.castSelection(webInfo: web, androidInfo: nil)
+        #expect(selection == .muxed(URL(string: "https://cdn.example.com/m-high.mp4")!))
+        #expect(selection.url == URL(string: "https://cdn.example.com/m-high.mp4"))
+    }
+
+    @Test("HLS master is the fallback when no muxed MP4 resolves")
+    func hlsFallbackWhenNoMuxed() {
+        let hls = URL(string: "https://cdn.example.com/master.m3u8")!
+        let web = makeInfo(
+            formats: [adaptiveVideo(bitrate: 4_000_000, url: "https://cdn.example.com/v720.mp4")])
+        let android = makeInfo(hlsURL: hls)
+        #expect(
+            TOSPlayerViewModel.castSelection(webInfo: web, androidInfo: android) == .hls(hls))
+    }
+
+    @Test("Android muxed is used when the Web info contributes none")
+    func androidMuxedFallback() {
+        let android = makeInfo(
+            formats: [muxed(bitrate: 800_000, url: "https://cdn.example.com/android.mp4")])
+        #expect(
+            TOSPlayerViewModel.castSelection(webInfo: nil, androidInfo: android)
+                == .muxed(URL(string: "https://cdn.example.com/android.mp4")!))
+    }
+
+    @Test("policy-rejected muxed URLs fall through to the HLS master")
+    func rejectedMuxedFallsThroughToHLS() {
+        // Loopback muxed URL: bestMuxedDownloadURL returns it, the cast
+        // policy rejects it, so resolution must not fail outright.
+        let loopback = makeInfo(
+            formats: [muxed(bitrate: 1_000_000, url: "http://127.0.0.1:8080/m.mp4")])
+        let hls = URL(string: "https://cdn.example.com/master.m3u8")!
+        let android = makeInfo(hlsURL: hls)
+        #expect(
+            TOSPlayerViewModel.castSelection(webInfo: loopback, androidInfo: android) == .hls(hls))
+    }
+
+    @Test("proxy-scheme and loopback candidates are rejected end to end")
+    func policyRejectionCases() {
+        // Simulator proxy scheme on both the muxed format and the HLS URL.
+        let proxied = makeInfo(
+            formats: [muxed(bitrate: 1_000_000, url: "smarttubehls://cdn.example.com/m.mp4")],
+            hlsURL: URL(string: "smarttubehls://cdn.example.com/master.m3u8"))
+        #expect(TOSPlayerViewModel.castSelection(webInfo: proxied, androidInfo: nil) == .none)
+
+        // ytwebhls converts back to https through the same policy.
+        let ytProxy = makeInfo(hlsURL: URL(string: "ytwebhls://cdn.example.com/master.m3u8"))
+        #expect(
+            TOSPlayerViewModel.castSelection(webInfo: ytProxy, androidInfo: nil)
+                == .hls(URL(string: "https://cdn.example.com/master.m3u8")!))
+    }
+
+    @Test("nothing resolves to .none")
+    func noneWhenNothingCastable() {
+        #expect(TOSPlayerViewModel.castSelection(webInfo: nil, androidInfo: nil) == .none)
+        #expect(
+            TOSPlayerViewModel.castSelection(
+                webInfo: makeInfo(), androidInfo: makeInfo()) == .none)
+        #expect(TOSCastURLSelection.none.url == nil)
     }
 }

@@ -1460,6 +1460,88 @@ private final class TOSNavigationDelegate: NSObject, WKNavigationDelegate, WKUID
     }
 }
 
+// MARK: - Cast URL resolution (V5-tos-cast-resolve)
+//
+// TOS playback itself stores no receiver-fetchable stream URL (embed
+// page + blob:/MSE inside WKWebView — see the V4 evidence comment that
+// used to sit at the TOS AirPlay row in TOSPlayerView.swift), so casting
+// resolves one on demand at tap time instead of reading stored state.
+//
+// The resolution piggybacks the exact fetches
+// `VideoDownloadService.fetchDownloadFormatOptions` performs (Web
+// `fetchPlayerInfoForDownload` + Android `fetchPlayerInfoAndroid`, no
+// new endpoints), but cannot call that API itself: its
+// `DownloadFormatAvailability`/`DownloadFormatOption` carry no URLs, and
+// `VideoDownloadService` is not reachable from here — AppEntry injects
+// it at the root, but `LandscapePresenter` (LandscapeFullScreenCover.swift)
+// only re-injects SettingsStore/AuthService/PlayerStateStore/
+// TOSPlayerStateStore into its hosted cover, so an
+// `@Environment(VideoDownloadService.self)` in TOSPlayerView would crash
+// under the fullscreen cover. The VM's stored `api` is the same
+// AppEntry-wired InnerTubeAPI (auth token + PoToken provider) the
+// download service is built with, so the two underlying fetches are
+// reused directly. Signed URLs are time-limited: callers must present
+// the cast picker promptly after resolution so the receiver fetches a
+// fresh URL at load (see TOSPlayerView.resolveCastURL).
+
+/// Which receiver-fetchable URL on-demand TOS cast resolution found.
+/// `.none` is the honest failure case — no fake casting state is built.
+enum TOSCastURLSelection: Equatable, Sendable {
+    case muxed(URL)
+    case hls(URL)
+    case none
+
+    var url: URL? {
+        switch self {
+        case .muxed(let url), .hls(let url): return url
+        case .none: return nil
+        }
+    }
+}
+
+extension TOSPlayerViewModel {
+
+    /// Pure selection over the two download-pipeline player infos:
+    /// best muxed MP4 first (Web, then Android — the direct-download
+    /// candidate order), then the HLS master URL (Web, then Android).
+    /// Every candidate must pass `CastMediaURLPolicy.castableURL`
+    /// (receiver-fetchable http(s); `ytwebhls://` converts back to
+    /// https, loopback and other proxy schemes are rejected) — a
+    /// rejected muxed URL falls through to the next candidate instead
+    /// of failing the whole resolution.
+    nonisolated static func castSelection(
+        webInfo: PlayerInfo?,
+        androidInfo: PlayerInfo?
+    ) -> TOSCastURLSelection {
+        for info in [webInfo, androidInfo] {
+            if let muxed = info?.bestMuxedDownloadURL,
+                let castable = CastMediaURLPolicy.castableURL(from: muxed)
+            {
+                return .muxed(castable)
+            }
+        }
+        for info in [webInfo, androidInfo] {
+            if let hls = info?.hlsURL,
+                let castable = CastMediaURLPolicy.castableURL(from: hls)
+            {
+                return .hls(castable)
+            }
+        }
+        return .none
+    }
+
+    /// Resolves a castable stream URL for the current video on demand,
+    /// mirroring `fetchDownloadFormatOptions`' fetches and failure
+    /// handling (a failed client simply contributes no candidates).
+    /// The returned URL is signed and time-limited — cast promptly.
+    func resolveCastSelection() async -> TOSCastURLSelection {
+        async let webInfo = try? api.fetchPlayerInfoForDownload(videoId: videoId)
+        async let androidInfo = try? api.fetchPlayerInfoAndroid(videoId: videoId)
+        let (web, android) = await (webInfo, androidInfo)
+        return Self.castSelection(webInfo: web, androidInfo: android)
+    }
+}
+
 // MARK: - ScriptMessageProxy
 
 /// Breaks the retain cycle: `WKUserContentController` retains its handlers strongly.

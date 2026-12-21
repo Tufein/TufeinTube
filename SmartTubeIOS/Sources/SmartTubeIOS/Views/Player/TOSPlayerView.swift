@@ -195,6 +195,18 @@ public struct TOSPlayerView: View {
     /// See `tosPlayer.landscapeLockButton`'s doc comment.
     @State private var isLandscapeLocked = false
 
+    // MARK: - Cast state (V5-tos-cast-resolve, iOS)
+    //
+    // Mirrors PlayerView+TopBar.swift's CastButtonView: the shared
+    // controller, gating on `castController.isAvailable`. TOS stores no
+    // stream URL, so a tap resolves one on demand (see
+    // `resolveCastURL`) and only then presents the device picker — the
+    // resolved signed URL is held only until the pick happens.
+    @State private var castController = CastController.shared
+    @State private var isResolvingCastURL = false
+    @State private var resolvedCastMedia: CastPendingMedia?
+    @State private var showCastDevices = false
+
     private func showControls() {
         controlsHideTask?.cancel()
         DesignTokens.Motion.perform(reduceMotion: reduceMotion, animation: .easeInOut(duration: 0.2)) {
@@ -1266,41 +1278,69 @@ public struct TOSPlayerView: View {
                     )
                     .accessibilityLabel("AirPlay")
 
-                // V3/V4 cast-send (V4-tos-cast-url re-audit, 2026-12-20):
-                // deliberately no Chromecast button in this row — no
-                // receiver-fetchable https media URL is reliably stored
-                // by TOSPlayerViewModel during playback, and a button
-                // here could only fake casting (see the header of
-                // Services/CastController.swift). Evidence:
-                // - Playback is the https://www.youtube.com/embed page
-                //   plus a blob:/MSE <video> inside WKWebView; the bridge
-                //   reports state/time only, so no blob: currentSrc is
-                //   ever stored — and blob: is origin-scoped to the web
-                //   view and rejected by CastMediaURLPolicy anyway.
-                // - The only https URL the VM constructs is that embed
-                //   HTML page (not a media stream); the thumbnail/avatar
-                //   URLs it stores are images. Neither is castable media.
-                // - Navigation's applyWatchMetadata(NextInfo) copies view
-                //   count/description/live-chat state only: NextInfo has
-                //   no stream-URL field and TOS never calls /player, so
-                //   it holds no PlayerInfo formats/hlsURL of its own.
-                // - CachedVideoData.playerInfo passes transiently through
-                //   the VM's consume() calls but is normally nil on iOS:
-                //   VideoCardView's iOS prefetch is the lightweight TOS
-                //   warm-up with includePlayerInfo:false (skips /player);
-                //   only the AVPlayer pipeline stores playerInfo.
-                //   Cross-pipeline residue inside the 5.5h signed-URL
-                //   TTL/LRU is not TOS state, and bare cached formats may
-                //   still need PoToken/proxy rewriting (rqh=1/SABR — see
-                //   PlayerInfo) that a receiver cannot do.
-                // - The WKWebView HLS extractor (wkHLSMasterURL) and
-                //   VideoDownloadService's /player fetches belong to the
-                //   AVPlayer/download pipelines; TOS runs neither, and
-                //   adding either here would be new stream extraction,
-                //   out of scope for this task.
-                // Revisit only if TOS itself resolves and stores a
-                // receiver-fetchable https master/muxed URL during
-                // playback (CastMediaURLPolicy.castableURL != nil).
+                // V5-tos-cast-resolve: Chromecast button beside AirPlay.
+                // The V4 re-audit (2026-12-20) deliberately had no cast
+                // button here: TOS playback is the embed page plus a
+                // blob:/MSE <video>, NextInfo carries no stream URL and
+                // CachedVideoData.playerInfo is normally nil on iOS, so
+                // no receiver-fetchable https URL is stored to cast.
+                // V5 resolves one on demand at tap time instead
+                // (`resolveCastURL` → `vm.resolveCastSelection()`, the
+                // same Web/Android /player fetches
+                // VideoDownloadService.fetchDownloadFormatOptions uses;
+                // that API's result carries no URLs and the service is
+                // not propagated into this cover — see the VM helper's
+                // doc comment). Signed URLs expire, so the picker is
+                // presented immediately after resolution and the
+                // receiver fetches promptly at load. Gating mirrors
+                // PlayerView+TopBar.swift exactly: the button renders
+                // only while `castController.isAvailable`, and a failed
+                // resolution shows an honest alert, never fake state.
+                if castController.isAvailable {
+                    Button {
+                        resolveCastURL(vm: vm)
+                    } label: {
+                        Group {
+                            if isResolvingCastURL {
+                                ProgressView()
+                                    .tint(DesignTokens.Overlay.onMediaText)
+                            } else {
+                                Image(
+                                    systemName: castController.state.isActiveSession
+                                        ? "airplayvideo.circle.fill" : "airplayvideo"
+                                )
+                                .font(
+                                    DesignTokens.Typography.glyph(
+                                        size: topBarGlyphSize, weight: .semibold)
+                                )
+                                .foregroundStyle(DesignTokens.Overlay.onMediaText)
+                            }
+                        }
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .frame(
+                            width: DesignTokens.Layout.minTapTarget,
+                            height: DesignTokens.Layout.minTapTarget
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isResolvingCastURL)
+                    .accessibilityLabel("Cast")
+                    .accessibilityValue(
+                        castController.isCasting ? Text("Casting") : Text("Not casting")
+                    )
+                    // Literal ID pending centralization in AccessibilityID.swift
+                    // by the integrator — TOS needs its own (`Player.castButton`
+                    // is the AVPlayer pipeline's).
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("tosPlayer.castButton")
+                    .sheet(isPresented: $showCastDevices) {
+                        TOSCastDevicePickerView(
+                            controller: castController,
+                            mediaProvider: { resolvedCastMedia })
+                    }
+                }
 
                 // Landscape lock — lets the user force landscape playback without
                 // disabling their device's portrait orientation lock. Ported from
@@ -1330,6 +1370,68 @@ public struct TOSPlayerView: View {
 
             Spacer()
         }
+    }
+
+    // MARK: - Cast URL resolution (V5-tos-cast-resolve)
+    //
+    // Tap-time resolution for the cast button in `backButton`: TOS
+    // stores no stream URL, so the VM resolves one on demand (muxed
+    // MP4 first, then HLS master, both through
+    // `CastMediaURLPolicy.castableURL` — see
+    // `TOSPlayerViewModel.castSelection`). Signed URLs are
+    // time-limited, so on success the device picker is presented
+    // immediately and the receiver fetches the fresh URL at load;
+    // the URL itself is never logged (outcome kind only). On failure
+    // an honest alert is shown via the existing `reportSegmentAlert`
+    // surface (the saveScreenshot precedent) and no picker/state is
+    // faked. New localized title key flagged for integrator i18n; the
+    // message reuses CastController's existing localized string.
+    private func resolveCastURL(vm: TOSPlayerViewModel) {
+        // Already casting: reopen the picker for session controls,
+        // mirroring the AVPlayer CastButtonView (no re-resolution).
+        if castController.isCasting {
+            showCastDevices = true
+            return
+        }
+        guard !isResolvingCastURL else { return }
+        isResolvingCastURL = true
+        tosViewLog.notice("[cast] TOS cast tapped — resolving stream URL on demand")
+        Task { @MainActor in
+            defer { isResolvingCastURL = false }
+            switch await vm.resolveCastSelection() {
+            case .muxed(let url):
+                presentCastPicker(vm: vm, url: url, kind: "muxed")
+            case .hls(let url):
+                presentCastPicker(vm: vm, url: url, kind: "hls")
+            case .none:
+                tosViewLog.notice(
+                    "[cast] TOS cast resolution found no castable URL — honest error shown")
+                resolvedCastMedia = nil
+                reportSegmentAlert = DownloadAlertItem(
+                    title: String(localized: "Couldn't Cast This Video", bundle: .module),
+                    message: String(
+                        localized:
+                            "This video can't be cast — no playable stream URL is available.",
+                        bundle: .module))
+            }
+        }
+    }
+
+    /// Builds the pending media exactly like TopBar's
+    /// `castPendingMedia` (title/subtitle/thumbnail/current playhead)
+    /// from the just-resolved URL and presents the device picker
+    /// promptly — see the TTL note on `resolveCastURL`.
+    private func presentCastPicker(vm: TOSPlayerViewModel, url: URL, kind: String) {
+        tosViewLog.notice(
+            "[cast] TOS cast resolution succeeded kind=\(kind, privacy: .public) — presenting device picker")
+        let title = vm.videoTitle.isEmpty ? currentVideo.title : vm.videoTitle
+        resolvedCastMedia = CastPendingMedia(
+            url: url,
+            title: title,
+            subtitle: vm.channelTitle,
+            thumbnailURL: vm.thumbnailURL,
+            startPosition: vm.currentTime)
+        showCastDevices = true
     }
     #endif
 
@@ -1866,6 +1968,148 @@ public struct TOSPlayerView: View {
         }
     }
 }
+
+// MARK: - TOS cast device picker (V5-tos-cast-resolve, iOS)
+//
+// Equivalent of PlayerView+TopBar.swift's `CastDevicePickerView` for
+// the TOS pipeline: that type is file-private to TopBar and TopBar is
+// out of this task's scope, so this mirrors its behavior (discovery
+// on appear, castCurrent-then-connect on device tap, session section
+// while connecting/connected) with the accessibility identifiers from
+// `AccessibilityID.Cast` reused. The media is the URL resolved at tap
+// time (supplied by the `mediaProvider`, mirroring TopBar's), never a
+// stored playback URL, because TOS has none.
+#if os(iOS)
+private struct TOSCastDevicePickerView: View {
+    let controller: CastController
+    let mediaProvider: @MainActor () -> CastPendingMedia?
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Chromecast")
+                    .font(DesignTokens.Typography.headline)
+                Spacer()
+                Button("Done") { dismiss() }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            Divider()
+            List {
+                if controller.state.isActiveSession {
+                    sessionSection
+                } else {
+                    if case .failed(let message) = controller.state {
+                        Section {
+                            Label(message, systemImage: AppSymbol.warning)
+                                .accessibilityIdentifier(AccessibilityID.Cast.errorLabel)
+                        }
+                    }
+                    devicesSection
+                }
+            }
+            .listStyle(.insetGrouped)
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear {
+            controller.startDiscovery()
+        }
+    }
+
+    @ViewBuilder
+    private var devicesSection: some View {
+        Section {
+            if controller.devices.isEmpty {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Looking for devices…")
+                }
+                .accessibilityIdentifier(AccessibilityID.Cast.searchingRow)
+                Text("Make sure your Chromecast is on the same Wi-Fi network as this device.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(controller.devices) { device in
+                    Button {
+                        cast(to: device)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: AppSymbol.tvPlay)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(device.displayName)
+                                if let modelName = device.modelName, !modelName.isEmpty {
+                                    Text(modelName)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                    }
+                    .accessibilityIdentifier(AccessibilityID.Cast.device(device.id))
+                }
+            }
+            if mediaProvider() == nil {
+                Text("This video has no castable stream yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(AccessibilityID.Cast.noMediaLabel)
+            }
+        } header: {
+            Text("Devices")
+        }
+        .disabled(mediaProvider() == nil)
+    }
+
+    @ViewBuilder
+    private var sessionSection: some View {
+        Section {
+            if let device = controller.activeDevice {
+                Label(device.displayName, systemImage: "airplayvideo")
+                    .accessibilityIdentifier(AccessibilityID.Cast.sessionDeviceLabel)
+            }
+            if case .connecting = controller.state {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Connecting…")
+                }
+            } else {
+                Button {
+                    if controller.isRemotePlaying {
+                        controller.pause()
+                    } else {
+                        controller.play()
+                    }
+                } label: {
+                    Label(
+                        controller.isRemotePlaying ? "Pause" : "Play",
+                        systemImage: controller.isRemotePlaying ? "pause.fill" : "play.fill")
+                }
+                .accessibilityIdentifier(AccessibilityID.Cast.playPauseButton)
+            }
+            Button(role: .destructive) {
+                controller.disconnect()
+                dismiss()
+            } label: {
+                Label("Stop Casting", systemImage: "airplayvideo")
+            }
+            .accessibilityIdentifier(AccessibilityID.Cast.disconnectButton)
+        } header: {
+            Text("Now casting")
+        }
+    }
+
+    private func cast(to device: CastDeviceInfo) {
+        if let media = mediaProvider() {
+            controller.castCurrent(media)
+        }
+        controller.connect(to: device)
+        dismiss()
+    }
+}
+#endif
 
 // MARK: - YouTubeWebPlayerView (NSViewRepresentable)
 
