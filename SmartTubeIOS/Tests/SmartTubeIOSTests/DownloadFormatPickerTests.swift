@@ -262,13 +262,72 @@ struct DownloadFormatOptionsTests {
             adaptiveAudio(bitrate: 128_000, url: "https://cdn.example.com/a.m4a", contentLength: 3_500_000),
         ])
         let adaptive = DownloadFormatOptions.availability(webInfo: nil, androidInfo: android)
-        #expect(adaptive.options.first { $0.height == 1080 }?.contentLength == 99_000_000)
+        // W18: an adaptive-merge row's size is the video track PLUS the audio
+        // partner the merge downloads (99 MB video + 3.5 MB audio).
+        #expect(adaptive.options.first { $0.height == 1080 }?.contentLength == 102_500_000)
         #expect(adaptive.options.first { $0.kind == .audioOnly }?.contentLength == 3_500_000)
 
         // The explicit map still wins over the parsed field when present.
         let overridden = DownloadFormatOptions.availability(
             webInfo: web, androidInfo: nil, contentLengths: [best720.id: 7])
         #expect(overridden.options.first { $0.height == 720 }?.contentLength == 7)
+    }
+
+    @Test("adaptive-merge rows total video+audio; muxed rows stay single-file; unknown stays absent (W18)")
+    func adaptiveMergeTotalSizeMatrix() {
+        // Muxed row: one file, so a same-height adaptive audio partner's
+        // length must never be added to it.
+        let web = makeInfo(formats: [
+            muxed(
+                height: 720, bitrate: 2_000_000, url: "https://cdn.example.com/m720.mp4",
+                contentLength: 50_000_000)
+        ])
+        let android = makeInfo(formats: [
+            adaptiveVideo(
+                height: 720, bitrate: 5_000_000, url: "https://cdn.example.com/v720.mp4",
+                contentLength: 40_000_000),
+            adaptiveAudio(
+                bitrate: 128_000, url: "https://cdn.example.com/a.m4a", contentLength: 3_000_000),
+        ])
+        let mixed = DownloadFormatOptions.availability(webInfo: web, androidInfo: android)
+        #expect(mixed.options.first { $0.height == 720 }?.isMuxed == true)
+        #expect(mixed.options.first { $0.height == 720 }?.contentLength == 50_000_000)
+
+        // Adaptive-only height: video track + the audio partner it merges.
+        let adaptive = DownloadFormatOptions.availability(webInfo: nil, androidInfo: android)
+        #expect(adaptive.options.first { $0.height == 720 }?.isMuxed == false)
+        #expect(adaptive.options.first { $0.height == 720 }?.contentLength == 43_000_000)
+
+        // Either leg unknown: no total at all (no half-truths).
+        let videoUnknown = makeInfo(formats: [
+            adaptiveVideo(height: 1080, bitrate: 5_000_000, url: "https://cdn.example.com/v1080.mp4"),
+            adaptiveAudio(
+                bitrate: 128_000, url: "https://cdn.example.com/a.m4a", contentLength: 3_000_000),
+        ])
+        #expect(
+            DownloadFormatOptions.availability(webInfo: nil, androidInfo: videoUnknown)
+                .options.first { $0.height == 1080 }?.contentLength == nil)
+
+        let audioUnknown = makeInfo(formats: [
+            adaptiveVideo(
+                height: 1080, bitrate: 5_000_000, url: "https://cdn.example.com/v1080.mp4",
+                contentLength: 40_000_000),
+            adaptiveAudio(bitrate: 128_000, url: "https://cdn.example.com/a.m4a"),
+        ])
+        #expect(
+            DownloadFormatOptions.availability(webInfo: nil, androidInfo: audioUnknown)
+                .options.first { $0.height == 1080 }?.contentLength == nil)
+
+        // The explicit override map wins per leg, exactly like muxed rows.
+        let video = adaptiveVideo(
+            height: 720, bitrate: 5_000_000, url: "https://cdn.example.com/v720.mp4",
+            contentLength: 1)
+        let audio = adaptiveAudio(
+            bitrate: 128_000, url: "https://cdn.example.com/a.m4a", contentLength: 2)
+        let overridden = DownloadFormatOptions.availability(
+            webInfo: nil, androidInfo: makeInfo(formats: [video, audio]),
+            contentLengths: [video.id: 10, audio.id: 20])
+        #expect(overridden.options.first { $0.height == 720 }?.contentLength == 30)
     }
 
     @Test("empty resolution yields no options")

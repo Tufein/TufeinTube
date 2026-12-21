@@ -58,6 +58,7 @@ struct DownloadsView: View {
             // controls are reachable during a playlist download.
             if downloadStore.entries.isEmpty && !downloadService.state.isActive
                 && downloadService.activePlaylistJob == nil && downloadService.queueItems.isEmpty
+                && downloadService.lastPlaylistSkippedCount == 0
             {
                 emptyState
             } else {
@@ -119,6 +120,13 @@ struct DownloadsView: View {
                     Text("\(job.finishedCount) of \(job.totalCount) downloaded")
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(.secondary)
+                    if job.skippedCount > 0 {
+                        // i18n: new literal (archive-skip tally) — catalog
+                        // entry to be added by the integrator.
+                        Text("\(job.skippedCount) already downloaded", bundle: .module)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     ProgressView(value: downloadService.playlistOverallProgress)
                         .accessibilityIdentifier("downloads.playlist.progress")
                     if !job.pendingVideoIds.isEmpty {
@@ -177,6 +185,31 @@ struct DownloadsView: View {
                 .accessibilityIdentifier("downloads.activeDownload")
             } header: {
                 Text("Downloading")
+            }
+        } else if downloadService.lastPlaylistSkippedCount > 0 {
+            // Finish summary of the last playlist run: the aggregate job is
+            // gone, so the archive-skip tally is read from the service's
+            // published count (kept until dismissed or superseded).
+            Section {
+                HStack(spacing: 12) {
+                    Label(
+                        // i18n: new literal (archive-skip tally) — catalog
+                        // entry to be added by the integrator.
+                        String(
+                            localized: "\(downloadService.lastPlaylistSkippedCount) already downloaded",
+                            bundle: .module),
+                        systemImage: AppSymbol.checkmark
+                    )
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(String(localized: "Dismiss", bundle: .module)) {
+                        downloadService.dismissPlaylistSkippedSummary()
+                    }
+                    .font(DesignTokens.Typography.caption)
+                }
+            } header: {
+                Text("Download summary", bundle: .module)
             }
         }
     }

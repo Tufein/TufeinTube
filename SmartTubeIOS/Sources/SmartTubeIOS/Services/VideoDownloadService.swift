@@ -213,6 +213,17 @@ public final class VideoDownloadService {
     /// starts only this job's items while it is set — see `pumpQueue`).
     private var playlistActive = false
 
+    /// Per-item requested options of the active playlist job, keyed by video
+    /// ID (W18). Filled when a job starts, persisted with its job record and
+    /// consulted when restored/re-queued work is rebuilt. `preferredHeight`
+    /// has no other persisted home (`PendingDownload` deliberately omits it),
+    /// so this map is what carries a format choice across a relaunch.
+    private var playlistItemOptions: [String: PlaylistItemOptions] = [:]
+
+    /// Enqueue timestamp of the active playlist job, kept stable across
+    /// persisted updates (the record's recency decides which job restores).
+    private var playlistEnqueuedAt: Date?
+
     /// Monotonic playlist-run generation, bumped per `runPlaylist` so a
     /// stale cancellation hop can never resume a later job's waiter.
     private var playlistGeneration = 0
@@ -302,6 +313,7 @@ public final class VideoDownloadService {
         self.downloadStore = downloadStore ?? .shared
         self.maxConcurrentDownloadsProvider =
             maxConcurrentDownloads ?? { AppSettings.load().clampedDownloadMaxConcurrentDownloads }
+        restorePlaylistJob()
         restorePendingItems()
         configureBackgroundTransfers()
     }
@@ -499,6 +511,7 @@ public final class VideoDownloadService {
                 removeSnapshot(videoId: videoId)
                 if activePlaylistJob?.videoIds.contains(videoId) == true {
                     activePlaylistJob?.markSkipped(videoId)
+                    persistActivePlaylistJob()
                 } else {
                     queueSkippedCount += 1
                     lastDrainedOutcome = .done
@@ -666,6 +679,7 @@ public final class VideoDownloadService {
                 lastDrainedOutcome = .cancelled
             }
         }
+        if isPlaylistItem { persistActivePlaylistJob() }
         pumpQueue()
     }
 
@@ -748,6 +762,7 @@ public final class VideoDownloadService {
         // (it will never start); the pump below re-evaluates settlement.
         if activePlaylistJob?.videoIds.contains(videoId) == true {
             activePlaylistJob?.markCancelled(videoId)
+            persistActivePlaylistJob()
         }
         pumpQueue()
     }
@@ -767,7 +782,10 @@ public final class VideoDownloadService {
             mode: item.mode,
             includeSubtitles: item.includeSubtitles,
             preferredCaptionLanguage: item.preferredCaptionLanguage,
-            preferredHeight: nil,
+            // A playlist item keeps the format height persisted with its job
+            // (W18); `PendingDownload` itself has no height field.
+            preferredHeight: item.playlistId == nil
+                ? nil : playlistItemOptions[videoId]?.preferredHeight,
             playlistId: item.playlistId,
             playlistTitle: item.playlistTitle,
             // Re-queued work is queue work, not a fresh single download:
@@ -781,20 +799,95 @@ public final class VideoDownloadService {
         pumpQueue()
     }
 
+    /// Restores the playlist job that was running when the process died
+    /// (W18). The persisted record is the aggregate authority: terminal marks
+    /// are replayed, items with no queue record are reconciled against the
+    /// archive (skipped when already downloaded, cancelled otherwise), and a
+    /// failed queue item becomes terminal so the job can settle. Pending
+    /// records are then restored by `restorePendingItems` with the job's
+    /// per-item options; a settling task clears the record and publishes the
+    /// finish summary without firing the legacy done/failed alert.
+    private func restorePlaylistJob() {
+        guard activePlaylistJob == nil, !playlistActive else { return }
+        guard
+            let record = downloadStore.playlistJobs.sorted(by: { $0.enqueuedAt > $1.enqueuedAt })
+                .first
+        else { return }
+        // One job runs at a time. Older records cannot be resumed coherently;
+        // their pending items still restore as ordinary queue work.
+        for stale in downloadStore.playlistJobs where stale.playlistId != record.playlistId {
+            downloadLog.notice("[download] dropping unreachable persisted playlist job \(stale.playlistId)")
+            downloadStore.removePlaylistJob(playlistId: stale.playlistId)
+        }
+        var job = record.job
+        playlistItemOptions = record.itemOptions
+        playlistEnqueuedAt = record.enqueuedAt
+        for videoId in job.pendingVideoIds {
+            if let pending = downloadStore.pendingItem(for: videoId) {
+                // A failed item stays retryable in the queue but is terminal
+                // for the aggregate, exactly as the live run recorded it.
+                if pending.status == .failed { job.markFailed(videoId) }
+                continue
+            }
+            if downloadStore.isAlreadyDownloaded(videoId: videoId) {
+                job.markSkipped(videoId)
+            } else {
+                // No queue record and no archive entry: nothing can still
+                // download this item, so cancel it to let the job settle.
+                job.markCancelled(videoId)
+            }
+        }
+        activePlaylistJob = job
+        playlistActive = true
+        playlistGeneration += 1
+        let generation = playlistGeneration
+        persistActivePlaylistJob()
+        downloadLog.notice(
+            "[download] playlist job restored pending=\(job.pendingVideoIds.count) completed=\(job.completedVideoIds.count) skipped=\(job.skippedCount)"
+        )
+        downloadTask = Task { [weak self] in
+            guard let self else { return }
+            await self.waitForPlaylistSettlement(generation: generation)
+            await self.finishPlaylistRun(generation: generation, publishesLegacyState: false)
+            guard self.playlistGeneration == generation else { return }
+            self.playlistActive = false
+            self.pumpQueue()
+        }
+    }
+
     /// Restores persisted pending items on init: queued items re-enter the
     /// FIFO and pump (slots may be free), paused/failed items are shown
     /// resumable. Items left `.downloading` by a dead process were already
-    /// downgraded to `.paused` by `DownloadStore` on load.
+    /// downgraded to `.paused` by `DownloadStore` on load. Items belonging to
+    /// a restored playlist job use that job's persisted per-item options
+    /// (format height has no home on `PendingDownload`).
     private func restorePendingItems() {
         for item in downloadStore.pendingItems {
+            // A playlist item the restored job already records as terminal
+            // (completed/skipped/cancelled) is stale queue residue from a
+            // crash between the mark and the pending removal: keep the
+            // terminal mark and drop the record. Failed items stay
+            // retryable on purpose.
+            if let job = activePlaylistJob, job.videoIds.contains(item.videoId),
+                !job.pendingVideoIds.contains(item.videoId),
+                !job.failedVideoIds.contains(item.videoId)
+            {
+                deletePartialFile(videoId: item.videoId)
+                downloadStore.removePending(videoId: item.videoId)
+                continue
+            }
+            let options: PlaylistItemOptions? =
+                activePlaylistJob?.videoIds.contains(item.videoId) == true
+                ? playlistItemOptions[item.videoId] : nil
             switch item.status {
             case .queued:
                 waitingRequests[item.videoId] = DownloadRequest(
                     video: item.video,
-                    mode: item.mode,
-                    includeSubtitles: item.includeSubtitles,
-                    preferredCaptionLanguage: item.preferredCaptionLanguage,
-                    preferredHeight: nil,
+                    mode: options?.mode ?? item.mode,
+                    includeSubtitles: options?.includeSubtitles ?? item.includeSubtitles,
+                    preferredCaptionLanguage: options?.preferredCaptionLanguage
+                        ?? item.preferredCaptionLanguage,
+                    preferredHeight: options?.preferredHeight,
                     playlistId: item.playlistId,
                     playlistTitle: item.playlistTitle,
                     skipIfAlreadyDownloaded: true)
@@ -819,6 +912,24 @@ public final class VideoDownloadService {
         if !scheduler.pendingIds.isEmpty {
             Task { [weak self] in self?.pumpQueue() }
         }
+    }
+
+    /// Writes the live playlist aggregate (terminal marks + per-item options)
+    /// to the store so a relaunch can rebuild it. No-op when no job is active.
+    private func persistActivePlaylistJob() {
+        guard let job = activePlaylistJob else { return }
+        downloadStore.upsertPlaylistJob(
+            PersistedPlaylistJob(
+                playlistId: job.playlistId,
+                title: job.title,
+                mode: job.mode,
+                videoIds: job.videoIds,
+                completedVideoIds: job.completedVideoIds,
+                failedVideoIds: job.failedVideoIds,
+                cancelledVideoIds: job.cancelledVideoIds,
+                skippedVideoIds: job.skippedVideoIds,
+                itemOptions: playlistItemOptions,
+                enqueuedAt: playlistEnqueuedAt ?? Date()))
     }
 
     // MARK: Queue bookkeeping helpers
@@ -1036,11 +1147,23 @@ public final class VideoDownloadService {
             case .paused, .failed: return true
             }
         }
+        if let job = activePlaylistJob {
+            downloadStore.removePlaylistJob(playlistId: job.playlistId)
+        }
         activePlaylistJob = nil
         currentVideoId = nil
         currentVideoTitle = nil
-        lastPlaylistSkippedCount = 0
+        // `lastPlaylistSkippedCount` deliberately survives: it is the finish
+        // summary shown by DownloadsView after the job clears (auto-reset on
+        // `.done` must not wipe it). The next playlist run replaces it and
+        // `dismissPlaylistSkippedSummary()` clears it explicitly.
         state = .idle
+    }
+
+    /// Dismisses the finish summary of the last playlist run (the archive
+    /// skip count shown by DownloadsView). Never touches queue/store state.
+    public func dismissPlaylistSkippedSummary() {
+        lastPlaylistSkippedCount = 0
     }
 
     // MARK: - Private implementation
@@ -1349,6 +1472,17 @@ public final class VideoDownloadService {
         playlistGeneration += 1
         let generation = playlistGeneration
         activePlaylistJob = job
+        // A new run supersedes the previous finish summary.
+        lastPlaylistSkippedCount = 0
+        playlistEnqueuedAt = Date()
+        playlistItemOptions = [:]
+        for videoId in job.videoIds {
+            playlistItemOptions[videoId] = PlaylistItemOptions(
+                preferredHeight: nil,
+                mode: job.mode,
+                includeSubtitles: includeSubtitles,
+                preferredCaptionLanguage: preferredCaptionLanguage)
+        }
         for videoId in job.videoIds {
             guard !Task.isCancelled else { break }
             guard let video = videosById[videoId] else {
@@ -1371,28 +1505,61 @@ public final class VideoDownloadService {
             // the job without any stream work.
             enqueue(request)
         }
+        // Every item now has a queue record; the job snapshot can rebuild
+        // this run (and its per-item options) after a relaunch.
+        persistActivePlaylistJob()
         await waitForPlaylistSettlement(generation: generation)
+        await finishPlaylistRun(generation: generation, publishesLegacyState: true)
+    }
+
+    /// Shared tail of a playlist run, live or restored: lets cancelled active
+    /// items settle so their marks land, clears the aggregate, removes the
+    /// persisted record, publishes the finish summary and (for live runs) the
+    /// legacy terminal state. A restored run publishes no legacy state, so a
+    /// relaunch never fires the done/failed alert.
+    private func finishPlaylistRun(generation: Int, publishesLegacyState: Bool) async {
+        guard playlistGeneration == generation else { return }
         if Task.isCancelled {
             // Let cancelled active items settle (their `finishItem` marks
             // land on the job) before capturing the finish tally, as the
             // old sequential loop did by awaiting its single item task.
-            let outstanding = job.videoIds.compactMap { activeItemTasks[$0] }
+            let outstanding =
+                activePlaylistJob.map { job in
+                    job.videoIds.compactMap { activeItemTasks[$0] }
+                } ?? []
             for task in outstanding {
                 _ = await task.value
             }
         }
+        // A reset/new job may have taken over while awaiting the items.
+        guard playlistGeneration == generation else { return }
         let finishedJob = activePlaylistJob
         activePlaylistJob = nil
         currentVideoId = nil
         currentVideoTitle = nil
+        if let finishedJob {
+            downloadStore.removePlaylistJob(playlistId: finishedJob.playlistId)
+        }
         // Finish-time archive summary (V4): the job is cleared above, so
         // publish its skipped count for the summary surfaces and log the
         // full tally. Cancelled runs keep their historic `.idle` ending
         // below; the count still describes the items skipped before cancel.
-        lastPlaylistSkippedCount = finishedJob?.skippedCount ?? 0
+        // Only a job that actually finished may replace the summary: a
+        // cancelled settling task after `reset()` finds no job and must not
+        // wipe a previous run's summary.
+        if let finishedJob {
+            lastPlaylistSkippedCount = finishedJob.skippedCount
+        }
         downloadLog.notice(
             "[download] playlist finished completed=\(finishedJob?.completedVideoIds.count ?? 0) skipped=\(finishedJob?.skippedCount ?? 0) failed=\(finishedJob?.failedVideoIds.count ?? 0) cancelled=\(finishedJob?.cancelledVideoIds.count ?? 0)"
         )
+        guard publishesLegacyState else {
+            // Relaunch restore: never fire the done/failed alert for work
+            // that finished (or settled) in a previous process. Clear the
+            // transient fetching state the restored pump may have set.
+            state = .idle
+            return
+        }
         if Task.isCancelled {
             state = .idle
             #if os(iOS)
@@ -2665,8 +2832,9 @@ public final class VideoDownloadService {
 // the payload's string field into `VideoFormat.contentLength`). The
 // `contentLengths` map remains as an explicit override seam (map wins
 // when present for the representative). Rows without a known length
-// simply show no size. For adaptive-merge rows the size is the video
-// track's alone (the merged total would need its audio partner's).
+// simply show no size. Muxed rows use their single file's length;
+// adaptive-merge rows (W18) sum the video track and the audio partner
+// the merge will also download, staying absent when either is unknown.
 
 /// One selectable row in the download format picker.
 public struct DownloadFormatOption: Identifiable, Equatable, Sendable {
@@ -2774,9 +2942,22 @@ public enum DownloadFormatOptions {
         }
 
         var options: [DownloadFormatOption] = []
+        let audioPartner = androidInfo.flatMap(bestAudioFormat(in:))
         for height in Set(muxedByHeight.keys).union(adaptiveByHeight.keys).sorted(by: >) {
             let muxed = muxedByHeight[height]
             guard let representative = muxed ?? adaptiveByHeight[height] else { continue }
+            let contentLength: Int64?
+            if muxed != nil {
+                // Muxed rows carry the one file's own length, unchanged.
+                contentLength = contentLengths[representative.id] ?? representative.contentLength
+            } else {
+                // Adaptive-merge rows download the video track AND the audio
+                // partner, so the honest total is both lengths; unknown on
+                // either side stays unknown.
+                contentLength = mergedContentLength(
+                    video: representative, audio: audioPartner,
+                    contentLengths: contentLengths)
+            }
             options.append(
                 DownloadFormatOption(
                     kind: .video(height: height),
@@ -2785,7 +2966,7 @@ public enum DownloadFormatOptions {
                     fps: representative.fps,
                     bitrate: representative.bitrate,
                     isMuxed: muxed != nil,
-                    contentLength: contentLengths[representative.id] ?? representative.contentLength))
+                    contentLength: contentLength))
         }
 
         // Audio-only, Android first (the `tryAudioOnlyDownload` order);
@@ -2841,6 +3022,21 @@ public enum DownloadFormatOptions {
             .filter { $0.mimeType.hasPrefix("audio/mp4") && $0.url != nil }
             .sorted { ($0.bitrate ?? 0) > ($1.bitrate ?? 0) }
             .first
+    }
+
+    /// Total bytes of an adaptive-merge row: the video track plus the audio
+    /// partner the merge downloads. Unknown on either side stays unknown
+    /// (the picker shows no size rather than a half-truth); a sum that
+    /// overflows `Int64` is treated as unknown too. The explicit
+    /// `contentLengths` override map wins per leg, like muxed rows.
+    private static func mergedContentLength(
+        video: VideoFormat, audio: VideoFormat?, contentLengths: [UUID: Int64]
+    ) -> Int64? {
+        guard let videoLength = contentLengths[video.id] ?? video.contentLength,
+            let audio, let audioLength = contentLengths[audio.id] ?? audio.contentLength
+        else { return nil }
+        let (sum, overflow) = videoLength.addingReportingOverflow(audioLength)
+        return overflow ? nil : sum
     }
 
     private static func isMuxedMP4(_ format: VideoFormat) -> Bool {

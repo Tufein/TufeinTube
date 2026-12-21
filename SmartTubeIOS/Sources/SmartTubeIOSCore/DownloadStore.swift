@@ -262,6 +262,149 @@ public enum PlaylistDownloadPlanner {
     }
 }
 
+// MARK: - PersistedPlaylistJob (W18 playlist persistence)
+
+/// Per-item options a playlist job enqueued with: the format-picker height,
+/// the media mode (`.audioOnly`), and the subtitle choices. Every field is
+/// optional and decodes to `nil` when absent, so a record written by an older
+/// build (or a later one with fewer fields) always loads.
+public struct PlaylistItemOptions: Codable, Sendable, Equatable {
+    public var preferredHeight: Int?
+    public var mode: DownloadMode?
+    public var includeSubtitles: Bool?
+    public var preferredCaptionLanguage: String?
+
+    public init(
+        preferredHeight: Int? = nil,
+        mode: DownloadMode? = nil,
+        includeSubtitles: Bool? = nil,
+        preferredCaptionLanguage: String? = nil
+    ) {
+        self.preferredHeight = preferredHeight
+        self.mode = mode
+        self.includeSubtitles = includeSubtitles
+        self.preferredCaptionLanguage = preferredCaptionLanguage
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case preferredHeight, mode, includeSubtitles, preferredCaptionLanguage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        preferredHeight = try container.decodeIfPresent(Int.self, forKey: .preferredHeight)
+        mode = try container.decodeIfPresent(DownloadMode.self, forKey: .mode)
+        includeSubtitles = try container.decodeIfPresent(Bool.self, forKey: .includeSubtitles)
+        preferredCaptionLanguage = try container.decodeIfPresent(
+            String.self, forKey: .preferredCaptionLanguage)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(preferredHeight, forKey: .preferredHeight)
+        try container.encodeIfPresent(mode, forKey: .mode)
+        try container.encodeIfPresent(includeSubtitles, forKey: .includeSubtitles)
+        try container.encodeIfPresent(preferredCaptionLanguage, forKey: .preferredCaptionLanguage)
+    }
+}
+
+/// Durable snapshot of one playlist download job (`playlist-jobs.json` in the
+/// downloads directory, W18). Written while a job runs so a relaunch can
+/// rebuild the aggregate (ordered video IDs, terminal marks) and re-queue the
+/// unfinished items with their original per-item options; removed when the
+/// job settles or is cancelled. Additive-optional on disk: a store from
+/// before W18 has no such file and loads zero jobs, and every field decodes
+/// with a default so future/legacy payloads keep working.
+public struct PersistedPlaylistJob: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { playlistId }
+
+    public let playlistId: String
+    public let title: String?
+    public let mode: DownloadMode
+    public let videoIds: [String]
+    public var completedVideoIds: [String]
+    public var failedVideoIds: [String]
+    public var cancelledVideoIds: [String]
+    public var skippedVideoIds: [String]
+    /// Requested options per video ID (format height, mode, subtitles).
+    public var itemOptions: [String: PlaylistItemOptions]
+    public let enqueuedAt: Date
+
+    public init(
+        playlistId: String,
+        title: String?,
+        mode: DownloadMode,
+        videoIds: [String],
+        completedVideoIds: [String] = [],
+        failedVideoIds: [String] = [],
+        cancelledVideoIds: [String] = [],
+        skippedVideoIds: [String] = [],
+        itemOptions: [String: PlaylistItemOptions] = [:],
+        enqueuedAt: Date = Date()
+    ) {
+        self.playlistId = playlistId
+        self.title = title
+        self.mode = mode
+        self.videoIds = videoIds
+        self.completedVideoIds = completedVideoIds
+        self.failedVideoIds = failedVideoIds
+        self.cancelledVideoIds = cancelledVideoIds
+        self.skippedVideoIds = skippedVideoIds
+        self.itemOptions = itemOptions
+        self.enqueuedAt = enqueuedAt
+    }
+
+    /// Rebuilds the in-memory aggregate this record describes (terminal marks
+    /// replayed through the job's own guards, so unknown IDs are ignored).
+    public var job: PlaylistDownloadJob {
+        var job = PlaylistDownloadJob(
+            playlistId: playlistId, title: title, mode: mode, videoIds: videoIds)
+        for videoId in completedVideoIds { job.markCompleted(videoId) }
+        for videoId in failedVideoIds { job.markFailed(videoId) }
+        for videoId in cancelledVideoIds { job.markCancelled(videoId) }
+        for videoId in skippedVideoIds { job.markSkipped(videoId) }
+        return job
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case playlistId, title, mode, videoIds
+        case completedVideoIds, failedVideoIds, cancelledVideoIds, skippedVideoIds
+        case itemOptions, enqueuedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        playlistId = try container.decode(String.self, forKey: .playlistId)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        mode = try container.decodeIfPresent(DownloadMode.self, forKey: .mode) ?? .videoAudio
+        videoIds = try container.decodeIfPresent([String].self, forKey: .videoIds) ?? []
+        completedVideoIds =
+            try container.decodeIfPresent([String].self, forKey: .completedVideoIds) ?? []
+        failedVideoIds = try container.decodeIfPresent([String].self, forKey: .failedVideoIds) ?? []
+        cancelledVideoIds =
+            try container.decodeIfPresent([String].self, forKey: .cancelledVideoIds) ?? []
+        skippedVideoIds = try container.decodeIfPresent([String].self, forKey: .skippedVideoIds) ?? []
+        itemOptions =
+            try container.decodeIfPresent([String: PlaylistItemOptions].self, forKey: .itemOptions)
+            ?? [:]
+        enqueuedAt = try container.decodeIfPresent(Date.self, forKey: .enqueuedAt) ?? Date()
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(playlistId, forKey: .playlistId)
+        try container.encodeIfPresent(title, forKey: .title)
+        try container.encode(mode, forKey: .mode)
+        try container.encode(videoIds, forKey: .videoIds)
+        try container.encode(completedVideoIds, forKey: .completedVideoIds)
+        try container.encode(failedVideoIds, forKey: .failedVideoIds)
+        try container.encode(cancelledVideoIds, forKey: .cancelledVideoIds)
+        try container.encode(skippedVideoIds, forKey: .skippedVideoIds)
+        try container.encode(itemOptions, forKey: .itemOptions)
+        try container.encode(enqueuedAt, forKey: .enqueuedAt)
+    }
+}
+
 // MARK: - PendingDownload (W15 queue state)
 
 /// Lifecycle of one queued/active/paused/failed download (W15). Persisted
@@ -743,6 +886,11 @@ public final class DownloadStore {
     /// survives an app restart without ever looking like a finished download.
     public private(set) var pendingItems: [PendingDownload] = []
 
+    /// Playlist jobs persisted while they run (W18). At most one job is
+    /// active at a time; a record is removed when its job settles or is
+    /// cancelled. An old store has no such file and simply loads none.
+    public private(set) var playlistJobs: [PersistedPlaylistJob] = []
+
     private let baseDirectory: URL
 
     private var downloadsDirectory: URL { baseDirectory }
@@ -755,10 +903,15 @@ public final class DownloadStore {
         downloadsDirectory.appendingPathComponent("pending-downloads.json")
     }
 
+    private var playlistJobsURL: URL {
+        downloadsDirectory.appendingPathComponent("playlist-jobs.json")
+    }
+
     private init() {
         baseDirectory = Self.defaultDownloadsDirectory
         loadManifest()
         loadPendingManifest()
+        loadPlaylistJobs()
     }
 
     /// Test seam: a store rooted at an explicit directory (unique temp dir
@@ -767,6 +920,7 @@ public final class DownloadStore {
         baseDirectory = downloadsDirectory
         loadManifest()
         loadPendingManifest()
+        loadPlaylistJobs()
     }
 
     private static var defaultDownloadsDirectory: URL {
@@ -825,6 +979,29 @@ public final class DownloadStore {
     public func removePending(videoId: String) {
         pendingItems.removeAll { $0.videoId == videoId }
         savePendingManifest()
+    }
+
+    /// The persisted playlist job for a playlist, when one is stored.
+    public func playlistJob(playlistId: String) -> PersistedPlaylistJob? {
+        playlistJobs.first { $0.playlistId == playlistId }
+    }
+
+    /// Adds or replaces a persisted playlist job (matched by `playlistId`)
+    /// and writes the playlist manifest.
+    public func upsertPlaylistJob(_ job: PersistedPlaylistJob) {
+        if let index = playlistJobs.firstIndex(where: { $0.playlistId == job.playlistId }) {
+            playlistJobs[index] = job
+        } else {
+            playlistJobs.append(job)
+        }
+        savePlaylistJobs()
+    }
+
+    /// Drops a persisted playlist job (settled or cancelled) and persists.
+    public func removePlaylistJob(playlistId: String) {
+        let before = playlistJobs.count
+        playlistJobs.removeAll { $0.playlistId == playlistId }
+        if playlistJobs.count != before { savePlaylistJobs() }
     }
 
     /// Entries downloaded as part of the given playlist (newest first is
@@ -937,6 +1114,22 @@ public final class DownloadStore {
         try? fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(pendingItems) else { return }
         try? data.write(to: pendingManifestURL, options: .atomic)
+    }
+
+    private func loadPlaylistJobs() {
+        guard let data = try? Data(contentsOf: playlistJobsURL),
+            let decoded = try? JSONDecoder().decode([PersistedPlaylistJob].self, from: data)
+        else {
+            return
+        }
+        playlistJobs = decoded
+    }
+
+    private func savePlaylistJobs() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(playlistJobs) else { return }
+        try? data.write(to: playlistJobsURL, options: .atomic)
     }
 }
 #endif  // ENABLE_DOWNLOADS
