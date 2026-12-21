@@ -377,14 +377,14 @@ final class PlaybackQualityManager {
             playerLog.notice(
                 "[quality] reloadDASHItem: requested=\(fmt.height)p playerInfo mp4 heights=[\(infoMp4Heights)]")
 
-            let h264Pref = delegate?.settings.preferH264 ?? false
+            let codecPreference = delegate?.settings.codecPreference ?? .auto
             let bestFromInfo = PlaybackQualityManager.selectBestVideoFormat(
                 from: info.formats, preferredMaxHeight: fmt.height,
-                preferH264: h264Pref
+                codecPreference: codecPreference
             )
             let resolvedHeight = bestFromInfo?.height ?? -1
             playerLog.notice(
-                "[quality] reloadDASHItem: preferH264=\(h264Pref) selectBestVideoFormat(maxH=\(fmt.height)) → resolvedHeight=\(resolvedHeight)p codec=\(bestFromInfo?.mimeType ?? "nil")"
+                "[quality] reloadDASHItem: codecPreference=\(codecPreference.rawValue) selectBestVideoFormat(maxH=\(fmt.height)) → resolvedHeight=\(resolvedHeight)p codec=\(bestFromInfo?.mimeType ?? "nil")"
             )
 
             // Guard: selectBestVideoFormat falls back to the highest available format when
@@ -405,10 +405,11 @@ final class PlaybackQualityManager {
                 videoURL = nil
             }
         } else {
+            // Explicit Auto pick for this video (manual — cellular cap does not apply).
             videoURL =
                 PlaybackQualityManager.selectBestVideoFormat(
                     from: info.formats, preferredMaxHeight: nil,
-                    preferH264: delegate?.settings.preferH264 ?? false
+                    codecPreference: delegate?.settings.codecPreference ?? .auto
                 )?.url
         }
 
@@ -467,10 +468,26 @@ final class PlaybackQualityManager {
         selectedFormat = availableFormats.first { $0.height <= maxH }
     }
 
+    /// Interface kind used for the cellular quality cap. Injectable so
+    /// tests can resolve cellular/Wi-Fi without a real `NWPathMonitor`;
+    /// production defaults to the shared `PlaybackInterfaceMonitor`
+    /// (see `PlaybackViewModel+Quality.swift`). Only consulted when the
+    /// cellular cap is enabled — the default (`.off`) never touches it.
+    @ObservationIgnored var interfaceKindProvider: () -> AppSettings.PlaybackInterfaceKind = {
+        PlaybackInterfaceMonitor.shared.interfaceKind
+    }
+
     /// The quality cap recovery and stream-selection paths must honour:
-    /// the per-video pick when one exists, otherwise the persisted default.
+    /// the per-video pick when one exists (manual picks — including an
+    /// explicit Auto pick — always win, cellular cap included), otherwise
+    /// the persisted default resolved against the cellular quality cap.
     var effectiveQuality: AppSettings.VideoQuality {
-        perVideoQuality ?? delegate?.settings.preferredQuality ?? .auto
+        if let perVideoQuality { return perVideoQuality }
+        guard let settings = delegate?.settings else { return .auto }
+        guard settings.cellularQualityCap != .off else { return settings.preferredQuality }
+        return settings.resolvedPreferredQuality(
+            interfaceKind: interfaceKindProvider(),
+            hasManualOverride: false)
     }
 
     /// Fetches the HLS master manifest and returns a map of stream height → variant playlist URL.
@@ -534,25 +551,53 @@ final class PlaybackQualityManager {
     /// Shared by `qualityCapVideoURL(from:)` in `PlaybackViewModel+Fallback` and any other
     /// caller that needs to pick the best adaptive MP4 stream with an optional resolution cap.
     ///
+    /// Codec ranking (V5 `codecPreference`, matched on the `mimeType`/codecs
+    /// string via `CodecPreference.matches(mimeType:)`):
+    /// - `.auto`: today's order — height desc, then bitrate desc, no codec priority.
+    /// - `.h264`: legacy `preferH264 == true` order, preserved exactly — H.264
+    ///   (`avc1`) primary, then height, then bitrate. Primary (not tie-break)
+    ///   because Android-client AV1 streams require a proof-of-origin token
+    ///   and otherwise HTTP 403, so a lower H.264 beats a higher AV1.
+    /// - `.av1` / `.vp9`: height desc first (an explicit codec preference must
+    ///   never tank resolution, e.g. 144p AV1 over 2160p H.264), codec match
+    ///   as the tie-break at equal height, then bitrate desc. Note the
+    ///   `video/mp4`-only filter below: VP9 usually arrives as WebM, which
+    ///   AVFoundation cannot decode, so `.vp9` only breaks ties among the
+    ///   MP4-container candidates this helper considers.
+    ///
     /// - Parameters:
     ///   - formats: The full candidate list (all mimeTypes accepted; non-mp4 are filtered out).
     ///   - preferredMaxHeight: Height cap in pixels, or `nil` for Auto (best available).
-    ///   - preferH264: When `true` (default), sorts H.264 (`avc1`) variants before AV1/other
-    ///     codecs to avoid the Android-client `pot` token requirement that causes HTTP 403.
+    ///   - preferH264: Legacy Bool kept for read-only callers
+    ///     (`PlaybackViewModel+Fallback` passes a hard-coded `true`). Used
+    ///     only when `codecPreference` is `nil`: `true` maps to `.h264`,
+    ///     `false` to `.auto`.
+    ///   - codecPreference: V5 preference; when non-`nil` it wins over
+    ///     `preferH264`.
     /// - Returns: The best matching `VideoFormat`, or `nil` if no suitable format is found.
     static func selectBestVideoFormat(
         from formats: [VideoFormat],
         preferredMaxHeight: Int?,
-        preferH264: Bool = true
+        preferH264: Bool = true,
+        codecPreference: AppSettings.CodecPreference? = nil
     ) -> VideoFormat? {
+        let effectivePreference = codecPreference ?? AppSettings.CodecPreference(preferH264: preferH264)
         let videoOnly = formats.filter {
             $0.mimeType.hasPrefix("video/mp4") && !$0.mimeType.contains(", ") && $0.url != nil
         }
         func sortKey(_ lhs: VideoFormat, _ rhs: VideoFormat) -> Bool {
-            if preferH264 {
-                let lH264 = lhs.mimeType.contains("avc1")
-                let rH264 = rhs.mimeType.contains("avc1")
-                if lH264 != rH264 { return lH264 }
+            switch effectivePreference {
+            case .auto:
+                break
+            case .h264:
+                let lMatch = effectivePreference.matches(mimeType: lhs.mimeType)
+                let rMatch = effectivePreference.matches(mimeType: rhs.mimeType)
+                if lMatch != rMatch { return lMatch }
+            case .av1, .vp9:
+                if lhs.height != rhs.height { return lhs.height > rhs.height }
+                let lMatch = effectivePreference.matches(mimeType: lhs.mimeType)
+                let rMatch = effectivePreference.matches(mimeType: rhs.mimeType)
+                if lMatch != rMatch { return lMatch }
             }
             if lhs.height != rhs.height { return lhs.height > rhs.height }
             return (lhs.bitrate ?? 0) > (rhs.bitrate ?? 0)

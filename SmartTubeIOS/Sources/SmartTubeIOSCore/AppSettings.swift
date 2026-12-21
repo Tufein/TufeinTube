@@ -413,11 +413,154 @@ public struct AppSettings: Codable {
     /// ~90% data reduction vs 1080p. Live streams are excluded automatically.
     public var audioOnlyMode: Bool
 
-    // MARK: Codec preference
-    /// When `true`, restricts adaptive video format selection to H.264 (`avc1`) only.
-    /// Mirrors Android's `limitVideoCodec("avc1")` opt-in for devices with VP9/AV1
-    /// decoder issues. Defaults to `false` (all codecs allowed).
-    public var preferH264: Bool
+    // MARK: Codec preference (V5 playback intelligence)
+
+    /// Preferred video codec for adaptive format selection. Replaces the
+    /// legacy `preferH264` Bool (V5): legacy `true` migrates to `.h264`,
+    /// `false` to `.auto`; an explicit `codecPreference` key always wins
+    /// over the legacy key when both are present (see `init(from:)`).
+    ///
+    /// Synced with the legacy `preferH264` Bool below via equality-guarded
+    /// didSets (the same pattern as `videoGravityMode`/`videoFitMode`), so
+    /// read-only call sites that still read the old Bool (e.g.
+    /// `PlaybackViewModel+Fallback`, which this wave must not edit) can
+    /// never diverge from the canonical preference. Both keys are written
+    /// on encode; older app versions ignore the newer key in their
+    /// per-field decoding and honour the legacy Bool.
+    public var codecPreference: CodecPreference {
+        didSet {
+            let synced = codecPreference == .h264
+            if preferH264 != synced { preferH264 = synced }
+        }
+    }
+
+    /// Legacy `preferH264` Bool, kept in sync with `codecPreference`
+    /// (`true` exactly when `.h264`; setting it maps `true` → `.h264`,
+    /// `false` → `.auto`). Persisted for downgrade compatibility; new
+    /// code reads `codecPreference`.
+    public var preferH264: Bool {
+        didSet {
+            let synced = CodecPreference(preferH264: preferH264)
+            if codecPreference != synced { codecPreference = synced }
+        }
+    }
+
+    /// Preferred video codec for adaptive selection (V5). `.auto` keeps
+    /// today's height → bitrate ranking with no codec priority.
+    public enum CodecPreference: String, Codable, CaseIterable, Sendable {
+        case auto
+        case av1
+        case vp9
+        case h264
+
+        /// Picker label ("Auto" / "AV1" / "VP9" / "H.264").
+        public var title: String {
+            switch self {
+            case .auto: return "Auto"
+            case .av1: return "AV1"
+            case .vp9: return "VP9"
+            case .h264: return "H.264"
+            }
+        }
+
+        /// Whether a format's `mimeType`/codecs string denotes this codec.
+        /// Matching follows the strings `VideoFormat` already exposes:
+        /// `avc1` (H.264), `av01` (AV1), `vp09`/`vp9` (VP9). `.auto` matches
+        /// nothing (no codec priority).
+        public func matches(mimeType: String) -> Bool {
+            switch self {
+            case .auto: return false
+            case .av1: return mimeType.contains("av01")
+            case .vp9: return mimeType.contains("vp09") || mimeType.contains("vp9")
+            case .h264: return mimeType.contains("avc1")
+            }
+        }
+
+        /// `true` only for `.h264` — the exact legacy `preferH264` meaning.
+        public var prefersH264: Bool { self == .h264 }
+
+        /// Migrates the legacy Bool dimension: `true` → `.h264`, `false` → `.auto`.
+        public init(preferH264: Bool) {
+            self = preferH264 ? .h264 : .auto
+        }
+    }
+
+    // MARK: Cellular quality cap (V5 playback intelligence)
+
+    /// On cellular (WWAN) only, caps automatic/default quality at this level.
+    /// `.off` (the default) is byte-identical to pre-V5 behaviour. Manual
+    /// per-video picks — including an explicit Auto pick — always win.
+    public var cellularQualityCap: CellularQualityCap
+
+    /// Cellular-interface kind the cap resolution runs against. The Core
+    /// policy layer only sees this pure value; the `NWPathMonitor` mapping
+    /// that produces it lives in the `SmartTubeIOS` target.
+    public enum PlaybackInterfaceKind: String, CaseIterable, Sendable {
+        case wifi
+        case cellular
+        case unknown
+    }
+
+    public enum CellularQualityCap: String, Codable, CaseIterable, Sendable {
+        case off
+        case q480 = "480p"
+        case q720 = "720p"
+        case q1080 = "1080p"
+
+        /// Picker label ("Off" / "480p" / "720p" / "1080p").
+        public var title: String {
+            switch self {
+            case .off: return "Off"
+            case .q480: return "480p"
+            case .q720: return "720p"
+            case .q1080: return "1080p"
+            }
+        }
+
+        /// Height cap in pixels; `nil` when `.off` (no cap).
+        public var maxHeight: Int? {
+            switch self {
+            case .off: return nil
+            case .q480: return 480
+            case .q720: return 720
+            case .q1080: return 1080
+            }
+        }
+
+        /// The cap as a `VideoQuality`; `nil` when `.off`.
+        public var videoQuality: VideoQuality? {
+            guard let maxHeight else { return nil }
+            return VideoQuality.from(height: maxHeight)
+        }
+
+        /// Resolves the effective automatic quality:
+        /// `min(preferredQuality, cap)` on cellular only. Wi-Fi, unknown
+        /// interfaces and `.off` return `preferredQuality` unchanged, and a
+        /// manual per-video pick (`hasManualOverride`) always wins verbatim.
+        public func resolvedQuality(
+            preferredQuality: VideoQuality,
+            interfaceKind: PlaybackInterfaceKind,
+            hasManualOverride: Bool
+        ) -> VideoQuality {
+            guard !hasManualOverride, interfaceKind == .cellular,
+                let capHeight = maxHeight, let capQuality = videoQuality
+            else { return preferredQuality }
+            guard let preferredHeight = preferredQuality.maxHeight else { return capQuality }
+            return preferredHeight <= capHeight ? preferredQuality : capQuality
+        }
+    }
+
+    /// `preferredQuality` resolved against the cellular cap for the given
+    /// interface (see `CellularQualityCap.resolvedQuality`).
+    public func resolvedPreferredQuality(
+        interfaceKind: PlaybackInterfaceKind,
+        hasManualOverride: Bool
+    ) -> VideoQuality {
+        cellularQualityCap.resolvedQuality(
+            preferredQuality: preferredQuality,
+            interfaceKind: interfaceKind,
+            hasManualOverride: hasManualOverride)
+    }
 
     // MARK: Downloads
 
@@ -773,7 +916,9 @@ public struct AppSettings: Codable {
         deArrowEnabled = false
         poTokenServiceURL = nil
         audioOnlyMode = false
+        codecPreference = .auto
         preferH264 = false
+        cellularQualityCap = .off
         downloadMaxConcurrentDownloads = Self.defaultDownloadMaxConcurrentDownloads
         iCloudSyncEnabled = false
         #if os(macOS)
@@ -925,6 +1070,8 @@ extension AppSettings {
         case poTokenServiceURL
         case audioOnlyMode
         case preferH264
+        case codecPreference
+        case cellularQualityCap
         case downloadMaxConcurrentDownloads
         case iCloudSyncEnabled
         case useTOSPlayerOnMac
@@ -1105,7 +1252,24 @@ extension AppSettings {
         deArrowEnabled = c.safeDecode(Bool.self, forKey: .deArrowEnabled, default: d.deArrowEnabled)
         poTokenServiceURL = c.safeDecode(URL?.self, forKey: .poTokenServiceURL, default: d.poTokenServiceURL)
         audioOnlyMode = c.safeDecode(Bool.self, forKey: .audioOnlyMode, default: d.audioOnlyMode)
-        preferH264 = c.safeDecode(Bool.self, forKey: .preferH264, default: d.preferH264)
+        // V5 codec migration: an explicit `codecPreference` key wins; legacy
+        // payloads carrying only the `preferH264` Bool resolve from it
+        // (true → .h264, false/absent → .auto). A present-but-invalid
+        // `codecPreference` falls back to the legacy-derived value, matching
+        // the `videoFitMode`/`videoGravityMode` resolution above.
+        let legacyPreferH264 = c.safeDecode(Bool.self, forKey: .preferH264, default: d.preferH264)
+        let legacyCodecPreference = CodecPreference(preferH264: legacyPreferH264)
+        if c.contains(.codecPreference) {
+            codecPreference = c.safeDecode(
+                CodecPreference.self, forKey: .codecPreference, default: legacyCodecPreference)
+        } else {
+            codecPreference = legacyCodecPreference
+        }
+        // Property observers don't run during init — assign the synced
+        // legacy Bool explicitly (see `codecPreference` sync note).
+        preferH264 = codecPreference == .h264
+        cellularQualityCap = c.safeDecode(
+            CellularQualityCap.self, forKey: .cellularQualityCap, default: d.cellularQualityCap)
         downloadMaxConcurrentDownloads = Self.clampedDownloadMaxConcurrentDownloads(
             c.safeDecode(
                 Int.self, forKey: .downloadMaxConcurrentDownloads,

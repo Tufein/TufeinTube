@@ -160,9 +160,32 @@ struct PlayerSettingsSection: View {
                 .accessibilityIdentifier(AccessibilityID.Settings.keepScreenOnToggle)
         }
         #if !os(iOS)
-        if filter.includes(section, row: "Prefer H.264 Codec") {
-            Toggle("Prefer H.264 Codec", isOn: $store.settings.preferH264)
-                .accessibilityIdentifier(AccessibilityID.Settings.preferH264Toggle)
+        // V5: codec preference picker replaces the "Prefer H.264 Codec" toggle
+        // (same platform gate as the toggle: TOS on iOS never reads it).
+        // Integrator: register `settings.codecPreferencePicker` in
+        // AccessibilityID (literal flagged per V5 wave rules).
+        if filter.includes(section, row: "Codec Preference") {
+            Picker("Codec Preference", selection: $store.settings.codecPreference) {
+                ForEach(AppSettings.CodecPreference.allCases, id: \.self) { preference in
+                    Text(preference.title).tag(preference)
+                }
+            }
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("settings.codecPreferencePicker")
+        }
+        #endif
+        #if os(iOS)
+        // V5: cellular data cap — only meaningful on WWAN-capable iOS.
+        // Integrator: register `settings.cellularQualityCapPicker` in
+        // AccessibilityID (literal flagged per V5 wave rules).
+        if filter.includes(section, row: "Cellular Quality Cap") {
+            Picker("Cellular Quality Cap", selection: $store.settings.cellularQualityCap) {
+                ForEach(AppSettings.CellularQualityCap.allCases, id: \.self) { cap in
+                    Text(cap.title).tag(cap)
+                }
+            }
+            // swiftlint:disable:next raw_accessibility_identifier
+            .accessibilityIdentifier("settings.cellularQualityCapPicker")
         }
         #endif
         if filter.includes(section, row: "Hide Player Top Controls") {

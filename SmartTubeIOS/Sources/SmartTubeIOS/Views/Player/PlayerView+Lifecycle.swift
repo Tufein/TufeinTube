@@ -58,6 +58,40 @@ public enum MacPlaybackCommands {
 }
 #endif
 
+#if !os(tvOS)
+// MARK: - AVPlayer ambient backdrop gate (V5 Low Power Mode)
+
+/// Renders the AVPlayer Fill ambient backdrop only when
+/// `LowPowerPlaybackPolicy.shouldShowAmbientBackdrop` allows it: Fill mode,
+/// a thumbnail, and Low Power Mode off. Observes
+/// `NSProcessInfoPowerStateDidChange` (the `lowPowerModeDidChange`
+/// notification) so toggling Low Power Mode hides/shows the backdrop live
+/// without a reload. The decision itself is the pure policy in
+/// `PlaybackViewModel+Quality.swift`.
+private struct AVPlayerAmbientBackdropGate: View {
+    let videoFitMode: AppSettings.VideoFitMode
+    let thumbnailURL: URL?
+
+    @State private var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+    var body: some View {
+        Group {
+            if LowPowerPlaybackPolicy.shouldShowAmbientBackdrop(
+                videoFitMode: videoFitMode,
+                hasThumbnail: thumbnailURL != nil,
+                isLowPowerModeEnabled: isLowPowerModeEnabled),
+                let thumbnailURL
+            {
+                AmbientBackdropView(thumbnailURL: thumbnailURL, style: .letterboxFill)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+    }
+}
+#endif
+
 // MARK: - PlayerView Lifecycle
 extension PlayerView {
 
@@ -168,14 +202,13 @@ extension PlayerView {
                 // paints its own opaque black, covering this backdrop
                 // entirely — its behaviour is unchanged.
                 #if !os(tvOS)
-                if AmbientBackdropPolicy.shouldShowAVPlayerBackdrop(
+                // V5: hidden in Low Power Mode (`AVPlayerAmbientBackdropGate`
+                // observes power-state changes and re-evaluates live).
+                AVPlayerAmbientBackdropGate(
                     videoFitMode: store.settings.videoFitMode,
-                    thumbnailURL: avAmbientThumbnailURL),
-                    let avAmbientThumbnailURL
-                {
-                    AmbientBackdropView(thumbnailURL: avAmbientThumbnailURL, style: .letterboxFill)
-                        .ignoresSafeArea()
-                }
+                    thumbnailURL: avAmbientThumbnailURL
+                )
+                .ignoresSafeArea()
                 #endif
 
                 #if os(iOS)

@@ -88,7 +88,8 @@ extension AppSettings {
         sleepTimerFadeOutEnabled = defaults.sleepTimerFadeOutEnabled
         preferredAudioLanguage = defaults.preferredAudioLanguage
         audioOnlyMode = defaults.audioOnlyMode
-        preferH264 = defaults.preferH264
+        codecPreference = defaults.codecPreference
+        cellularQualityCap = defaults.cellularQualityCap
         downloadMaxConcurrentDownloads = defaults.downloadMaxConcurrentDownloads
         keepScreenOnEnabled = defaults.keepScreenOnEnabled
     }
