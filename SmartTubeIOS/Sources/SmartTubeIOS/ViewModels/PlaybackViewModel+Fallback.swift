@@ -751,7 +751,16 @@ extension PlaybackViewModel {
                 settings: { [weak self] in self?.settings ?? AppSettings() },
                 hasAuthToken: { [weak self] in self?.hasAuthToken ?? false },
                 currentAuthToken: { [weak self] in self?.currentAuthToken },
-                hasMintedPoToken: { [weak self] in self?.hasMintedPoToken ?? false }
+                // W18 fix: `hasMintedPoToken` is `#if canImport(WebKit)`-gated
+                // on the VM; platforms without WebKit (tvOS) answer false,
+                // matching the old code where the guarded path never ran.
+                hasMintedPoToken: { [weak self] in
+                    #if canImport(WebKit)
+                    self?.hasMintedPoToken ?? false
+                    #else
+                    false
+                    #endif
+                }
             ),
             playerIO: .init(
                 player: player,
