@@ -1334,7 +1334,7 @@ public struct TOSPlayerView: View {
                     // by the integrator — TOS needs its own (`Player.castButton`
                     // is the AVPlayer pipeline's).
                     // swiftlint:disable:next raw_accessibility_identifier
-                    .accessibilityIdentifier("tosPlayer.castButton")
+                    .accessibilityIdentifier(AccessibilityID.TOSPlayer.castButton)
                     .sheet(isPresented: $showCastDevices) {
                         TOSCastDevicePickerView(
                             controller: castController,
