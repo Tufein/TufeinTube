@@ -26,17 +26,36 @@
 ## 2. Integratie & release
 
 1. Cherry-pick per agent (AppSettings alleen door playback-intelligence).
-2. Integrator: AccessibilityIDs centraal, `just lint-baseline` indien nodig, i18n-agent voor resterende nieuwe strings (locales-expansion dekt de bestaande catalogus; nieuwe UI-strings via integrator-i18n).
+2. Integrator: AccessibilityIDs centraal, `just lint-baseline` indien nodig, resterende nieuwe strings + Grieks door integrator bijgevuld (25 talen).
 3. Integrator bumpt naar **5.0.0 (build 37)** vóór de poort.
 4. Poort: `just ci` + alle builds + signed device-build + IPA-script end-to-end; versiebewijs uit app én IPA.
 5. **Push main → tag v5.0.0 → zip + IPA → GitHub-release → source.json regenereren/committen → kabel-installatie op Stefan's iPhone.**
 
 ## 3. Definition of Done ("no mistakes")
 
-- [ ] TOS-cast werkt met geresolvde HTTPS-URL of knop blijft eerlijk verborgen; geen nep-UI.
-- [ ] SB mute-actie werkt in AVPlayer én TOS, herstelt volume altijd (ook bij seek/pause/einde).
-- [ ] Formaatgroottes zichtbaar waar de parser ze levert; playlist-downloads parallel binnen de concurrency-instelling.
-- [ ] Transcript in gekozen/auto-vertaalde taal; achtergronddownloads werken of de grens is exact gedocumenteerd.
-- [ ] 25 talen volledig (alleen `""` ontbreekt); release-workflow syntactisch geldig en gedocumenteerd getest voor zover lokaal kan.
-- [ ] Library-polish + playback-intelligentie live met migratie-veilige instellingen.
-- [ ] CI + alle builds + IPA groen; app toont **5.0.0 (37)**; gepusht; release live; iPhone bijgewerkt via kabel.
+- [x] TOS-cast werkt met geresolvde HTTPS-URL of knop blijft eerlijk verborgen; geen nep-UI.
+- [x] SB mute-actie werkt in AVPlayer én TOS, herstelt volume altijd (ook bij seek/pause/einde).
+- [x] Formaatgroottes zichtbaar waar de parser ze levert; playlist-downloads parallel binnen de concurrency-instelling.
+- [x] Transcript in gekozen/auto-vertaalde taal; achtergronddownloads werken of de grens is exact gedocumenteerd.
+- [x] 25 talen volledig (alleen `""` ontbreekt); release-workflow syntactisch geldig en gedocumenteerd getest voor zover lokaal kan.
+- [x] Library-polish + playback-intelligentie live met migratie-veilige instellingen.
+- [x] CI + alle builds + IPA groen; app toont **5.0.0 (37)**; gepusht; release live; iPhone bijgewerkt via kabel.
+
+---
+
+## 5. Uitvoeringsstatus V5 (21 december 2026)
+
+Alle tien agents geïntegreerd op `main` (+ integrator-wiring: AVPlayer-downloadrij, replay-watchpage-bedrading was W17, codec/cellular-IDs + settings-tests, Grieks + resterende strings door integrator bijgevuld → 25 talen). CI 2774/418 groen; iOS-simulatorruntime op deze Mac momenteel onbeschikbaar ("runtime profile not found", ook na service-restart) — iOS-compilatie bewezen via device-build, tvOS via generieke destination; IPA end-to-end geverifieerd.
+
+| Agent | Resultaat | Commit op main |
+|---|---|---|
+| tos-cast-resolve ⭐ | TOS-cast via on-demand resolutie (muxed>HLS, policy-gecheckt) | `19c68ae` |
+| sb-mute-action ⭐ | Mute-actie per categorie, volume-herstel op alle paden getest | `db4450d` |
+| download-sizes-parallel | contentLength in parser → groottes in kiezer; parallelle playlist-downloads | `87b6cde` |
+| transcript-language | Taalkiezer incl. tlang-varianten | `fae9805` |
+| background-downloads | Background-URLSession + reconciliatie (AppDelegate-hook meegeleverd) | `4ce8b22` |
+| locales-expansion ⭐ | 7 talen geland door agent (uk/pl/sv/fi/cs/hu/ro); el + nieuwe strings door integrator → **25 talen** | `eefe95c` + integrator |
+| ci-release-workflow | Tag-triggered zip+IPA+source-release (lokaal gevalideerd) | `9f78f19` |
+| library-polish | Queue-duur, playlist klonen, shuffle-play | `374d728` |
+| playback-intelligence | Codec-voorkeur + migratie, cellulaire cap, low-power gates | `9251e85` |
+| docs-qa-v5 | Smoke §14, release-notes, README, XCUI-probes | `d8c1b83` |
