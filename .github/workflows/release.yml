@@ -1,0 +1,315 @@
+name: Release
+
+# Tag-triggered release: quality gates -> source zip -> unsigned AltStore IPA
+# -> GitHub Release (zip + IPA assets) -> regenerate altstore/source.json and
+# commit it back to main. Automates the manual v4.0.0 sequence (maintainer
+# version bump in Xcode, annotated tag, scripts/release_zip.sh,
+# scripts/build_altstore_ipa.sh, GitHub release assets, then a source.json
+# regen commit on main, cf. commit b1c84bb).
+#
+# Triggers
+#   push of tag v*     publish; version = tag without the leading "v".
+#   workflow_dispatch  dry_run=true (default): build + verify + generate the
+#                      AltStore source into the runner temp only; nothing is
+#                      published and nothing is committed. dry_run=false
+#                      publishes like a tag push and needs the `version`
+#                      input (the tag v<version> is created from the
+#                      dispatched ref if absent). Tag push is the intended
+#                      publish path.
+#
+# One-time setup (no repo secrets to create)
+#   * GITHUB_TOKEN is automatic. This job requests contents:write only; make
+#     sure Settings > Actions > General > Workflow permissions allows the
+#     workflow token to write, or the release and push-back steps fail with
+#     403. If main is branch-protected, the github-actions[bot] push may also
+#     need a bypass/allow rule (its commit carries [skip ci]).
+#   * GoogleService-Info.plist: there is NO repo-secret convention for it in
+#     this repository (pr.yml/build.yml copy the .example placeholder). It is
+#     gitignored client config with analytics/Firebase off by default, so CI
+#     copies the placeholder before building, exactly like pr.yml.
+#     scripts/build_altstore_ipa.sh refuses to build without the file, and a
+#     dedicated step below fails fast with a clear message if it is still
+#     absent (e.g. the .example was renamed). Shipping a real Firebase config
+#     would first need a maintainer-established secret convention; this
+#     workflow deliberately does not invent one.
+#   * Version prerequisite: MARKETING_VERSION in the Xcode project must equal
+#     the tag (maintainer bump in the Xcode UI before tagging, as for
+#     v4.0.0). build_altstore_ipa.sh enforces this and fails on a mismatch.
+#
+# Idempotency: re-running on an existing tag updates the release assets
+# (gh release upload --clobber) instead of failing, and the commit-back step
+# no-ops when altstore/source.json is unchanged (and refuses to regress main
+# to an older version than it already publishes).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: build + verify only (no release publish, no source commit)"
+        type: boolean
+        required: true
+        default: true
+      version:
+        description: "Marketing version for manual dispatch, e.g. 5.0.0 (required to publish; tag push takes the version from the tag)"
+        type: string
+        required: false
+        default: ""
+
+# Never cancel a publish halfway; queue re-runs for the same ref instead.
+concurrency: { group: "release-${{ github.ref }}", cancel-in-progress: false }
+
+jobs:
+  release:
+    runs-on: macos-26 # same runner label as the pr.yml gate
+    timeout-minutes: 60
+    permissions:
+      contents: write # release assets + source.json commit-back, this job only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # release_zip.sh (git archive/describe) and format-check need history/tags
+          persist-credentials: true # keep GITHUB_TOKEN for the push back to main
+
+      - name: Resolve release version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          dry_run=false
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            dry_run=true
+          fi
+          version=""
+          tag=""
+          if [ "$REF_TYPE" = "tag" ]; then
+            tag="$REF_NAME"
+            version="${REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then
+            case "$INPUT_VERSION" in
+              v[0-9]*) version="${INPUT_VERSION#v}" ;;
+              *) version="$INPUT_VERSION" ;;
+            esac
+            tag="v$version"
+          fi
+          if [ -n "$version" ]; then
+            case "$version" in
+              *[!A-Za-z0-9._-]*)
+                echo "::error::Unsafe version string: '$version' (expected e.g. 5.0.0)"
+                exit 1
+                ;;
+            esac
+          elif [ "$dry_run" = "false" ]; then
+            echo "::error::Publishing requires a version: push a v* tag or set the 'version' workflow_dispatch input."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=${version:-<from built IPA>} tag=${tag:-<none>} dry_run=$dry_run"
+
+      - name: Select Xcode
+        # Mirror pr.yml: prefer the already-selected Xcode, otherwise pick
+        # the newest Xcode*.app on the runner (hosted images rotate versions;
+        # build_altstore_ipa.sh was verified on Xcode 27.3 locally).
+        run: |
+          current="$(xcode-select -p 2>/dev/null || true)"
+          if [[ "$current" == /Applications/Xcode*.app/Contents/Developer && -d "$current" ]]; then
+            echo "Using pre-selected Xcode at $current"
+          else
+            xcode_app="$(find /Applications -maxdepth 1 -name 'Xcode*.app' -type d 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -z "$xcode_app" ]; then
+              echo "::error::No /Applications/Xcode*.app found on runner"
+              exit 1
+            fi
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+
+      - name: Install tools
+        run: brew install just swiftlint
+
+      - name: Placeholder secrets (fork-safe)
+        run: |
+          cp SmartTubeApp/Config/Secrets.xcconfig.example SmartTubeApp/Config/Secrets.xcconfig
+          cp SmartTubeApp/SmartTubeApp/GoogleService-Info.plist.example SmartTubeApp/SmartTubeApp/GoogleService-Info.plist
+
+      - name: Require GoogleService-Info.plist (fail fast)
+        run: |
+          set -euo pipefail
+          plist="SmartTubeApp/SmartTubeApp/GoogleService-Info.plist"
+          if [ ! -f "$plist" ]; then
+            echo "::error::${plist} is missing. scripts/build_altstore_ipa.sh refuses to build without it."
+            echo "Expected the placeholder copy from ${plist}.example (pr.yml pattern; no repo-secret convention exists). See the header of .github/workflows/release.yml for the one-time setup."
+            exit 1
+          fi
+          echo "GoogleService-Info.plist present (gitignored placeholder or real config; never committed)."
+
+      - name: Cache SPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            SmartTubeIOS/.build
+            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+
+      - name: Gate
+        run: just ci
+
+      - name: Build source zip
+        env:
+          VERSION_RESOLVED: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$VERSION_RESOLVED" ]; then
+            scripts/release_zip.sh "$VERSION_RESOLVED"
+          else
+            scripts/release_zip.sh
+          fi
+          find releases -maxdepth 1 -type f -ls
+
+      - name: Build unsigned AltStore IPA
+        env:
+          VERSION_RESOLVED: ${{ steps.version.outputs.version }}
+          # The script cleans this work dir at start and removes it on
+          # success (unless ALTSTORE_IPA_KEEP_WORK=1).
+          ALTSTORE_IPA_WORK_DIR: ${{ runner.temp }}/tufeintube-altstore-ipa
+        run: |
+          set -euo pipefail
+          if [ -n "$VERSION_RESOLVED" ]; then
+            scripts/build_altstore_ipa.sh "$VERSION_RESOLVED"
+          else
+            scripts/build_altstore_ipa.sh
+          fi
+          find releases -maxdepth 1 -type f -ls
+
+      - name: Verify artifacts
+        id: artifacts
+        env:
+          VERSION_RESOLVED: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ steps.version.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          zip_count="$(find releases -maxdepth 1 -name 'TufeinTube-*.zip' | wc -l | tr -d ' ')"
+          ipa_count="$(find releases -maxdepth 1 -name 'TufeinTube-*.ipa' | wc -l | tr -d ' ')"
+          if [ "$zip_count" != "1" ] || [ "$ipa_count" != "1" ]; then
+            echo "::error::Expected exactly one .zip and one .ipa in releases/, found $zip_count zip(s) and $ipa_count ipa(s)."
+            exit 1
+          fi
+          zip_path="$(find releases -maxdepth 1 -name 'TufeinTube-*.zip')"
+          ipa_path="$(find releases -maxdepth 1 -name 'TufeinTube-*.ipa')"
+          if [ -n "$VERSION_RESOLVED" ]; then
+            if [ "$zip_path" != "releases/TufeinTube-${VERSION_RESOLVED}.zip" ]; then
+              echo "::error::zip is '$zip_path', expected releases/TufeinTube-${VERSION_RESOLVED}.zip (tag/project version mismatch?)"
+              exit 1
+            fi
+            if [ "$ipa_path" != "releases/TufeinTube-${VERSION_RESOLVED}.ipa" ]; then
+              echo "::error::IPA is '$ipa_path', expected releases/TufeinTube-${VERSION_RESOLVED}.ipa (tag/project version mismatch?)"
+              exit 1
+            fi
+          fi
+          # The IPA script already ran unzip -t and full structure/unsigned
+          # verification; repeat the archive test here on the final files.
+          unzip -tq "$zip_path"
+          unzip -tq "$ipa_path"
+          # Here-string, not a pipe: with pipefail, grep -q exiting early
+          # would SIGPIPE unzip and mask the real result (see IPA script).
+          listing="$(unzip -Z1 "$ipa_path")"
+          if ! grep -Fq "Payload/SmartTube.app/Info.plist" <<<"$listing"; then
+            echo "::error::IPA is missing Payload/SmartTube.app/Info.plist"
+            exit 1
+          fi
+          {
+            echo "zip_path=$zip_path"
+            echo "ipa_path=$ipa_path"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release artifacts (dry_run=${DRY_RUN})"
+            echo ""
+            shasum -a 256 "$zip_path" "$ipa_path"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "zip: $zip_path"
+          echo "ipa: $ipa_path"
+
+      - name: Regenerate AltStore source
+        env:
+          VERSION_RESOLVED: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ steps.version.outputs.dry_run }}
+          IPA_PATH: ${{ steps.artifacts.outputs.ipa_path }}
+        run: |
+          set -euo pipefail
+          # Generate into the runner temp first: switching to main in the
+          # commit-back step can then never lose the result, and a dry run
+          # proves generator/IPA compatibility without touching the repo.
+          gen_args=(--ipa "$IPA_PATH" --output "$RUNNER_TEMP/source.json")
+          if [ -n "$VERSION_RESOLVED" ]; then
+            gen_args+=(--version "$VERSION_RESOLVED")
+          fi
+          python3 scripts/generate_altstore_source.py "${gen_args[@]}"
+          python3 -m json.tool "$RUNNER_TEMP/source.json" >/dev/null
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run: altstore/source.json would become:"
+            diff -u altstore/source.json "$RUNNER_TEMP/source.json" | head -n 40 || true
+          fi
+
+      - name: Publish GitHub release (zip + IPA)
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_RESOLVED: ${{ steps.version.outputs.version }}
+          ZIP_PATH: ${{ steps.artifacts.outputs.zip_path }}
+          IPA_PATH: ${{ steps.artifacts.outputs.ipa_path }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; updating assets in place (--clobber)."
+            gh release upload "$TAG" "$ZIP_PATH" "$IPA_PATH" --clobber
+          else
+            notes="TufeinTube ${VERSION_RESOLVED} - automated release built by .github/workflows/release.yml from tag ${TAG}. Unsigned AltStore IPA (AltStore re-signs on install); reproducible source zip attached."
+            create_args=("$TAG" --title "TufeinTube ${VERSION_RESOLVED}" --generate-notes --notes "$notes")
+            case "$TAG" in
+              *-*) create_args+=(--prerelease) ;;
+            esac
+            gh release create "${create_args[@]}" "$ZIP_PATH" "$IPA_PATH"
+          fi
+          gh release view "$TAG" --json tagName,assets --jq '"\(.tagName): \([.assets[].name] | join(", "))"'
+
+      - name: Commit AltStore source back to main
+        if: ${{ !inputs.dry_run }}
+        env:
+          GENERATED: ${{ runner.temp }}/source.json
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_RESOLVED: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch origin '+refs/heads/main:refs/remotes/origin/main'
+          git switch -C main origin/main
+          current_version="$(python3 -c 'import json; print(json.load(open("altstore/source.json"))["apps"][0]["versions"][0]["version"])' 2>/dev/null || true)"
+          if [ -n "$current_version" ] && [ "$current_version" != "$VERSION_RESOLVED" ]; then
+            newest="$(printf '%s\n%s\n' "$current_version" "$VERSION_RESOLVED" | sort -V | tail -n 1)"
+            if [ "$newest" = "$current_version" ]; then
+              echo "::warning::main already publishes $current_version, newer than $VERSION_RESOLVED; not regressing altstore/source.json."
+              exit 0
+            fi
+          fi
+          cp "$GENERATED" altstore/source.json
+          if git diff --quiet -- altstore/source.json; then
+            echo "altstore/source.json unchanged; nothing to commit."
+            exit 0
+          fi
+          git diff --stat -- altstore/source.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898264+github-actions[bot]@users.noreply.github.com"
+          git add altstore/source.json
+          git commit -m "build(altstore): publish ${TAG} source entry (real IPA hash/size) [skip ci]"
+          git push origin main
