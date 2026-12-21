@@ -68,6 +68,65 @@ enum QueuePlaylistSaver {
     }
 }
 
+// MARK: - QueueDurationSummary
+
+/// Pure total-runtime summary for the queue header (V5 library polish).
+/// `Video.duration` is optional (live/upcoming/unfetched items carry `nil`);
+/// only finite, non-negative durations count as known — everything else is
+/// reported as unknown instead of silently contributing 0 to the total.
+struct QueueDurationSummary: Equatable {
+    let totalSeconds: TimeInterval
+    let knownCount: Int
+    let unknownCount: Int
+
+    static func summarize(_ videos: [Video]) -> QueueDurationSummary {
+        var total: TimeInterval = 0
+        var known = 0
+        var unknown = 0
+        for video in videos {
+            if let duration = video.duration, duration.isFinite, duration >= 0 {
+                total += duration
+                known += 1
+            } else {
+                unknown += 1
+            }
+        }
+        return QueueDurationSummary(totalSeconds: total, knownCount: known, unknownCount: unknown)
+    }
+
+    /// Core `formatDuration` (`M:SS`, or `H:MM:SS` past an hour).
+    var formattedTotal: String { formatDuration(totalSeconds) }
+
+    var hasKnownDuration: Bool { knownCount > 0 }
+
+    /// Header total-runtime line. An ellipsis marks a partial total (some
+    /// durations unknown); the full split is in `accessibilityText`.
+    /// New strings — flagged for the integrator i18n pass.
+    var displayText: String {
+        guard hasKnownDuration else {
+            return String(localized: "Duration unknown", bundle: .module)
+        }
+        if unknownCount > 0 {
+            return String(localized: "\(formattedTotal)… total", bundle: .module)
+        }
+        return String(localized: "\(formattedTotal) total", bundle: .module)
+    }
+
+    var accessibilityText: String {
+        guard hasKnownDuration else {
+            return String(localized: "Total duration unknown", bundle: .module)
+        }
+        if unknownCount > 0 {
+            return String(
+                localized:
+                    "\(formattedTotal) total for \(knownCount) videos, \(unknownCount) with unknown duration",
+                bundle: .module
+            )
+        }
+        return String(localized: "\(formattedTotal) total", bundle: .module)
+    }
+}
+
 // MARK: - QueueManagementView
 //
 // Real management for the playback queue (CurrentQueueStore only — never the
@@ -140,6 +199,10 @@ public struct QueueManagementView: View {
 
     private var playedCount: Int {
         currentIndex ?? 0
+    }
+
+    private var durationSummary: QueueDurationSummary {
+        QueueDurationSummary.summarize(videos)
     }
 
     public var body: some View {
@@ -223,6 +286,14 @@ public struct QueueManagementView: View {
                 Text("\(videos.count) video\(videos.count == 1 ? "" : "s")")
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
+                if !videos.isEmpty {
+                    Text(durationSummary.displayText)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text(durationSummary.accessibilityText))
+                        // swiftlint:disable:next raw_accessibility_identifier
+                        .accessibilityIdentifier("queueManagement.totalDuration")
+                }
             }
             Spacer(minLength: DesignTokens.Spacing.sm)
             Button {

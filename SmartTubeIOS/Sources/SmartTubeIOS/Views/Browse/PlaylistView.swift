@@ -1,6 +1,158 @@
 import SmartTubeIOSCore
 import SwiftUI
 
+// MARK: - PlaylistCloner (V5 library polish)
+//
+// Clone = create a copy of the source playlist. Signed-in account clones
+// mirror the Library V4 playlist-import apply loop exactly: create the new
+// playlist empty (`createPlaylist(title:videoIds: [])`), then add videos one
+// by one so each failure is reported by name instead of aborting the clone.
+// Guest clones use one bulk `PlaylistBookmarksStore.createLocalPlaylist`
+// call (atomic: all or nothing). Dependencies are closures so unit tests can
+// drive ordering/failure semantics without a live `InnerTubeAPI`.
+enum PlaylistCloner {
+
+    struct Failure: Equatable, Sendable {
+        let videoId: String
+        let title: String
+        let message: String
+
+        var displayName: String { title.isEmpty ? videoId : title }
+    }
+
+    struct AccountOutcome: Equatable, Sendable {
+        let playlistId: String?
+        let succeededVideoIds: [String]
+        let failures: [Failure]
+        let totalCount: Int
+    }
+
+    /// The clone keeps the source title; a missing title (or this view's
+    /// opened-with-the-playlist-ID fallback) clones as "Cloned Playlist".
+    static func cloneTitle(sourceTitle: String, sourcePlaylistId: String) -> String {
+        let trimmed = sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && trimmed != sourcePlaylistId ? trimmed : "Cloned Playlist"
+    }
+
+    /// Clone order: trimmed, empties dropped, duplicates removed keeping
+    /// first occurrence — the same snapshot semantics as saving the queue
+    /// (`QueuePlaylistSaver`), so a playlist holding one video twice clones
+    /// it once, matching every other create flow in the app.
+    static func orderedVideoIds(from videos: [Video]) -> [String] {
+        QueuePlaylistSaver.snapshotVideoIds(from: videos)
+    }
+
+    /// Every page of the source playlist, following continuations with a
+    /// cycle guard (the Library bookmarked-export loop): a repeated token
+    /// ends the walk instead of looping forever.
+    @MainActor
+    static func fetchAllVideos(
+        playlistId: String,
+        fetchPage: (String, String?) async throws -> VideoGroup
+    ) async throws -> [Video] {
+        var videos: [Video] = []
+        var token: String?
+        var seenTokens = Set<String>()
+        while true {
+            let group = try await fetchPage(playlistId, token)
+            videos.append(contentsOf: group.videos)
+            guard let next = group.nextPageToken, !next.isEmpty,
+                seenTokens.insert(next).inserted
+            else { break }
+            token = next
+        }
+        return videos
+    }
+
+    /// Account clone: creates an empty playlist, then adds each video in
+    /// order, collecting per-item failures (by video title) and continuing
+    /// past them. A failed/empty creation adds nothing and reports one
+    /// failure with no playlist ID.
+    @MainActor
+    static func cloneToAccount(
+        title: String,
+        videos: [Video],
+        videoIds: [String],
+        createPlaylist: (String, [String]) async throws -> String?,
+        addVideo: (String, String) async throws -> Void
+    ) async -> AccountOutcome {
+        let titleById = Dictionary(
+            videos.map { ($0.id, $0.title) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        guard !videoIds.isEmpty else {
+            return AccountOutcome(
+                playlistId: nil,
+                succeededVideoIds: [],
+                failures: [
+                    Failure(videoId: "", title: title, message: "This playlist has no videos to clone.")
+                ],
+                totalCount: 0
+            )
+        }
+        do {
+            guard let playlistId = try await createPlaylist(title, []), !playlistId.isEmpty else {
+                throw APIError.unavailable("Playlist could not be created.")
+            }
+            var succeeded: [String] = []
+            var failures: [Failure] = []
+            for videoId in videoIds {
+                do {
+                    try await addVideo(playlistId, videoId)
+                    succeeded.append(videoId)
+                } catch {
+                    failures.append(
+                        Failure(
+                            videoId: videoId,
+                            title: titleById[videoId] ?? "",
+                            message: error.localizedDescription
+                        ))
+                }
+            }
+            return AccountOutcome(
+                playlistId: playlistId,
+                succeededVideoIds: succeeded,
+                failures: failures,
+                totalCount: videoIds.count
+            )
+        } catch {
+            return AccountOutcome(
+                playlistId: nil,
+                succeededVideoIds: [],
+                failures: [Failure(videoId: "", title: title, message: error.localizedDescription)],
+                totalCount: videoIds.count
+            )
+        }
+    }
+
+    /// Guest clone: one bulk store call (one persist, all or nothing).
+    /// Returns `nil` — creating nothing — for an empty video list; a blank
+    /// title is likewise rejected by the store.
+    @MainActor
+    static func cloneToLocal(
+        title: String,
+        videoIds: [String],
+        into store: PlaylistBookmarksStore
+    ) -> LocalPlaylist? {
+        guard !videoIds.isEmpty else { return nil }
+        return store.createLocalPlaylist(title: title, videoIds: videoIds)
+    }
+}
+
+// MARK: - PlaylistShufflePlay (V5 library polish)
+
+/// Shuffle-play ordering: a shuffled copy of the displayed videos. The
+/// source playlist itself is never mutated — the shuffled copy only seeds
+/// the playback queue (tap-to-play does the same with list order). The
+/// generator is taken by value, mirroring `CurrentQueueStore.shuffle(using:)`,
+/// so tests can pin determinism with an injected generator.
+enum PlaylistShufflePlay {
+    static func shuffled<G: RandomNumberGenerator>(_ videos: [Video], using generator: G) -> [Video] {
+        var generator = generator
+        return videos.shuffled(using: &generator)
+    }
+}
+
 // MARK: - PlaylistView
 //
 // Shows the videos inside a user playlist.
@@ -41,6 +193,9 @@ public struct PlaylistView: View {
     @State private var showClearQueueConfirm = false
     @State private var isSavingQueue = false
     @State private var isReordering = false
+    @State private var isCloningPlaylist = false
+    @State private var cloneResultMessage: String?
+    @State private var cloneErrorMessage: String?
     @State private var bookmarksStore = PlaylistBookmarksStore.shared
     #if os(iOS)
     @Environment(PlayerRouter.self) private var playerRouter
@@ -54,6 +209,25 @@ public struct PlaylistView: View {
 
     private var canManagePlaylist: Bool {
         auth.isSignedIn && vm.canReorder
+    }
+
+    /// Clone is offered for the same remote playlists that can be bookmarked
+    /// (not the queue, system WL/LL, or a guest-local UUID). There is no
+    /// ownership signal in `PlaylistDetails`, so an owned playlist clones into
+    /// a duplicate copy the same way — the server result is announced either
+    /// way, never silently merged. Signed-in clones copy into the account;
+    /// guest clones copy into a local playlist on this device.
+    private var canClonePlaylist: Bool {
+        showsBookmarkToggle && !vm.videos.isEmpty
+    }
+
+    /// Shuffle-play seeds the playback queue from a shuffled copy of the
+    /// displayed videos (same list tap-to-play uses); the playlist itself is
+    /// never mutated. The synthetic queue playlist is excluded — it has its
+    /// own shuffle in QueueManagementView, and shuffling there would mutate
+    /// the very list being shown.
+    private var canShufflePlay: Bool {
+        playlistId != CurrentQueueStore.playlistID && displayVideos.count > 1
     }
 
     /// Bookmarking is for remote playlists only: the synthetic play queue,
@@ -256,6 +430,28 @@ public struct PlaylistView: View {
             Button("OK", role: .cancel) { manageErrorMessage = nil }
         } message: {
             Text(manageErrorMessage ?? "")
+        }
+        .alert(
+            "Playlist Cloned",
+            isPresented: Binding(
+                get: { cloneResultMessage != nil },
+                set: { if !$0 { cloneResultMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { cloneResultMessage = nil }
+        } message: {
+            Text(cloneResultMessage ?? "")
+        }
+        .alert(
+            "Could Not Clone Playlist",
+            isPresented: Binding(
+                get: { cloneErrorMessage != nil },
+                set: { if !$0 { cloneErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { cloneErrorMessage = nil }
+        } message: {
+            Text(cloneErrorMessage ?? "")
         }
         .sheet(isPresented: $showEditDescriptionSheet) {
             editDescriptionSheet
@@ -466,12 +662,60 @@ public struct PlaylistView: View {
                     .lineLimit(3)
                     .accessibilityIdentifier(AccessibilityID.Playlist.headerDescription)
             }
+            if canShufflePlay || canClonePlaylist {
+                headerActions
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.Playlist.header)
+    }
+
+    // Shuffle / Clone header actions (V5). Identifiers below are literals —
+    // integrator: centralize them in `AccessibilityID.Playlist`.
+    private var headerActions: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                if canShufflePlay {
+                    Button {
+                        shufflePlay()
+                    } label: {
+                        Label("Shuffle", systemImage: "shuffle")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isCloningPlaylist)
+                    .accessibilityLabel(Text("Shuffle play", bundle: .module))
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("playlistView.shuffleButton")
+                }
+                if canClonePlaylist {
+                    Button {
+                        clonePlaylist()
+                    } label: {
+                        Label("Clone Playlist", systemImage: "doc.on.doc")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isCloningPlaylist)
+                    .accessibilityLabel(Text("Clone Playlist", bundle: .module))
+                    // swiftlint:disable:next raw_accessibility_identifier
+                    .accessibilityIdentifier("playlistView.cloneButton")
+                }
+                Spacer(minLength: 0)
+            }
+            if isCloningPlaylist {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    ProgressView()
+                    Text("Cloning playlist…", bundle: .module)
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(.secondary)
+                }
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("playlistView.cloneProgress")
+            }
+        }
+        .padding(.top, DesignTokens.Spacing.xs)
     }
 
     private var reorderToggleButton: some View {
@@ -820,6 +1064,111 @@ private extension PlaylistView {
         Task {
             await CurrentQueueStore.shared.clear()
             dismiss()
+        }
+    }
+
+    /// Shuffle-play: seeds the playback queue with a shuffled copy of the
+    /// displayed videos and starts at its first item — the exact seeding and
+    /// routing tap-to-play uses (`replaceAll` + `videoAt` + `PlayerRouter` on
+    /// iOS, `selectedVideo` elsewhere). Only the queue is shuffled; this
+    /// playlist's order on the server (and `vm.videos`) is never touched.
+    /// Non-destructive to the playlist, so no confirmation.
+    func shufflePlay() {
+        guard canShufflePlay, !isCloningPlaylist else { return }
+        let shuffled = PlaylistShufflePlay.shuffled(
+            displayVideos, using: SystemRandomNumberGenerator())
+        guard let first = shuffled.first else { return }
+        Task { @MainActor in
+            await CurrentQueueStore.shared.replaceAll(with: shuffled)
+            let toPlay = await CurrentQueueStore.shared.videoAt(index: 0) ?? first
+            #if os(iOS)
+            playerRouter.open(video: toPlay, api: api)
+            #else
+            selectedVideo = toPlay
+            #endif
+        }
+    }
+
+    /// Clone this playlist (V5). Fetches every page first (clone order must
+    /// not depend on how far the user scrolled), then: signed in → account
+    /// copy via the V4 import loop (create empty, add per video, failures
+    /// reported by name, `playlistsDidChange` posted for the new playlist);
+    /// guest → one bulk local create. Navigation to the clone is not done
+    /// here because this view's `playlistId` is fixed by its presenter —
+    /// the result alert is the honest endpoint, and the clone appears in
+    /// Library. Non-destructive, so no confirmation.
+    func clonePlaylist() {
+        guard canClonePlaylist, !isCloningPlaylist else { return }
+        let sourcePlaylistId = playlistId
+        let title = PlaylistCloner.cloneTitle(sourceTitle: playlistTitle, sourcePlaylistId: sourcePlaylistId)
+        let signedIn = auth.isSignedIn
+        isCloningPlaylist = true
+        cloneResultMessage = nil
+        cloneErrorMessage = nil
+        Task {
+            defer { isCloningPlaylist = false }
+            do {
+                let fetched = try await PlaylistCloner.fetchAllVideos(playlistId: sourcePlaylistId) { pid, token in
+                    try await api.fetchPlaylistVideos(playlistId: pid, continuationToken: token)
+                }
+                let videoIds = PlaylistCloner.orderedVideoIds(from: fetched)
+                guard !videoIds.isEmpty else {
+                    cloneErrorMessage = String(
+                        localized: "This playlist has no videos to clone.", bundle: .module)
+                    return
+                }
+                if signedIn {
+                    let outcome = await PlaylistCloner.cloneToAccount(
+                        title: title,
+                        videos: fetched,
+                        videoIds: videoIds,
+                        createPlaylist: { newTitle, ids in
+                            try await api.createPlaylist(title: newTitle, videoIds: ids)
+                        },
+                        addVideo: { newPlaylistId, videoId in
+                            try await api.addToPlaylist(playlistId: newPlaylistId, videoId: videoId)
+                        }
+                    )
+                    guard let newPlaylistId = outcome.playlistId else {
+                        cloneErrorMessage =
+                            outcome.failures.first?.message
+                            ?? String(localized: "The playlist could not be created.", bundle: .module)
+                        return
+                    }
+                    NotificationCenter.default.post(
+                        name: .playlistsDidChange, object: nil, userInfo: ["playlistId": newPlaylistId])
+                    let succeeded = outcome.succeededVideoIds.count
+                    if outcome.failures.isEmpty {
+                        cloneResultMessage = String(
+                            localized:
+                                "Cloned \"\(title)\" to your account with \(succeeded) video\(succeeded == 1 ? "" : "s").",
+                            bundle: .module
+                        )
+                    } else {
+                        let names = outcome.failures.map(\.displayName).joined(separator: ", ")
+                        cloneResultMessage = String(
+                            localized:
+                                "Cloned \"\(title)\" with \(succeeded) of \(outcome.totalCount) videos. Could not add: \(names).",
+                            bundle: .module
+                        )
+                    }
+                } else if let created = PlaylistCloner.cloneToLocal(
+                    title: title, videoIds: videoIds, into: bookmarksStore)
+                {
+                    cloneResultMessage = String(
+                        localized:
+                            "\"\(created.title)\" saved with \(created.videoIds.count) video\(created.videoIds.count == 1 ? "" : "s") on this device.",
+                        bundle: .module
+                    )
+                } else {
+                    cloneErrorMessage = String(
+                        localized: "The playlist could not be copied on this device. Nothing was saved.",
+                        bundle: .module
+                    )
+                }
+            } catch {
+                cloneErrorMessage = error.localizedDescription
+            }
         }
     }
 }
