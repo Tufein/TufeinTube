@@ -8,13 +8,27 @@ import AppKit
 // MARK: - TranscriptView (V2)
 //
 // Searchable transcript sheet for the TOS watch page. Segments come from
-// `InnerTubeAPI.fetchTranscript(videoId:preferredLanguage:)` (timedtext json3);
-// tapping a line seeks the TOS player and moves the local highlight. Errors
-// stay inside the sheet — playback is never interrupted. A loaded transcript
+// the timedtext `json3` fetch for the selected caption track; tapping a
+// line seeks the TOS player and moves the local highlight. Errors stay
+// inside the sheet — playback is never interrupted. A loaded transcript
 // can be copied as plain text or exported as `.srt` (see CaptionExport).
 //
-// Accessibility identifiers below are literals pending central registration in
-// `AccessibilityID` (integrator pass), like other V2 additions.
+// V5 language picker: the sheet first loads the video's caption tracks
+// (`InnerTubeAPI.fetchPlayerInfo`), builds picker options exactly like the
+// AVPlayer caption picker (`CaptionTranslation.pickerGroups` — native
+// tracks plus auto-translated `tlang` variants, de-duplicated against the
+// native languages), and defaults to the preferred caption language when
+// set, otherwise the device language. Switching language re-fetches and
+// reparses that variant's timedtext segments. The choice is session-only
+// within the sheet: there is no transcript-language store (the sheet only
+// receives `preferredLanguage` at presentation and never writes
+// `AppSettings.preferredCaptionLanguage`), so the next presentation
+// re-derives the default. Copy/export always operate on the currently
+// loaded transcript, i.e. the current language's events.
+//
+// Accessibility identifiers flagged as literals below are pending central
+// registration in `AccessibilityID` (integrator pass), like the other
+// V2/V5 additions in this file.
 
 struct TranscriptView: View {
     /// SF Symbol for the Transcript button; single literal definition so the
@@ -41,6 +55,16 @@ struct TranscriptView: View {
     /// Set once the transcript is on the pasteboard; swaps the Copy
     /// button's label to "Copied" until the next load.
     @State private var didCopyTranscript = false
+    /// Picker options built from the video's caption tracks (native plus
+    /// auto-translated `tlang` variants); nil until the player info loads.
+    @State private var pickerGroups: CaptionPickerGroups?
+    /// Session-only chosen language (see the file header): the id of the
+    /// selected picker option, nil until the default is picked on load.
+    @State private var selectedTrackID: String?
+    /// Monotonic load counter: only the latest fetch may publish state, so
+    /// a slow fetch for a previously selected language cannot overwrite a
+    /// newer language's transcript.
+    @State private var loadGeneration = 0
 
     private enum LoadState {
         case loading
@@ -85,11 +109,19 @@ struct TranscriptView: View {
         return String(format: "%d:%02d", minutes, secs)
     }
 
+    /// The currently selected picker option, if a default/choice exists.
+    /// (`Self.allOptions` lives in the language-options extension below.)
+    private var selectedTrack: CaptionTrack? {
+        guard let pickerGroups, let selectedTrackID else { return nil }
+        return Self.allOptions(in: pickerGroups).first { $0.id == selectedTrackID }
+    }
+
     // MARK: - Body
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            languagePicker
             content
         }
         .padding()
@@ -117,6 +149,79 @@ struct TranscriptView: View {
         }
     }
 
+    // MARK: - Language picker (V5)
+
+    /// Menu over the picker options (native tracks first, then the
+    /// auto-translated variants whose names carry the "(translated)"
+    /// suffix) — the same grouping and checkmark treatment as the AVPlayer
+    /// caption picker. Hidden until the tracks load and when there is only
+    /// one option, so it never offers a choice that changes nothing. The
+    /// choice is session-only (see the file header). Accessibility label
+    /// and identifiers below are literals pending central registration in
+    /// `AccessibilityID` (integrator pass).
+    @ViewBuilder
+    private var languagePicker: some View {
+        if let pickerGroups, Self.allOptions(in: pickerGroups).count > 1 {
+            HStack(spacing: 0) {
+                Menu {
+                    ForEach(pickerGroups.native) { track in
+                        languageOption(track)
+                    }
+                    ForEach(pickerGroups.translated) { track in
+                        languageOption(track)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(selectedTrack?.name ?? "Transcript language")
+                            .font(DesignTokens.Typography.subheadlineSemibold)
+                            .lineLimit(1)
+                        Image(systemName: AppSymbol.chevronDown)
+                            .font(DesignTokens.Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: DesignTokens.Layout.minTapTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(Text("Transcript language"))
+                .accessibilityValue(Text(selectedTrack?.name ?? ""))
+                // swiftlint:disable:next raw_accessibility_identifier
+                .accessibilityIdentifier("transcript.languagePicker")
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func languageOption(_ track: CaptionTrack) -> some View {
+        let isSelected = track.id == selectedTrackID
+        return Button {
+            selectLanguage(track)
+        } label: {
+            if isSelected {
+                Label(track.name, systemImage: AppSymbol.checkmark)
+            } else {
+                Text(track.name)
+            }
+        }
+        .accessibilityValue(isSelected ? Text("Selected") : Text(""))
+        // swiftlint:disable:next raw_accessibility_identifier
+        .accessibilityIdentifier("transcript.languageOption.\(track.id)")
+    }
+
+    /// Switches the transcript language: resets the search text and the
+    /// copy/export state like a fresh load, then re-fetches and reparses
+    /// the chosen variant's segments. The playhead position is kept — it
+    /// indexes the same video, and the segment text is all that changes.
+    private func selectLanguage(_ track: CaptionTrack) {
+        guard track.id != selectedTrackID else { return }
+        selectedTrackID = track.id
+        searchText = ""
+        srtFileURL = nil
+        didCopyTranscript = false
+        Task { await loadTranscript(for: track) }
+    }
+
     @ViewBuilder
     private var content: some View {
         switch loadState {
@@ -128,7 +233,7 @@ struct TranscriptView: View {
                 systemImage: AppSymbol.warning,
                 message: message,
                 tone: .error,
-                onRetry: { Task { await load() } },
+                onRetry: { Task { await retryLoad() } },
                 accessibilityID: AccessibilityID.Transcript.error)
         case .empty:
             LoadStateView(
@@ -161,6 +266,9 @@ struct TranscriptView: View {
                     row(segment, isActive: segment.id == activeId)
                 }
                 .listStyle(.plain)
+                // A new language is a new transcript: recreating the list
+                // resets its scroll position to the top.
+                .id(transcript.track.id)
             }
         }
     }
@@ -227,7 +335,7 @@ struct TranscriptView: View {
     // MARK: - Export (W17)
     //
     // Copy puts the plain-text transcript on the pasteboard; Export .srt
-    // shares the temp file prepared in `load()`. Both export the full
+    // shares the temp file prepared in `loadTranscript(for:)`. Both export the full
     // transcript (the search filter only affects the list). They exist
     // only for a loaded, non-empty transcript — `transcriptList` is only
     // built for `.loaded`, so loading/empty/failed states show no
@@ -301,15 +409,76 @@ struct TranscriptView: View {
 
     // MARK: - Loading
 
+    /// Retries the current language's segment fetch when one is selected
+    /// (keeping the user's picker choice); only a failure before any track
+    /// was picked (e.g. the player fetch itself) repeats the full load.
+    private func retryLoad() async {
+        if let selectedTrack {
+            await loadTranscript(for: selectedTrack)
+        } else {
+            await load()
+        }
+    }
+
+    /// Initial load: resolves the video's caption tracks from the player
+    /// response (the same source `fetchTranscript(videoId:)` used), builds
+    /// the picker options, picks the default track, then fetches that
+    /// track's segments. A video with no caption tracks at all is `.empty`
+    /// with no picker; a track whose segments come back empty is `.empty`
+    /// but keeps the picker so another language can be tried.
     private func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadState = .loading
+        searchText = ""
+        srtFileURL = nil
+        didCopyTranscript = false
+        pickerGroups = nil
+        selectedTrackID = nil
+        do {
+            let info = try await api.fetchPlayerInfo(videoId: videoId)
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            let groups = Self.transcriptPickerGroups(
+                from: info.captionTracks,
+                preferredLanguage: preferredLanguage,
+                devicePreferredLanguages: Locale.preferredLanguages)
+            pickerGroups = groups
+            guard
+                let track = Self.defaultTranscriptTrack(
+                    in: groups,
+                    preferredLanguage: preferredLanguage,
+                    devicePreferredLanguages: Locale.preferredLanguages)
+            else {
+                loadState = .empty
+                return
+            }
+            selectedTrackID = track.id
+            await loadTranscript(for: track)
+        } catch is CancellationError {
+            // Sheet went away mid-fetch; nothing to surface.
+        } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            loadState = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Fetches and parses one track's timedtext `json3` segments (the
+    /// existing `fetchTranscript(for:)` path; a translated variant's
+    /// `tlang` rides along in its baseURL and survives the `fmt=json3`
+    /// rewrite). Resets the copy/export state for the new language;
+    /// export/copy therefore always act on this loaded transcript.
+    /// Results from superseded fetches are dropped via `loadGeneration`.
+    private func loadTranscript(for track: CaptionTrack) async {
+        loadGeneration += 1
+        let generation = loadGeneration
         loadState = .loading
         srtFileURL = nil
         didCopyTranscript = false
         do {
-            let result = try await api.fetchTranscript(
-                videoId: videoId, preferredLanguage: preferredLanguage)
-            guard !Task.isCancelled else { return }
-            if let result, !result.segments.isEmpty {
+            let segments = try await api.fetchTranscript(for: track)
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            if !segments.isEmpty {
+                let result = VideoTranscript(track: track, segments: segments)
                 loadState = .loaded(result)
                 #if !os(tvOS)
                 prepareSRTFile(for: result)
@@ -320,8 +489,82 @@ struct TranscriptView: View {
         } catch is CancellationError {
             // Sheet went away mid-fetch; nothing to surface.
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             loadState = .failed(error.localizedDescription)
         }
+    }
+}
+
+// MARK: - Language options (V5, pure)
+
+extension TranscriptView {
+
+    /// Ordered language hints for building transcript picker options: the
+    /// preferred caption language (the `preferredLanguage` passed in from
+    /// `AppSettings.preferredCaptionLanguage`, read-only here) ahead of the
+    /// device languages when set, the device languages alone otherwise.
+    /// `CaptionTranslation.targetLanguages` de-duplicates by base language
+    /// and caps the preferred prefix, so prepending cannot duplicate a
+    /// device language that matches the preference.
+    nonisolated static func effectivePreferredLanguages(
+        preferredLanguage: String?,
+        devicePreferredLanguages: [String]
+    ) -> [String] {
+        let preferred = preferredLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !preferred.isEmpty else { return devicePreferredLanguages }
+        return [preferred] + devicePreferredLanguages
+    }
+
+    /// Picker options for a video's caption tracks, built exactly like the
+    /// AVPlayer caption picker: `CaptionTranslation.pickerGroups` over the
+    /// native tracks (language code + name, in server order), deriving
+    /// auto-translated `tlang` variants from a single base track toward the
+    /// preferred caption language when set, otherwise the device languages.
+    /// No target is offered for a language already available natively.
+    nonisolated static func transcriptPickerGroups(
+        from tracks: [CaptionTrack],
+        preferredLanguage: String?,
+        devicePreferredLanguages: [String],
+        locale: Locale = .current
+    ) -> CaptionPickerGroups {
+        CaptionTranslation.pickerGroups(
+            from: tracks,
+            preferredLanguages: effectivePreferredLanguages(
+                preferredLanguage: preferredLanguage,
+                devicePreferredLanguages: devicePreferredLanguages),
+            locale: locale)
+    }
+
+    /// Every picker option in presentation order: native tracks first,
+    /// then the auto-translated variants.
+    nonisolated static func allOptions(in groups: CaptionPickerGroups) -> [CaptionTrack] {
+        groups.native + groups.translated
+    }
+
+    /// The track a fresh sheet loads: `selectTranscriptTrack` (exact match,
+    /// then base-language match, then first track) over *all* options, for
+    /// the preferred caption language when set, otherwise the first device
+    /// language. Because translated variants carry their target as
+    /// `languageCode`, a preference with no native track resolves to that
+    /// language's `tlang` variant instead of falling back to the first
+    /// native track; with neither setting nor device language, the first
+    /// option wins — the pre-V5 behaviour.
+    nonisolated static func defaultTranscriptTrack(
+        in groups: CaptionPickerGroups,
+        preferredLanguage: String?,
+        devicePreferredLanguages: [String]
+    ) -> CaptionTrack? {
+        let options = allOptions(in: groups)
+        guard !options.isEmpty else { return nil }
+        let preferred = preferredLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let effectiveDefault: String?
+        if !preferred.isEmpty {
+            effectiveDefault = preferred
+        } else {
+            effectiveDefault = devicePreferredLanguages.first {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        }
+        return InnerTubeAPI.selectTranscriptTrack(tracks: options, preferredLanguage: effectiveDefault)
     }
 }

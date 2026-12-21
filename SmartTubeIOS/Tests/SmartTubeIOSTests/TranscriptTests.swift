@@ -184,6 +184,150 @@ struct TranscriptTests {
             InnerTubeAPI.selectTranscriptTrack(tracks: plain, preferredLanguage: "en-GB")?.languageCode == "en")
     }
 
+    // MARK: - V5 language picker options + defaulting (pure)
+
+    private var englishLocale: Locale { Locale(identifier: "en_US") }
+
+    @Test("effective preferred languages put the setting ahead of the device list")
+    func effectivePreferredLanguagesOrdering() {
+        #expect(
+            TranscriptView.effectivePreferredLanguages(
+                preferredLanguage: "es", devicePreferredLanguages: ["nl-NL", "en-US"])
+                == ["es", "nl-NL", "en-US"])
+        #expect(
+            TranscriptView.effectivePreferredLanguages(
+                preferredLanguage: nil, devicePreferredLanguages: ["nl-NL", "en-US"])
+                == ["nl-NL", "en-US"],
+            "No setting: device languages alone seed the translation targets")
+        #expect(
+            TranscriptView.effectivePreferredLanguages(
+                preferredLanguage: "  ", devicePreferredLanguages: ["nl-NL"]) == ["nl-NL"],
+            "A blank setting counts as unset")
+    }
+
+    @Test("picker options offer translations toward the preferred setting first")
+    func pickerGroupsTowardPreferredSetting() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en")],
+            preferredLanguage: "fr",
+            devicePreferredLanguages: ["nl-NL"],
+            locale: englishLocale)
+
+        #expect(groups.native.map(\.languageCode) == ["en"])
+        // Preferred fr first, then device nl, then the curated remainder.
+        #expect(groups.translated.map(\.languageCode) == ["fr", "nl", "es", "de", "pt", "it", "ja"])
+        for variant in groups.translated {
+            #expect(variant.isTranslated)
+            #expect(variant.translationLanguageCode == variant.languageCode)
+            let items = URLComponents(url: variant.baseURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            #expect(items.first(where: { $0.name == "tlang" })?.value == variant.languageCode)
+            #expect(
+                items.first(where: { $0.name == "lang" })?.value == "en", "Variants derive from the native en track")
+        }
+        #expect(Set(groups.translated.map(\.languageCode)).count == groups.translated.count, "No duplicate targets")
+    }
+
+    @Test("picker options offer translations toward the device language when no setting is set")
+    func pickerGroupsTowardDeviceLanguage() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: ["nl-NL"],
+            locale: englishLocale)
+
+        #expect(groups.translated.first?.languageCode == "nl")
+        #expect(groups.translated.map(\.languageCode) == ["nl", "es", "fr", "de", "pt", "it", "ja"])
+    }
+
+    @Test("picker options never offer a translation for a natively available language")
+    func pickerGroupsDedupeAgainstNative() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en"), makeTrack("es")],
+            preferredLanguage: "es",
+            devicePreferredLanguages: ["es-ES", "nl-NL"],
+            locale: englishLocale)
+
+        #expect(groups.native.map(\.languageCode) == ["en", "es"], "Native order preserved")
+        #expect(!groups.translated.contains(where: { $0.languageCode == "es" }))
+        #expect(groups.translated.first?.languageCode == "nl")
+        #expect(Set(groups.translated.map(\.languageCode)).count == groups.translated.count)
+    }
+
+    @Test("default track is the translated variant for a preferred language with no native track")
+    func defaultTrackPicksTranslatedPreferred() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en")],
+            preferredLanguage: "es",
+            devicePreferredLanguages: ["en-US"],
+            locale: englishLocale)
+
+        let track = TranscriptView.defaultTranscriptTrack(
+            in: groups, preferredLanguage: "es", devicePreferredLanguages: ["en-US"])
+        #expect(track?.languageCode == "es")
+        #expect(
+            track?.isTranslated == true,
+            "es has no native track, so the tlang variant must win over the first native track")
+        #expect(track?.id.contains("+tlang.es") == true)
+    }
+
+    @Test("default track is the native track when the preferred language is native (exact, then base)")
+    func defaultTrackPicksNativePreferred() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en-US"), makeTrack("de")],
+            preferredLanguage: "en",
+            devicePreferredLanguages: ["fr-FR"],
+            locale: englishLocale)
+
+        let track = TranscriptView.defaultTranscriptTrack(
+            in: groups, preferredLanguage: "en", devicePreferredLanguages: ["fr-FR"])
+        #expect(track?.languageCode == "en-US", "Base-language match against the native en-US track")
+        #expect(track?.isTranslated == false)
+    }
+
+    @Test("default track falls back to the device language's translation when no setting is set")
+    func defaultTrackFallsBackToDeviceLanguage() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en"), makeTrack("ja")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: ["de-DE"],
+            locale: englishLocale)
+
+        let track = TranscriptView.defaultTranscriptTrack(
+            in: groups, preferredLanguage: nil, devicePreferredLanguages: ["de-DE"])
+        #expect(track?.languageCode == "de")
+        #expect(track?.isTranslated == true)
+    }
+
+    @Test("default track is the first native track with neither setting nor device language")
+    func defaultTrackFallsBackToFirstOption() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("nl"), makeTrack("en")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: [],
+            locale: englishLocale)
+
+        let track = TranscriptView.defaultTranscriptTrack(
+            in: groups, preferredLanguage: nil, devicePreferredLanguages: [])
+        #expect(track?.languageCode == "nl", "Pre-V5 behaviour: first track wins")
+        #expect(track?.isTranslated == false)
+    }
+
+    @Test("default track and options are empty for a video without caption tracks")
+    func defaultTrackEmptyWithoutTracks() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [],
+            preferredLanguage: "en",
+            devicePreferredLanguages: ["en-US"],
+            locale: englishLocale)
+
+        #expect(groups.native.isEmpty)
+        #expect(groups.translated.isEmpty)
+        #expect(TranscriptView.allOptions(in: groups).isEmpty)
+        #expect(
+            TranscriptView.defaultTranscriptTrack(
+                in: groups, preferredLanguage: "en", devicePreferredLanguages: ["en-US"]) == nil)
+    }
+
     // MARK: - Active segment + sheet helpers
 
     @Test("active segment is the last segment starting at or before the position")
@@ -298,5 +442,40 @@ struct TranscriptTests {
         let captured = TranscriptStubURLProtocol.capturedURLs["timedtext"]
         #expect(captured?.absoluteString.contains("lang=nl") == true)
         #expect(captured?.absoluteString.contains("fmt=json3") == true)
+    }
+
+    @Test("switching to a translated variant re-fetches json3 with tlang preserved")
+    func fetchTranslatedDefaultTrackUsesTlang() async throws {
+        TranscriptStubURLProtocol.responses = [
+            "timedtext": (200, Data(Self.sampleJSON3.utf8))
+        ]
+        TranscriptStubURLProtocol.capturedURLs = [:]
+
+        // Only an English native track: the preferred Spanish default must
+        // resolve to its auto-translated variant (the V5 picker switch).
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en")],
+            preferredLanguage: "es",
+            devicePreferredLanguages: ["en-US"],
+            locale: englishLocale)
+        let track = try #require(
+            TranscriptView.defaultTranscriptTrack(
+                in: groups, preferredLanguage: "es", devicePreferredLanguages: ["en-US"]))
+        #expect(track.isTranslated)
+
+        let segments = try await makeAPI().fetchTranscript(for: track)
+
+        #expect(segments.count == 2)
+        let captured = TranscriptStubURLProtocol.capturedURLs["timedtext"]
+        let items = captured.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        func values(_ name: String) -> [String] { items.compactMap { $0.name == name ? $0.value : nil } }
+        #expect(values("tlang") == ["es"], "The tlang variant must survive the json3 rewrite exactly once")
+        #expect(values("lang") == ["en"], "The base track language stays en; tlang carries the target")
+        #expect(values("fmt") == ["json3"], "fmt=vtt from the variant builder is replaced, not duplicated")
+        #expect(values("v") == ["vid"])
+        // Copy/export (W17) act on the currently loaded transcript's
+        // segments, so they follow the switched language automatically.
+        #expect(CaptionExport.plainText(segments: segments).contains("Hello"))
+        #expect(CaptionExport.srt(segments: segments).contains("Hello"))
     }
 }
