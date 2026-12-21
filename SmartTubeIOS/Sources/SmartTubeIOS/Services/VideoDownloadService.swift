@@ -3110,8 +3110,17 @@ public enum DownloadFormatOptions {
 //     through the chapters API (AVFoundation synthesises a `text`
 //     chapter track; groups appear under the asset's own locale). The
 //     reader understands chapters; the writer simply cannot create
-//     them. Embedding chapters would need a non-AVAssetWriter muxer
-//     (out of scope here), so the honest boundary is: no chapter embed.
+//     them.
+// - Chapters (W18, SHIPPED as a post-pass): ablating ffmpeg's chaptered
+//   MP4 isolated the reader's actual requirement: the Nero `chpl` box
+//   alone is ignored, while the chapter text track + its `tref/chap`
+//   association is both necessary and sufficient. So AVAssetWriter
+//   output is fixed up after writing: `MP4ChapterTrackInjector` appends
+//   a tx3g chapter track (one length-prefixed title sample per chapter)
+//   to `moov`, its samples to `mdat`, and `tref/chap` to the video/audio
+//   tracks. Verified reading back via `loadChapterMetadataGroups` and
+//   ffprobe for both `.mp4` and `.m4a`; existing tracks/durations stay
+//   intact and any failure leaves today's output untouched.
 
 enum DownloadMetadataEmbedder {
 
@@ -3241,6 +3250,10 @@ enum DownloadMetadataEmbedder {
         let metadataItems: [AVMetadataItem]
         let subtitleVTTURL: URL?
         let subtitleLanguageCode: String?
+        /// Chapter markers to embed as a chapter text track after the
+        /// writer finishes (W18, see `MP4ChapterTrackInjector`). Empty
+        /// keeps today's output byte-for-byte.
+        let chapters: [Chapter]
 
         init(
             inputURL: URL,
@@ -3248,7 +3261,8 @@ enum DownloadMetadataEmbedder {
             fileType: AVFileType,
             metadataItems: [AVMetadataItem],
             subtitleVTTURL: URL? = nil,
-            subtitleLanguageCode: String? = nil
+            subtitleLanguageCode: String? = nil,
+            chapters: [Chapter] = []
         ) {
             self.inputURL = inputURL
             self.outputURL = outputURL
@@ -3256,6 +3270,7 @@ enum DownloadMetadataEmbedder {
             self.metadataItems = metadataItems
             self.subtitleVTTURL = subtitleVTTURL
             self.subtitleLanguageCode = subtitleLanguageCode
+            self.chapters = chapters
         }
     }
 
@@ -3358,6 +3373,14 @@ enum DownloadMetadataEmbedder {
             try? FileManager.default.removeItem(at: outputURL)
             throw failure
         }
+        if !request.chapters.isEmpty {
+            // Best effort inside the already-committed rewrite: a failed
+            // injection leaves the metadata/subtitle output as today and
+            // never fails the download.
+            let duration = (try? await asset.load(.duration).seconds) ?? 0
+            MP4ChapterTrackInjector.inject(
+                into: outputURL, chapters: request.chapters, duration: duration)
+        }
         _ = readers  // keep readers alive until here (see above)
     }
 
@@ -3457,6 +3480,563 @@ enum DownloadMetadataEmbedder {
             if textTracks.isEmpty { return URLError(.badServerResponse) }
         }
         return nil
+    }
+}
+
+/// Pure-Swift MP4 chapter-track injector (W18).
+///
+/// AVAssetWriter cannot express a chapter track (no track-reference or
+/// chapter API, see the V4 findings above), but AVFoundation's MP4
+/// *reader* does read QuickTime-style chapters: a `text`-handler track
+/// referenced from a media track through `tref/chap`, whose samples are
+/// length-prefixed UTF-8 titles. W18 probes on this Mac's AVFCore showed:
+/// - Nero `chpl` alone is ignored (`availableChapterLocales` stays empty);
+/// - the text track + `tref/chap` is both necessary and sufficient -
+///   with it, `loadChapterMetadataGroups` synthesises the groups and
+///   ffprobe lists the same chapters;
+/// - a `tx3g` sample entry with plain `[u16 length][UTF-8]` samples reads
+///   back fine (no QuickTime `text`/`gmhd`/font table needed, no `chpl`).
+///
+/// So after AVAssetWriter has finished, `inject` appends exactly that
+/// structure to the finished file:
+/// - one chapter title sample per chapter appended at the end of `mdat`;
+/// - a new `trak` (tx3g sample entry, media timescale 1000) appended to
+///   `moov`;
+/// - `tref/chap` pointing at it from the video/audio tracks.
+///
+/// The supported layout is the one AVAssetWriter itself produces (`moov`
+/// last, immediately after `mdat`); anything else returns `false` and
+/// leaves the file untouched, so chapters degrade but the download never
+/// does. All table offsets are absolute file offsets and only bytes after
+/// `mdat` are rewritten, so existing `stco`/`co64` entries stay valid.
+enum MP4ChapterTrackInjector {
+
+    /// One box header located inside a `Data` buffer or a file.
+    struct BoxHeader: Equatable {
+        let type: UInt32
+        let start: Int
+        let headerSize: Int
+        let size: Int
+
+        var end: Int { start + size }
+        var payloadStart: Int { start + headerSize }
+    }
+
+    /// One chapter rendered as a chapter-track sample.
+    struct ChapterSample: Equatable {
+        let startMilliseconds: UInt32
+        let durationMilliseconds: UInt32
+        let title: String
+
+        /// tx3g sample: 16-bit big-endian byte length + UTF-8 text.
+        var payload: Data {
+            let text = Data(title.utf8)
+            var data = Data()
+            data.append(u16Data(UInt16(text.count)))
+            data.append(text)
+            return data
+        }
+    }
+
+    private enum FourCC {
+        static let moov = code("moov")
+        static let mdat = code("mdat")
+        static let mvhd = code("mvhd")
+        static let trak = code("trak")
+        static let tkhd = code("tkhd")
+        static let edts = code("edts")
+        static let tref = code("tref")
+        static let chap = code("chap")
+        static let mdia = code("mdia")
+        static let hdlr = code("hdlr")
+        static let minf = code("minf")
+        static let stbl = code("stbl")
+        static let stsd = code("stsd")
+        static let stts = code("stts")
+        static let stsc = code("stsc")
+        static let stsz = code("stsz")
+        static let stco = code("stco")
+        static let co64 = code("co64")
+        static let dinf = code("dinf")
+        static let dref = code("dref")
+        static let url = code("url ")
+        static let mdhd = code("mdhd")
+        static let udta = code("udta")
+        static let tx3g = code("tx3g")
+        static let text = code("text")
+        static let video = code("vide")
+        static let audio = code("soun")
+
+        static func code(_ value: String) -> UInt32 {
+            var result: UInt32 = 0
+            for byte in value.utf8.prefix(4) {
+                result = (result << 8) | UInt32(byte)
+            }
+            return result
+        }
+    }
+
+    // MARK: Entry point
+
+    /// Embeds `chapters` into the finished writer output at `url`.
+    /// Returns false - file untouched - for fewer than two usable
+    /// chapters, an unsupported layout, or any I/O failure.
+    @discardableResult
+    static func inject(into url: URL, chapters: [Chapter], duration: TimeInterval) -> Bool {
+        let samples = chapterSamples(from: chapters, duration: duration)
+        guard samples.count >= 2 else { return false }
+        do {
+            return try performInjection(into: url, samples: samples)
+        } catch {
+            downloadLog.notice(
+                "[download] chapter track skipped \(url.lastPathComponent): \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Sorted, de-duplicated, duration-clamped chapter samples. The first
+    /// chapter is pinned to 0 because the chapter track's timeline starts
+    /// there (AVFoundation would stretch it backwards anyway); empty
+    /// titles and starts at/after the media duration are dropped. Returns
+    /// fewer than two samples when there is nothing worth a chapter track.
+    static func chapterSamples(from chapters: [Chapter], duration: TimeInterval) -> [ChapterSample] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        let durationMilliseconds = UInt32(
+            min((duration * 1000).rounded(), Double(UInt32.max)))
+        guard durationMilliseconds > 0 else { return [] }
+        var starts: [UInt32] = []
+        var titles: [String] = []
+        for chapter in chapters.sorted(by: { $0.startTime < $1.startTime }) {
+            let title = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, chapter.startTime.isFinite, chapter.startTime < duration else { continue }
+            var start = UInt32(min((max(chapter.startTime, 0) * 1000).rounded(), Double(UInt32.max)))
+            if starts.isEmpty { start = 0 }
+            guard start < durationMilliseconds, !starts.contains(start) else { continue }
+            starts.append(start)
+            titles.append(truncatedTitle(title))
+        }
+        guard starts.count >= 2 else { return [] }
+        var samples: [ChapterSample] = []
+        for index in starts.indices {
+            let end = index + 1 < starts.count ? starts[index + 1] : durationMilliseconds
+            guard end > starts[index] else { continue }
+            samples.append(
+                ChapterSample(
+                    startMilliseconds: starts[index],
+                    durationMilliseconds: end - starts[index],
+                    title: titles[index]))
+        }
+        return samples.count >= 2 ? samples : []
+    }
+
+    /// Keeps the UTF-8 byte count inside the 16-bit tx3g length field
+    /// without splitting a character.
+    private static func truncatedTitle(_ title: String) -> String {
+        var result = ""
+        for character in title {
+            let candidate = result + String(character)
+            if candidate.utf8.count > Int(UInt16.max) { break }
+            result = candidate
+        }
+        return result
+    }
+}
+
+// The surgery and box plumbing live in extensions so each declaration
+// stays within the linted body-length budget.
+extension MP4ChapterTrackInjector {
+
+    // MARK: File surgery
+
+    private static func performInjection(into url: URL, samples: [ChapterSample]) throws -> Bool {
+        let sampleData = samples.reduce(into: Data()) { $0.append($1.payload) }
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        let fileLength = Int(try handle.seekToEnd())
+        guard
+            let boxes = try fileBoxHeaders(handle: handle, fileLength: fileLength),
+            let moov = boxes.last, moov.type == FourCC.moov, moov.end == fileLength,
+            let mdat = boxes.first(where: { $0.type == FourCC.mdat }),
+            mdat.end == moov.start
+        else { return false }
+
+        try handle.seek(toOffset: UInt64(moov.start))
+        guard
+            let moovData = try handle.read(upToCount: moov.size),
+            moovData.count == moov.size,
+            let moovChildren = childBoxes(of: moovData),
+            let mvhd = moovChildren.first(where: { $0.type == FourCC.mvhd }),
+            let movieTimescale = u32(moovData, at: mvhd.payloadStart + 12),
+            movieTimescale > 0
+        else { return false }
+        let mvhdVersion = moovData[mvhd.payloadStart]
+        let movieDuration =
+            u32(moovData, at: mvhd.payloadStart + (mvhdVersion == 1 ? 24 : 16)) ?? 0
+        guard
+            let nextTrackID = u32(moovData, at: mvhd.payloadStart + (mvhdVersion == 1 ? 108 : 96))
+        else { return false }
+
+        var maxTrackID: UInt32 = 0
+        for child in moovChildren where child.type == FourCC.trak {
+            let trakData = moovData.subdata(in: child.start..<child.end)
+            if let id = trackID(inTrak: trakData) { maxTrackID = max(maxTrackID, id) }
+        }
+        let chapterTrackID = max(maxTrackID + 1, nextTrackID)
+
+        let chapterTrak = chapterTrakData(
+            trackID: chapterTrackID,
+            movieTimescale: movieTimescale,
+            movieDuration: movieDuration,
+            samples: samples,
+            chunkOffset: UInt64(mdat.end))
+        let newMoov = moovWithChapterTrack(
+            moovData: moovData, children: moovChildren, mvhdVersion: mvhdVersion,
+            chapterTrackID: chapterTrackID, chapterTrak: chapterTrak)
+
+        // Only the mdat size field and the tail (mdat end -> EOF) change.
+        let sizeFieldOffset = mdat.headerSize == 16 ? mdat.start + 8 : mdat.start
+        let originalSizeField =
+            mdat.headerSize == 16 ? u64Data(UInt64(mdat.size)) : u32Data(UInt32(mdat.size))
+        // Only the chapter samples join mdat; the new moov follows it.
+        let appended = UInt64(sampleData.count)
+        if mdat.headerSize == 16 {
+            guard appended <= UInt64.max - UInt64(mdat.size) else { return false }
+        } else {
+            guard appended <= UInt64(UInt32.max) - UInt64(mdat.size) else { return false }
+        }
+        let patchedSizeField =
+            mdat.headerSize == 16
+            ? u64Data(UInt64(mdat.size) + appended) : u32Data(UInt32(UInt64(mdat.size) + appended))
+
+        do {
+            try handle.seek(toOffset: UInt64(sizeFieldOffset))
+            try handle.write(contentsOf: patchedSizeField)
+            try handle.seek(toOffset: UInt64(mdat.end))
+            try handle.write(contentsOf: sampleData)
+            try handle.write(contentsOf: newMoov)
+            try handle.truncate(atOffset: UInt64(mdat.end + sampleData.count + newMoov.count))
+        } catch {
+            // Restore the exact original file: drop the appended tail and
+            // put the old moov + mdat size field back.
+            try? handle.truncate(atOffset: UInt64(fileLength))
+            try? handle.seek(toOffset: UInt64(mdat.end))
+            try? handle.write(contentsOf: moovData)
+            try? handle.seek(toOffset: UInt64(sizeFieldOffset))
+            try? handle.write(contentsOf: originalSizeField)
+            throw error
+        }
+        return true
+    }
+
+    /// Rebuilds `moov`: inserts the chapter trak (before udta when present),
+    /// bumps mvhd's next-track ID, and adds `tref/chap` to the video/audio
+    /// traks.
+    private static func moovWithChapterTrack(
+        moovData: Data,
+        children: [BoxHeader],
+        mvhdVersion: UInt8,
+        chapterTrackID: UInt32,
+        chapterTrak: Data
+    ) -> Data {
+        var newMoov = Data()
+        var insertedChapterTrak = false
+        for child in children {
+            if !insertedChapterTrak && child.type == FourCC.udta {
+                newMoov.append(chapterTrak)
+                insertedChapterTrak = true
+            }
+            var childData = moovData.subdata(in: child.start..<child.end)
+            if child.type == FourCC.mvhd {
+                let offset = (child.payloadStart - child.start) + (mvhdVersion == 1 ? 108 : 96)
+                patchU32(&childData, at: offset, value: chapterTrackID + 1)
+            } else if child.type == FourCC.trak {
+                let handler = mediaHandler(inTrak: childData)
+                if handler == FourCC.video || handler == FourCC.audio {
+                    childData = addingChapterReference(
+                        toTrak: childData, chapterTrackID: chapterTrackID)
+                }
+            }
+            newMoov.append(childData)
+        }
+        if !insertedChapterTrak { newMoov.append(chapterTrak) }
+        return box(FourCC.moov, newMoov)
+    }
+
+    /// Top-level box headers of the file, re-read from disk so large media
+    /// never enters memory. Nil when any box is malformed or truncated.
+    private static func fileBoxHeaders(handle: FileHandle, fileLength: Int) throws -> [BoxHeader]? {
+        var headers: [BoxHeader] = []
+        var offset = 0
+        while offset + 8 <= fileLength {
+            try handle.seek(toOffset: UInt64(offset))
+            guard let header = try handle.read(upToCount: 16), header.count >= 8,
+                let size32 = u32(header, at: 0), let type = u32(header, at: 4)
+            else { return nil }
+            var headerSize = 8
+            var size = Int(size32)
+            if size == 1 {
+                guard header.count >= 16, let size64 = u64(header, at: 8),
+                    size64 <= UInt64(Int.max)
+                else { return nil }
+                size = Int(size64)
+                headerSize = 16
+            } else if size == 0 {
+                size = fileLength - offset
+            }
+            guard size >= headerSize, offset + size <= fileLength else { return nil }
+            headers.append(BoxHeader(type: type, start: offset, headerSize: headerSize, size: size))
+            offset += size
+        }
+        return offset == fileLength ? headers : nil
+    }
+
+    // MARK: Box tree helpers
+
+    /// Child box headers of `data` inside `range`; nil when malformed.
+    static func parseBoxHeaders(_ data: Data, in range: Range<Int>) -> [BoxHeader]? {
+        var headers: [BoxHeader] = []
+        var offset = range.lowerBound
+        while offset + 8 <= range.upperBound {
+            guard let size32 = u32(data, at: offset), let type = u32(data, at: offset + 4) else {
+                return nil
+            }
+            var headerSize = 8
+            var size = Int(size32)
+            if size == 1 {
+                guard offset + 16 <= range.upperBound, let size64 = u64(data, at: offset + 8),
+                    size64 <= UInt64(Int.max)
+                else { return nil }
+                size = Int(size64)
+                headerSize = 16
+            } else if size == 0 {
+                size = range.upperBound - offset
+            }
+            guard size >= headerSize, offset + size <= range.upperBound else { return nil }
+            headers.append(BoxHeader(type: type, start: offset, headerSize: headerSize, size: size))
+            offset += size
+        }
+        return offset == range.upperBound ? headers : nil
+    }
+
+    /// Child box headers of a single box stored at the start of `data`.
+    static func childBoxes(of data: Data) -> [BoxHeader]? {
+        guard let container = parseBoxHeaders(data, in: 0..<data.count)?.first else {
+            return nil
+        }
+        return parseBoxHeaders(data, in: container.headerSize..<data.count)
+    }
+
+    /// tkhd track ID (v0 at payload+12, v1 at payload+20).
+    static func trackID(inTrak trak: Data) -> UInt32? {
+        guard let children = childBoxes(of: trak),
+            let tkhd = children.first(where: { $0.type == FourCC.tkhd }),
+            tkhd.payloadStart < trak.count
+        else { return nil }
+        let version = trak[tkhd.payloadStart]
+        return u32(trak, at: tkhd.payloadStart + (version == 1 ? 20 : 12))
+    }
+
+    /// mdia/hdlr handler type of a trak.
+    static func mediaHandler(inTrak trak: Data) -> UInt32? {
+        guard let children = childBoxes(of: trak),
+            let mdia = children.first(where: { $0.type == FourCC.mdia })
+        else { return nil }
+        let mdiaData = trak.subdata(in: mdia.start..<mdia.end)
+        guard let mdiaChildren = childBoxes(of: mdiaData),
+            let hdlr = mdiaChildren.first(where: { $0.type == FourCC.hdlr })
+        else { return nil }
+        return u32(mdiaData, at: hdlr.payloadStart + 8)
+    }
+
+    /// Copies a trak and inserts `tref/chap` after tkhd/edts. A trak that
+    /// already has a tref is returned unchanged.
+    private static func addingChapterReference(toTrak trak: Data, chapterTrackID: UInt32) -> Data {
+        guard let children = childBoxes(of: trak),
+            !children.contains(where: { $0.type == FourCC.tref })
+        else { return trak }
+        let reference = box(FourCC.tref, box(FourCC.chap, u32Data(chapterTrackID)))
+        var output = Data()
+        var inserted = false
+        for (index, child) in children.enumerated() {
+            output.append(trak.subdata(in: child.start..<child.end))
+            let nextType = index + 1 < children.count ? children[index + 1].type : 0
+            if !inserted
+                && (child.type == FourCC.edts || (child.type == FourCC.tkhd && nextType != FourCC.edts))
+            {
+                output.append(reference)
+                inserted = true
+            }
+        }
+        if !inserted { output.append(reference) }
+        return box(FourCC.trak, output)
+    }
+
+    /// The chapter `trak`: tkhd, mdia/mdhd, text hdlr, minf/dinf + stbl
+    /// (tx3g stsd, stts, stsc, stsz, stco/co64). No edts, no gmhd - both
+    /// were proven unnecessary by the W18 probes.
+    private static func chapterTrakData(
+        trackID: UInt32,
+        movieTimescale: UInt32,
+        movieDuration: UInt32,
+        samples: [ChapterSample],
+        chunkOffset: UInt64
+    ) -> Data {
+        let mediaTimescale: UInt32 = 1000
+        let mediaDuration = samples.reduce(UInt32(0)) { $0 &+ $1.durationMilliseconds }
+        let scaledDuration = UInt32(
+            (Double(mediaDuration) / Double(mediaTimescale) * Double(movieTimescale)).rounded())
+        let trackDuration = movieDuration > 0 ? min(movieDuration, scaledDuration) : scaledDuration
+
+        var tkhdPayload = Data()
+        tkhdPayload.append(u32Data(0))  // creation time
+        tkhdPayload.append(u32Data(0))  // modification time
+        tkhdPayload.append(u32Data(trackID))
+        tkhdPayload.append(u32Data(0))  // reserved
+        tkhdPayload.append(u32Data(trackDuration))
+        tkhdPayload.append(Data(repeating: 0, count: 8))  // reserved
+        tkhdPayload.append(u16Data(0))  // layer
+        tkhdPayload.append(u16Data(0))  // alternate group
+        tkhdPayload.append(u16Data(0))  // volume
+        tkhdPayload.append(u16Data(0))  // reserved
+        for value: UInt32 in [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
+            tkhdPayload.append(u32Data(value))
+        }
+        tkhdPayload.append(u32Data(0))  // width
+        tkhdPayload.append(u32Data(0))  // height
+        let tkhd = fullBox(FourCC.tkhd, version: 0, flags: 0x0000_0003, payload: tkhdPayload)
+
+        var mdhdPayload = Data()
+        mdhdPayload.append(u32Data(0))  // creation time
+        mdhdPayload.append(u32Data(0))  // modification time
+        mdhdPayload.append(u32Data(mediaTimescale))
+        mdhdPayload.append(u32Data(mediaDuration))
+        mdhdPayload.append(u16Data(0x55C4))  // language: und
+        mdhdPayload.append(u16Data(0))  // quality
+        let mdhd = fullBox(FourCC.mdhd, version: 0, flags: 0, payload: mdhdPayload)
+
+        var hdlrPayload = u32Data(0)  // pre_defined
+        hdlrPayload.append(u32Data(FourCC.text))
+        hdlrPayload.append(Data(repeating: 0, count: 12))
+        hdlrPayload.append(Data("SubtitleHandler".utf8))
+        hdlrPayload.append(0)
+        let hdlr = fullBox(FourCC.hdlr, version: 0, flags: 0, payload: hdlrPayload)
+
+        let stbl = chapterSampleTable(samples: samples, chunkOffset: chunkOffset)
+
+        let urlBox = fullBox(FourCC.url, version: 0, flags: 1, payload: Data())
+        let dref = fullBox(FourCC.dref, version: 0, flags: 0, payload: u32Data(1) + urlBox)
+        let dinf = box(FourCC.dinf, dref)
+        let minf = box(FourCC.minf, dinf + stbl)
+        let mdia = box(FourCC.mdia, mdhd + hdlr + minf)
+        return box(FourCC.trak, tkhd + mdia)
+    }
+
+    /// stbl for the chapter track: tx3g stsd, one stts entry per sample,
+    /// a single chunk, and stco/co64 for the chunk offset.
+    private static func chapterSampleTable(samples: [ChapterSample], chunkOffset: UInt64) -> Data {
+        var tx3gPayload = Data(repeating: 0, count: 6)  // reserved
+        tx3gPayload.append(u16Data(1))  // data reference index
+        tx3gPayload.append(u32Data(0))  // display flags
+        tx3gPayload.append(contentsOf: [1, 1])  // horizontal/vertical justification
+        tx3gPayload.append(Data(repeating: 0, count: 4))  // background color
+        tx3gPayload.append(Data(repeating: 0, count: 8))  // box record
+        tx3gPayload.append(u16Data(0))  // style start char
+        tx3gPayload.append(u16Data(0))  // style end char
+        tx3gPayload.append(u16Data(1))  // font ID
+        tx3gPayload.append(0)  // face style flags
+        tx3gPayload.append(12)  // font size
+        tx3gPayload.append(contentsOf: [255, 255, 255, 255])  // text color
+        let stsd = fullBox(
+            FourCC.stsd, version: 0, flags: 0,
+            payload: u32Data(1) + box(FourCC.tx3g, tx3gPayload))
+
+        var sttsPayload = u32Data(UInt32(samples.count))
+        for sample in samples {
+            sttsPayload.append(u32Data(1))
+            sttsPayload.append(u32Data(sample.durationMilliseconds))
+        }
+        let stts = fullBox(FourCC.stts, version: 0, flags: 0, payload: sttsPayload)
+        let stsc = fullBox(
+            FourCC.stsc, version: 0, flags: 0,
+            payload: u32Data(1) + u32Data(1) + u32Data(UInt32(samples.count)) + u32Data(1))
+        var stszPayload = u32Data(0)
+        stszPayload.append(u32Data(UInt32(samples.count)))
+        for sample in samples {
+            stszPayload.append(u32Data(UInt32(sample.payload.count)))
+        }
+        let stsz = fullBox(FourCC.stsz, version: 0, flags: 0, payload: stszPayload)
+        let chunk: Data
+        if chunkOffset <= UInt64(UInt32.max) {
+            chunk = fullBox(
+                FourCC.stco, version: 0, flags: 0,
+                payload: u32Data(1) + u32Data(UInt32(chunkOffset)))
+        } else {
+            chunk = fullBox(
+                FourCC.co64, version: 0, flags: 0,
+                payload: u32Data(1) + u64Data(chunkOffset))
+        }
+        return box(FourCC.stbl, stsd + stts + stsc + stsz + chunk)
+    }
+}
+
+extension MP4ChapterTrackInjector {
+
+    // MARK: Byte helpers
+
+    static func u16(_ data: Data, at offset: Int) -> UInt16? {
+        guard offset >= 0, offset + 2 <= data.count else { return nil }
+        return data.withUnsafeBytes {
+            UInt16(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
+        }
+    }
+
+    static func u32(_ data: Data, at offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= data.count else { return nil }
+        return data.withUnsafeBytes {
+            UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+        }
+    }
+
+    static func u64(_ data: Data, at offset: Int) -> UInt64? {
+        guard offset >= 0, offset + 8 <= data.count else { return nil }
+        return data.withUnsafeBytes {
+            UInt64(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self))
+        }
+    }
+
+    static func u16Data(_ value: UInt16) -> Data {
+        withUnsafeBytes(of: value.bigEndian) { Data($0) }
+    }
+
+    static func u32Data(_ value: UInt32) -> Data {
+        withUnsafeBytes(of: value.bigEndian) { Data($0) }
+    }
+
+    static func u64Data(_ value: UInt64) -> Data {
+        withUnsafeBytes(of: value.bigEndian) { Data($0) }
+    }
+
+    private static func patchU32(_ data: inout Data, at offset: Int, value: UInt32) {
+        guard offset >= 0, offset + 4 <= data.count else { return }
+        data.replaceSubrange(offset..<(offset + 4), with: u32Data(value))
+    }
+
+    static func box(_ type: UInt32, _ payload: Data) -> Data {
+        var data = u32Data(UInt32(8 + payload.count))
+        data.append(u32Data(type))
+        data.append(payload)
+        return data
+    }
+
+    private static func fullBox(
+        _ type: UInt32, version: UInt8, flags: UInt32, payload: Data
+    ) -> Data {
+        var body = Data([version])
+        body.append(contentsOf: [
+            UInt8((flags >> 16) & 0xFF), UInt8((flags >> 8) & 0xFF), UInt8(flags & 0xFF),
+        ])
+        body.append(payload)
+        return box(type, body)
     }
 }
 
