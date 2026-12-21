@@ -186,8 +186,7 @@ struct TranscriptView: View {
                 .buttonStyle(.bordered)
                 .accessibilityLabel(Text("Transcript language"))
                 .accessibilityValue(Text(selectedTrack?.name ?? ""))
-                // swiftlint:disable:next raw_accessibility_identifier
-                .accessibilityIdentifier("transcript.languagePicker")
+                .accessibilityIdentifier(AccessibilityID.Transcript.languagePicker)
                 Spacer(minLength: 0)
             }
         }
@@ -205,8 +204,7 @@ struct TranscriptView: View {
             }
         }
         .accessibilityValue(isSelected ? Text("Selected") : Text(""))
-        // swiftlint:disable:next raw_accessibility_identifier
-        .accessibilityIdentifier("transcript.languageOption.\(track.id)")
+        .accessibilityIdentifier(AccessibilityID.Transcript.languageOption(track.id))
     }
 
     /// Switches the transcript language: resets the search text and the
