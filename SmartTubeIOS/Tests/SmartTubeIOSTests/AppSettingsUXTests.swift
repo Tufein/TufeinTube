@@ -73,6 +73,17 @@ struct SettingsTransferCodecTests {
         #expect(importedWithLocal.settingsPINHash == "local")
     }
 
+    @Test("Transcript language round-trips through export/import")
+    func transcriptLanguageExportRoundTrip() throws {
+        var original = AppSettings()
+        original.transcriptLanguageCode = "pt-BR"
+
+        let data = try SettingsTransferCodec.encodeExport(settings: original, date: Date())
+        let imported = try SettingsTransferCodec.decodeImport(data, preservingPINHash: nil)
+
+        #expect(imported.transcriptLanguageCode == "pt-BR")
+    }
+
     @Test("Invalid JSON throws invalidFormat")
     func invalidFormat() {
         #expect(throws: SettingsTransferError.invalidFormat) {
@@ -121,6 +132,37 @@ struct SettingsSectionResetTests {
         #expect(settings.safeModeEnabled)
     }
 
+    @Test("Reset captions clears the transcript language and leaves other sections untouched")
+    func resetCaptionsClearsTranscriptLanguage() {
+        var settings = AppSettings()
+        settings.transcriptLanguageCode = "es"
+        settings.preferredCaptionLanguage = "fr"
+        settings.captionStyle = .init(size: .large, backgroundOpacity: 1.0, highContrast: true)
+        settings.playbackSpeed = 1.75
+
+        settings.reset(.captions)
+
+        let defaults = AppSettings()
+        #expect(settings.transcriptLanguageCode == defaults.transcriptLanguageCode)
+        #expect(settings.preferredCaptionLanguage == defaults.preferredCaptionLanguage)
+        #expect(settings.captionStyle == defaults.captionStyle)
+        #expect(settings.playbackSpeed == 1.75, "Other sections are untouched")
+    }
+
+    @Test("Transcript language normalizes whitespace and maps blanks to nil")
+    func transcriptLanguageNormalization() {
+        var settings = AppSettings()
+        settings.transcriptLanguageCode = "  es-MX  "
+        #expect(settings.transcriptLanguageCode == "es-MX", "Stored codes are trimmed on assignment")
+
+        settings.transcriptLanguageCode = "   "
+        #expect(settings.transcriptLanguageCode == nil, "Whitespace-only codes mean unset")
+
+        #expect(AppSettings.normalizedTranscriptLanguageCode(" en ") == "en")
+        #expect(AppSettings.normalizedTranscriptLanguageCode("") == nil)
+        #expect(AppSettings.normalizedTranscriptLanguageCode(nil) == nil)
+    }
+
     @Test("Reset parental controls keeps the PIN hash and scoped toggles")
     func resetParentalControlsKeepsPIN() {
         var settings = AppSettings()
@@ -165,6 +207,7 @@ struct SettingsSectionResetTests {
         settings.contentFiltersEnabled = true
         settings.blockedKeywords = ["x"]
         settings.captionStyle = .init(size: .large, backgroundOpacity: 1.0, highContrast: true)
+        settings.transcriptLanguageCode = "es"
         settings.holdForSpeedRate = 3.0
         settings.gestureHUDStyle = .off
         settings.hapticsStrength = .heavy

@@ -328,6 +328,127 @@ struct TranscriptTests {
                 in: groups, preferredLanguage: "en", devicePreferredLanguages: ["en-US"]) == nil)
     }
 
+    // MARK: - W18 persisted transcript language (pure resolution)
+
+    @Test("stored transcript language seeds translation targets ahead of setting and device")
+    func storedLanguageSeedsPreferredLanguages() {
+        #expect(
+            TranscriptView.effectivePreferredLanguages(
+                preferredLanguage: "fr", devicePreferredLanguages: ["nl-NL"], storedLanguageCode: "es")
+                == ["es", "fr", "nl-NL"])
+        #expect(
+            TranscriptView.effectivePreferredLanguages(
+                preferredLanguage: "fr", devicePreferredLanguages: ["nl-NL"], storedLanguageCode: "  ")
+                == ["fr", "nl-NL"],
+            "A blank stored code counts as unset")
+        #expect(
+            TranscriptView.effectivePreferredLanguages(
+                preferredLanguage: nil, devicePreferredLanguages: ["nl-NL"], storedLanguageCode: nil)
+                == ["nl-NL"],
+            "No stored code: exactly the V5 ordering")
+    }
+
+    @Test("stored transcript language offers its tlang variant even when not preferred or device")
+    func storedLanguageOffersTranslation() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: ["nl-NL"],
+            storedLanguageCode: "pt-BR",
+            locale: englishLocale)
+
+        // Translation targets normalize to the base language, so the stored
+        // regional code resolves to the "pt" variant via base-language match.
+        #expect(groups.translated.first?.languageCode == "pt")
+        #expect(
+            TranscriptView.defaultTranscriptTrack(
+                in: groups, preferredLanguage: nil, devicePreferredLanguages: ["nl-NL"],
+                storedLanguageCode: "pt-BR"
+            )?.languageCode == "pt")
+    }
+
+    @Test("stored language resolves to an exact option first, case-insensitively")
+    func storedTrackExactMatch() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en"), makeTrack("nl")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: [],
+            locale: englishLocale)
+
+        #expect(
+            TranscriptView.storedTranscriptTrack(in: groups, storedLanguageCode: "NL")?.languageCode == "nl")
+        #expect(TranscriptView.storedTranscriptTrack(in: groups, storedLanguageCode: "  nl  ")?.languageCode == "nl")
+    }
+
+    @Test("stored language resolves by base language in either direction, tlang included")
+    func storedTrackBaseMatch() {
+        let regional = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en-US"), makeTrack("de")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: [],
+            locale: englishLocale)
+        #expect(
+            TranscriptView.storedTranscriptTrack(in: regional, storedLanguageCode: "en")?.languageCode == "en-US",
+            "Stored base language matches a regional native track")
+
+        let translated = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: [],
+            storedLanguageCode: "es",
+            locale: englishLocale)
+        let variant = TranscriptView.storedTranscriptTrack(in: translated, storedLanguageCode: "es-ES")
+        #expect(variant?.languageCode == "es", "Stored regional code matches the es tlang variant")
+        #expect(variant?.isTranslated == true)
+    }
+
+    @Test("unknown, blank or nil stored language resolves to nothing")
+    func storedTrackUnresolved() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en")],
+            preferredLanguage: nil,
+            devicePreferredLanguages: [],
+            locale: englishLocale)
+
+        #expect(TranscriptView.storedTranscriptTrack(in: groups, storedLanguageCode: "zz") == nil)
+        #expect(TranscriptView.storedTranscriptTrack(in: groups, storedLanguageCode: "   ") == nil)
+        #expect(TranscriptView.storedTranscriptTrack(in: groups, storedLanguageCode: nil) == nil)
+    }
+
+    @Test("default resolution prefers the stored language over setting and device")
+    func defaultPrefersStoredLanguage() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en"), makeTrack("es")],
+            preferredLanguage: "de",
+            devicePreferredLanguages: ["fr-FR"],
+            storedLanguageCode: "es",
+            locale: englishLocale)
+
+        let track = TranscriptView.defaultTranscriptTrack(
+            in: groups, preferredLanguage: "de", devicePreferredLanguages: ["fr-FR"],
+            storedLanguageCode: "es")
+        #expect(track?.languageCode == "es")
+        #expect(track?.isTranslated == false)
+    }
+
+    @Test("unresolved stored language degrades to the exact V5 default")
+    func defaultUnresolvedFallsBackToV5() {
+        let groups = TranscriptView.transcriptPickerGroups(
+            from: [makeTrack("en"), makeTrack("ja")],
+            preferredLanguage: "de",
+            devicePreferredLanguages: ["fr-FR"],
+            locale: englishLocale)
+
+        let v5 = TranscriptView.defaultTranscriptTrack(
+            in: groups, preferredLanguage: "de", devicePreferredLanguages: ["fr-FR"])
+        let withUnknownStored = TranscriptView.defaultTranscriptTrack(
+            in: groups, preferredLanguage: "de", devicePreferredLanguages: ["fr-FR"],
+            storedLanguageCode: "zz")
+
+        #expect(v5?.languageCode == "de")
+        #expect(withUnknownStored?.id == v5?.id, "Unknown stored codes never change the V5 outcome")
+    }
+
     // MARK: - Active segment + sheet helpers
 
     @Test("active segment is the last segment starting at or before the position")

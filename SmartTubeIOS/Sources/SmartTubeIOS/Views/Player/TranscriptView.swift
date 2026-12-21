@@ -19,12 +19,18 @@ import AppKit
 // tracks plus auto-translated `tlang` variants, de-duplicated against the
 // native languages), and defaults to the preferred caption language when
 // set, otherwise the device language. Switching language re-fetches and
-// reparses that variant's timedtext segments. The choice is session-only
-// within the sheet: there is no transcript-language store (the sheet only
-// receives `preferredLanguage` at presentation and never writes
-// `AppSettings.preferredCaptionLanguage`), so the next presentation
-// re-derives the default. Copy/export always operate on the currently
-// loaded transcript, i.e. the current language's events.
+// reparses that variant's timedtext segments. Copy/export always operate
+// on the currently loaded transcript, i.e. the current language's events.
+//
+// W18 persistence: an explicit picker choice is stored in
+// `AppSettings.transcriptLanguageCode` (session-only no longer). On the
+// next presentation the stored code wins when it resolves to an available
+// option (exact, then base-language match, `tlang` variants included);
+// otherwise the V5 rules above apply unchanged. The picker's "Follow
+// preferred/device" option clears the stored code back to `nil`, and a
+// code no track on the current video matches is left stored (the next
+// video may offer it) — reset lives in the menu only, so no new Settings
+// row is needed for this free-form per-user preference.
 //
 // Accessibility identifiers flagged as literals below are pending central
 // registration in `AccessibilityID` (integrator pass), like the other
@@ -42,6 +48,10 @@ struct TranscriptView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var appTheme
+    /// Reads/writes `settings.transcriptLanguageCode` (W18); the sheet is
+    /// presented from `TOSWatchPageView` inside the app environment where
+    /// `SettingsStore` is already injected.
+    @Environment(SettingsStore.self) private var store
 
     @State private var searchText = ""
     /// Local playhead: seeded from the player's position at presentation and
@@ -58,8 +68,9 @@ struct TranscriptView: View {
     /// Picker options built from the video's caption tracks (native plus
     /// auto-translated `tlang` variants); nil until the player info loads.
     @State private var pickerGroups: CaptionPickerGroups?
-    /// Session-only chosen language (see the file header): the id of the
-    /// selected picker option, nil until the default is picked on load.
+    /// The id of the selected picker option, nil until the default is
+    /// picked on load (see the file header for the W18 persistence rules;
+    /// an explicit selection also writes `transcriptLanguageCode`).
     @State private var selectedTrackID: String?
     /// Monotonic load counter: only the latest fetch may publish state, so
     /// a slow fetch for a previously selected language cannot overwrite a
@@ -156,14 +167,18 @@ struct TranscriptView: View {
     /// suffix) — the same grouping and checkmark treatment as the AVPlayer
     /// caption picker. Hidden until the tracks load and when there is only
     /// one option, so it never offers a choice that changes nothing. The
-    /// choice is session-only (see the file header). Accessibility label
-    /// and identifiers below are literals pending central registration in
-    /// `AccessibilityID` (integrator pass).
+    /// leading "Follow preferred/device" option clears the persisted
+    /// `transcriptLanguageCode` (W18) and reloads the V5 default; an
+    /// explicit track choice persists its code instead (see the file
+    /// header). Accessibility identifiers below are literals pending
+    /// central registration in `AccessibilityID` (integrator pass).
     @ViewBuilder
     private var languagePicker: some View {
         if let pickerGroups, Self.allOptions(in: pickerGroups).count > 1 {
             HStack(spacing: 0) {
                 Menu {
+                    followPreferredOption
+                    Divider()
                     ForEach(pickerGroups.native) { track in
                         languageOption(track)
                     }
@@ -192,6 +207,27 @@ struct TranscriptView: View {
         }
     }
 
+    /// Reset-to-default menu entry (W18): clears the persisted transcript
+    /// language so the V5 rules (preferred caption language, then device
+    /// language) drive the next presentation again. Checkmarked exactly
+    /// while nothing is stored. The identifier is a literal pending
+    /// central registration in `AccessibilityID` (integrator pass), in the
+    /// established `transcript.<name>` form.
+    private var followPreferredOption: some View {
+        let followsDefault = store.settings.transcriptLanguageCode == nil
+        return Button {
+            followPreferredLanguage()
+        } label: {
+            if followsDefault {
+                Label("Follow preferred/device", systemImage: AppSymbol.checkmark)
+            } else {
+                Text("Follow preferred/device")
+            }
+        }
+        .accessibilityValue(followsDefault ? Text("Selected") : Text(""))
+        .accessibilityIdentifier("transcript.followPreferredOption")
+    }
+
     private func languageOption(_ track: CaptionTrack) -> some View {
         let isSelected = track.id == selectedTrackID
         return Button {
@@ -207,12 +243,41 @@ struct TranscriptView: View {
         .accessibilityIdentifier(AccessibilityID.Transcript.languageOption(track.id))
     }
 
-    /// Switches the transcript language: resets the search text and the
+    /// Switches the transcript language and persists the choice (W18):
+    /// the track's `languageCode` (a `tlang` variant's target language for
+    /// translated options) becomes `transcriptLanguageCode`, written on
+    /// select through `SettingsStore`'s normal save path.
+    private func selectLanguage(_ track: CaptionTrack) {
+        // Persist even when the picked option is already showing (e.g. the
+        // V5 default was accepted explicitly): choosing it pins it. Only the
+        // reload is skipped in that case.
+        store.settings.transcriptLanguageCode = AppSettings.normalizedTranscriptLanguageCode(
+            track.languageCode)
+        guard track.id != selectedTrackID else { return }
+        switchLanguage(to: track)
+    }
+
+    /// Clears the persisted transcript language (W18) and reloads the V5
+    /// default track for the already-loaded options. When the sheet is
+    /// already showing that default (e.g. the stored code matched nothing
+    /// on this video), only the stored value changes — no reload.
+    private func followPreferredLanguage() {
+        store.settings.transcriptLanguageCode = nil
+        guard let pickerGroups,
+            let track = Self.defaultTranscriptTrack(
+                in: pickerGroups,
+                preferredLanguage: preferredLanguage,
+                devicePreferredLanguages: Locale.preferredLanguages)
+        else { return }
+        guard track.id != selectedTrackID else { return }
+        switchLanguage(to: track)
+    }
+
+    /// Applies a language switch: resets the search text and the
     /// copy/export state like a fresh load, then re-fetches and reparses
     /// the chosen variant's segments. The playhead position is kept — it
     /// indexes the same video, and the segment text is all that changes.
-    private func selectLanguage(_ track: CaptionTrack) {
-        guard track.id != selectedTrackID else { return }
+    private func switchLanguage(to track: CaptionTrack) {
         selectedTrackID = track.id
         searchText = ""
         srtFileURL = nil
@@ -436,16 +501,24 @@ struct TranscriptView: View {
         do {
             let info = try await api.fetchPlayerInfo(videoId: videoId)
             guard !Task.isCancelled, generation == loadGeneration else { return }
+            // W18: the stored transcript language seeds the picker options
+            // (so its tlang variant is offered) and wins the default
+            // resolution when it matches an available option; with nothing
+            // stored this is exactly the V5 behaviour. Loading never
+            // writes the setting — only an explicit picker choice does.
+            let storedLanguageCode = store.settings.transcriptLanguageCode
             let groups = Self.transcriptPickerGroups(
                 from: info.captionTracks,
                 preferredLanguage: preferredLanguage,
-                devicePreferredLanguages: Locale.preferredLanguages)
+                devicePreferredLanguages: Locale.preferredLanguages,
+                storedLanguageCode: storedLanguageCode)
             pickerGroups = groups
             guard
                 let track = Self.defaultTranscriptTrack(
                     in: groups,
                     preferredLanguage: preferredLanguage,
-                    devicePreferredLanguages: Locale.preferredLanguages)
+                    devicePreferredLanguages: Locale.preferredLanguages,
+                    storedLanguageCode: storedLanguageCode)
             else {
                 loadState = .empty
                 return
@@ -498,38 +571,49 @@ struct TranscriptView: View {
 extension TranscriptView {
 
     /// Ordered language hints for building transcript picker options: the
-    /// preferred caption language (the `preferredLanguage` passed in from
-    /// `AppSettings.preferredCaptionLanguage`, read-only here) ahead of the
-    /// device languages when set, the device languages alone otherwise.
-    /// `CaptionTranslation.targetLanguages` de-duplicates by base language
-    /// and caps the preferred prefix, so prepending cannot duplicate a
-    /// device language that matches the preference.
+    /// stored transcript language (`AppSettings.transcriptLanguageCode`,
+    /// W18) first when set — so its `tlang` variant is offered even when
+    /// it is neither the preferred caption language nor a device language —
+    /// then the preferred caption language (the `preferredLanguage` passed
+    /// in from `AppSettings.preferredCaptionLanguage`, read-only here),
+    /// then the device languages. With nothing stored this is exactly the
+    /// V5 ordering. `CaptionTranslation.targetLanguages` de-duplicates by
+    /// base language and caps the preferred prefix, so prepending cannot
+    /// duplicate a device language that matches an earlier entry.
     nonisolated static func effectivePreferredLanguages(
         preferredLanguage: String?,
-        devicePreferredLanguages: [String]
+        devicePreferredLanguages: [String],
+        storedLanguageCode: String? = nil
     ) -> [String] {
+        var result: [String] = []
+        if let stored = AppSettings.normalizedTranscriptLanguageCode(storedLanguageCode) {
+            result.append(stored)
+        }
         let preferred = preferredLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !preferred.isEmpty else { return devicePreferredLanguages }
-        return [preferred] + devicePreferredLanguages
+        if !preferred.isEmpty { result.append(preferred) }
+        return result + devicePreferredLanguages
     }
 
     /// Picker options for a video's caption tracks, built exactly like the
     /// AVPlayer caption picker: `CaptionTranslation.pickerGroups` over the
     /// native tracks (language code + name, in server order), deriving
     /// auto-translated `tlang` variants from a single base track toward the
-    /// preferred caption language when set, otherwise the device languages.
+    /// effective languages (stored transcript language first when set,
+    /// then the preferred caption language, then the device languages).
     /// No target is offered for a language already available natively.
     nonisolated static func transcriptPickerGroups(
         from tracks: [CaptionTrack],
         preferredLanguage: String?,
         devicePreferredLanguages: [String],
+        storedLanguageCode: String? = nil,
         locale: Locale = .current
     ) -> CaptionPickerGroups {
         CaptionTranslation.pickerGroups(
             from: tracks,
             preferredLanguages: effectivePreferredLanguages(
                 preferredLanguage: preferredLanguage,
-                devicePreferredLanguages: devicePreferredLanguages),
+                devicePreferredLanguages: devicePreferredLanguages,
+                storedLanguageCode: storedLanguageCode),
             locale: locale)
     }
 
@@ -539,19 +623,56 @@ extension TranscriptView {
         groups.native + groups.translated
     }
 
-    /// The track a fresh sheet loads: `selectTranscriptTrack` (exact match,
-    /// then base-language match, then first track) over *all* options, for
-    /// the preferred caption language when set, otherwise the first device
-    /// language. Because translated variants carry their target as
-    /// `languageCode`, a preference with no native track resolves to that
-    /// language's `tlang` variant instead of falling back to the first
-    /// native track; with neither setting nor device language, the first
-    /// option wins — the pre-V5 behaviour.
+    /// The option a stored transcript language code resolves to (W18),
+    /// or `nil` when it resolves to nothing: exact case-insensitive match
+    /// over *all* options (native tracks and `tlang` variants alike, whose
+    /// `languageCode` is their target), then base-language match in either
+    /// direction (`en` ↔ `en-US`). Unlike `selectTranscriptTrack` there is
+    /// deliberately no first-track fallback here — an unresolved stored
+    /// code must degrade to the V5 defaulting rules, not silently pick
+    /// whatever happens to be first. A nil/blank stored code resolves to
+    /// nothing.
+    nonisolated static func storedTranscriptTrack(
+        in groups: CaptionPickerGroups,
+        storedLanguageCode: String?
+    ) -> CaptionTrack? {
+        let stored = AppSettings.normalizedTranscriptLanguageCode(storedLanguageCode) ?? ""
+        guard !stored.isEmpty else { return nil }
+        let options = allOptions(in: groups)
+        if let exact = options.first(where: {
+            $0.languageCode.caseInsensitiveCompare(stored) == .orderedSame
+        }) {
+            return exact
+        }
+        func baseLanguage(_ code: String) -> String {
+            code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init)?.lowercased() ?? ""
+        }
+        let storedBase = baseLanguage(stored)
+        guard !storedBase.isEmpty else { return nil }
+        return options.first(where: { baseLanguage($0.languageCode) == storedBase })
+    }
+
+    /// The track a fresh sheet loads, in resolution order (W18): the
+    /// stored transcript language when it resolves to an available option
+    /// (see `storedTranscriptTrack`), otherwise the V5 default —
+    /// `selectTranscriptTrack` (exact match, then base-language match,
+    /// then first track) over *all* options, for the preferred caption
+    /// language when set, otherwise the first device language. Because
+    /// translated variants carry their target as `languageCode`, a
+    /// preference with no native track resolves to that language's
+    /// `tlang` variant instead of falling back to the first native track;
+    /// with neither setting nor device language, the first option wins —
+    /// the pre-V5 behaviour. With nothing stored this is exactly the V5
+    /// resolution.
     nonisolated static func defaultTranscriptTrack(
         in groups: CaptionPickerGroups,
         preferredLanguage: String?,
-        devicePreferredLanguages: [String]
+        devicePreferredLanguages: [String],
+        storedLanguageCode: String? = nil
     ) -> CaptionTrack? {
+        if let stored = storedTranscriptTrack(in: groups, storedLanguageCode: storedLanguageCode) {
+            return stored
+        }
         let options = allOptions(in: groups)
         guard !options.isEmpty else { return nil }
         let preferred = preferredLanguage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

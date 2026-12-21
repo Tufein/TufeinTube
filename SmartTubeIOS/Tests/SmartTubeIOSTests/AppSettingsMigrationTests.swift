@@ -144,6 +144,40 @@ struct AppSettingsMigrationTests {
         #expect(settings.settingsVersion == 2)
     }
 
+    // MARK: - New optional field → nil without disturbing other fields
+
+    @Test("Missing, blank or malformed transcript language decodes to nil")
+    func transcriptLanguageDecodeDefaults() throws {
+        // Absent key (old JSON): nil, other stored values preserved.
+        let old = """
+            {"playbackSpeed": 1.5, "preferredQuality": "720p"}
+            """.data(using: .utf8)!
+        let oldSettings = try JSONDecoder().decode(AppSettings.self, from: old)
+        #expect(oldSettings.transcriptLanguageCode == nil)
+        #expect(oldSettings.playbackSpeed == 1.5)
+        #expect(oldSettings.preferredQuality == .q720)
+
+        // Blank value: normalized to nil.
+        let blank = """
+            {"transcriptLanguageCode": "   "}
+            """.data(using: .utf8)!
+        #expect(try JSONDecoder().decode(AppSettings.self, from: blank).transcriptLanguageCode == nil)
+
+        // Type mismatch: falls to the field default instead of throwing.
+        let malformed = """
+            {"transcriptLanguageCode": 42, "playbackSpeed": 2.0}
+            """.data(using: .utf8)!
+        let malformedSettings = try JSONDecoder().decode(AppSettings.self, from: malformed)
+        #expect(malformedSettings.transcriptLanguageCode == nil)
+        #expect(malformedSettings.playbackSpeed == 2.0)
+
+        // Stored value: trimmed, kept verbatim (unknown codes are not rejected).
+        let stored = """
+            {"transcriptLanguageCode": " es-MX "}
+            """.data(using: .utf8)!
+        #expect(try JSONDecoder().decode(AppSettings.self, from: stored).transcriptLanguageCode == "es-MX")
+    }
+
     // MARK: - Round-trip: encode then decode preserves all values
 
     /// Verifies that a full encode → decode cycle preserves every field including

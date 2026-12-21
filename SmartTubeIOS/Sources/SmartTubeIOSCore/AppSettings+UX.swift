@@ -108,6 +108,7 @@ extension AppSettings {
     private mutating func resetCaptions(_ defaults: AppSettings) {
         captionStyle = defaults.captionStyle
         preferredCaptionLanguage = defaults.preferredCaptionLanguage
+        transcriptLanguageCode = defaults.transcriptLanguageCode
     }
 
     private mutating func resetGeneral(_ defaults: AppSettings) {

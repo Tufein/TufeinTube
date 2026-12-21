@@ -398,6 +398,31 @@ public struct AppSettings: Codable {
     /// Applied automatically to each new video on load.
     public var preferredCaptionLanguage: String?
 
+    /// BCP 47 language code of the user's chosen transcript language (W18, e.g. "en", "es", "pt-BR").
+    /// `nil` means follow the preferred caption language, then the device language (the V5
+    /// defaulting rules in `TranscriptView.defaultTranscriptTrack`). Set when the user picks a
+    /// language in the transcript sheet's picker (including an auto-translated `tlang` variant,
+    /// whose `languageCode` is its target); cleared by the picker's "Follow preferred/device"
+    /// option or by resetting the Captions settings section. A stored code that matches no
+    /// available track on a video degrades to the V5 defaults for that video — it never crashes
+    /// and is never cleared merely because one video lacks it. Blank/whitespace values normalize
+    /// to `nil` (see `normalizedTranscriptLanguageCode`).
+    public var transcriptLanguageCode: String? {
+        didSet {
+            let normalized = Self.normalizedTranscriptLanguageCode(transcriptLanguageCode)
+            if transcriptLanguageCode != normalized { transcriptLanguageCode = normalized }
+        }
+    }
+
+    /// Trims whitespace and maps empty results to `nil` — the minimal validation for a stored
+    /// transcript language code. Unknown codes are kept verbatim (they degrade to the V5
+    /// defaulting rules at resolution time in `TranscriptView`); they are never rejected here.
+    public static func normalizedTranscriptLanguageCode(_ code: String?) -> String? {
+        guard let code else { return nil }
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     // MARK: DeArrow
     public var deArrowEnabled: Bool
 
@@ -913,6 +938,7 @@ public struct AppSettings: Codable {
         blockedChannels = [:]
         preferredAudioLanguage = nil
         preferredCaptionLanguage = nil
+        transcriptLanguageCode = nil
         deArrowEnabled = false
         poTokenServiceURL = nil
         audioOnlyMode = false
@@ -1066,6 +1092,7 @@ extension AppSettings {
         case blockedChannels
         case preferredAudioLanguage
         case preferredCaptionLanguage
+        case transcriptLanguageCode
         case deArrowEnabled
         case poTokenServiceURL
         case audioOnlyMode
@@ -1249,6 +1276,8 @@ extension AppSettings {
             String?.self, forKey: .preferredAudioLanguage, default: d.preferredAudioLanguage)
         preferredCaptionLanguage = c.safeDecode(
             String?.self, forKey: .preferredCaptionLanguage, default: d.preferredCaptionLanguage)
+        transcriptLanguageCode = Self.normalizedTranscriptLanguageCode(
+            c.safeDecode(String?.self, forKey: .transcriptLanguageCode, default: d.transcriptLanguageCode))
         deArrowEnabled = c.safeDecode(Bool.self, forKey: .deArrowEnabled, default: d.deArrowEnabled)
         poTokenServiceURL = c.safeDecode(URL?.self, forKey: .poTokenServiceURL, default: d.poTokenServiceURL)
         audioOnlyMode = c.safeDecode(Bool.self, forKey: .audioOnlyMode, default: d.audioOnlyMode)
